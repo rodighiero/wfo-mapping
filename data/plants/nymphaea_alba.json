@@ -35,37 +35,51 @@
     {
       "rank": "kingdom",
       "label": "Plantae",
-      "taxonID": "wfo-4100001250"
+      "taxonID": "wfo-4100001250",
+      "n_leaves": 414820,
+      "n_descendants": 454635
     },
     {
       "rank": "subkingdom",
       "label": "Pteridobiotina",
-      "taxonID": "wfo-4100003335"
+      "taxonID": "wfo-4100003335",
+      "n_leaves": 393637,
+      "n_descendants": 430572
     },
     {
       "rank": "phylum",
       "label": "Angiosperms",
-      "taxonID": "wfo-9949999999"
+      "taxonID": "wfo-9949999999",
+      "n_leaves": 377585,
+      "n_descendants": 413220
     },
     {
       "rank": "order",
       "label": "Nymphaeales",
-      "taxonID": "wfo-9000000354"
+      "taxonID": "wfo-9000000354",
+      "n_leaves": 138,
+      "n_descendants": 161
     },
     {
       "rank": "family",
       "label": "Nymphaeaceae",
-      "taxonID": "wfo-7000000417"
+      "taxonID": "wfo-7000000417",
+      "n_leaves": 115,
+      "n_descendants": 130
     },
     {
       "rank": "genus",
       "label": "Nymphaea",
-      "taxonID": "wfo-4000026422"
+      "taxonID": "wfo-4000026422",
+      "n_leaves": 85,
+      "n_descendants": 94
     },
     {
       "rank": "species",
       "label": "Nymphaea alba",
-      "taxonID": "wfo-0000381440"
+      "taxonID": "wfo-0000381440",
+      "n_leaves": 2,
+      "n_descendants": 3
     }
   ],
   "synonyms": [
@@ -77,5 +91,99 @@
       "scientificName": "Castalia alba",
       "authorship": "Greene"
     }
-  ]
+  ],
+  "relations": {
+    "total_leaves": 414820,
+    "total_nodes": 454635,
+    "genus": "Nymphaea",
+    "siblings": {
+      "count": 72,
+      "names": [
+        "Nymphaea abhayana",
+        "Nymphaea alexii",
+        "Nymphaea amazonum",
+        "Nymphaea ampla",
+        "Nymphaea atrans",
+        "Nymphaea belophylla",
+        "Nymphaea caatingae",
+        "Nymphaea candida",
+        "Nymphaea carpentariae",
+        "Nymphaea conardii",
+        "Nymphaea dimorpha",
+        "Nymphaea divaricata",
+        "Nymphaea elegans",
+        "Nymphaea elleniae",
+        "Nymphaea francae",
+        "Nymphaea gardneriana",
+        "Nymphaea georginae",
+        "Nymphaea gigantea",
+        "Nymphaea glandulifera",
+        "Nymphaea gracilis",
+        "Nymphaea guineensis",
+        "Nymphaea harleyi",
+        "Nymphaea hastifolia",
+        "Nymphaea heudelotii",
+        "Nymphaea immutabilis",
+        "Nymphaea jacobsii",
+        "Nymphaea jamesoniana",
+        "Nymphaea kakaduensis",
+        "Nymphaea kimberleyensis",
+        "Nymphaea lasiophylla",
+        "Nymphaea leibergii",
+        "Nymphaea lingulata",
+        "Nymphaea loriana",
+        "Nymphaea lotus",
+        "Nymphaea lukei",
+        "Nymphaea macrosperma",
+        "Nymphaea maculata",
+        "Nymphaea manipurensis",
+        "Nymphaea mexicana",
+        "Nymphaea micrantha",
+        "Nymphaea noelae",
+        "Nymphaea nouchali",
+        "Nymphaea novogranatensis",
+        "Nymphaea odorata",
+        "Nymphaea ondinea",
+        "Nymphaea oxypetala",
+        "Nymphaea paganuccii",
+        "Nymphaea pedersenii",
+        "Nymphaea potamophila",
+        "Nymphaea prolifera",
+        "Nymphaea pubescens",
+        "Nymphaea pulchella",
+        "Nymphaea rapinii",
+        "Nymphaea rubra",
+        "Nymphaea rubra",
+        "Nymphaea rudgeana",
+        "Nymphaea siamensis",
+        "Nymphaea stuhlmannii",
+        "Nymphaea sulphurea",
+        "Nymphaea tenerinervia",
+        "Nymphaea tenuinervia",
+        "Nymphaea tetragona",
+        "Nymphaea thermarum",
+        "Nymphaea vanildae",
+        "Nymphaea vaporalis",
+        "Nymphaea violacea",
+        "Nymphaea × borealis",
+        "Nymphaea × daubeniana",
+        "Nymphaea × daubenyana",
+        "Nymphaea × rosea",
+        "Nymphaea × sundvikii",
+        "Nymphaea × thiona"
+      ]
+    },
+    "children": [
+      {
+        "rank": "subspecies",
+        "label": "Nymphaea alba subsp. alba",
+        "taxonID": "wfo-0001225983"
+      },
+      {
+        "rank": "subspecies",
+        "label": "Nymphaea alba subsp. occidentalis",
+        "taxonID": "wfo-0001427180"
+      }
+    ]
+  }
 }

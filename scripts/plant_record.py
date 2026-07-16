@@ -69,13 +69,29 @@ def main() -> None:
             sys.exit(f"not found: {query!r}")
         tid = hit.index[0]
 
-    # lineage: walk parents to the root
+    # lineage: walk parents to the root, carrying each rank's subtree size
     lineage, cur = [], tid
     while cur is not None and cur in nodes.index:
         r = nodes.loc[cur]
-        lineage.append({"rank": r["rank"], "label": r["label"], "taxonID": cur})
+        lineage.append({"rank": r["rank"], "label": r["label"], "taxonID": cur,
+                        "n_leaves": int(r["n_leaves"]), "n_descendants": int(r["n_descendants"])})
         cur = r["parent"] if pd.notna(r["parent"]) else None
     lineage.reverse()
+
+    # relational context — the plant among its kin (consumed by plate 2)
+    roots = nodes[nodes["parent"].isna()]
+    genus = lineage[-2] if len(lineage) >= 2 else None
+    sib = nodes[(nodes["parent"] == genus["taxonID"]) & (nodes["rank"] == "species")] if genus else nodes.iloc[:0]
+    sib_names = sorted(sib.loc[sib.index != tid, "label"].tolist())
+    kids = nodes[nodes["parent"] == tid]
+    relations = {
+        "total_leaves": int(roots["n_leaves"].sum()),
+        "total_nodes": int(len(nodes)),
+        "genus": genus["label"] if genus else "",
+        "siblings": {"count": len(sib_names), "names": sib_names},
+        "children": [{"rank": k["rank"], "label": k["label"], "taxonID": i}
+                     for i, k in kids.iterrows()],
+    }
 
     # fields + synonyms from the raw archive
     raw = pd.read_csv(SRC, sep="\t", dtype=str, quoting=3, usecols=FIELDS,
@@ -97,12 +113,14 @@ def main() -> None:
         for _, s in syn_df.iterrows()
     ]
 
-    out = {"taxonID": tid, "record": record, "lineage": lineage, "synonyms": synonyms}
+    out = {"taxonID": tid, "record": record, "lineage": lineage,
+           "synonyms": synonyms, "relations": relations}
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dest = OUT_DIR / f"{slug(record.get('scientificName', tid))}.json"
     dest.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote {dest}")
-    print(f"  {record.get('scientificName')} — {len(lineage)} ranks, {len(synonyms)} synonyms")
+    print(f"  {record.get('scientificName')} — {len(lineage)} ranks, {len(synonyms)} synonyms, "
+          f"{relations['siblings']['count']} siblings, {len(relations['children'])} children")
 
 
 if __name__ == "__main__":
