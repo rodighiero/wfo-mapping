@@ -11,7 +11,7 @@ its relations. Three movements, all drawn from the tree (scripts/build_tree.py):
     picked out: one of seventy-three.
   · IT DIVIDES — and the "one plant" is not a leaf after all; it splits into
     two subspecies. Comprehension by neighbourhood and abundance — the cost
-    is descent, which plate 3 (the tree) will pay back.
+    is descent, which a later tree plate will pay back.
 
 A cut engraving of the bloom (Scheuchzer, TAB. CCXCIX) sits in the funnel's
 open right, an emblem for the genus.
