@@ -155,7 +155,7 @@ def main() -> None:
                  height_frac=0.092)
 
     # ── Provenance caption ─────────────────────────────────────────────────────
-    T(L, 0.030, f"World Flora Online — Plant List June 2026  ·  {rec['taxonID']}  ·  "
+    T(L, 0.040, f"World Flora Online — Plant List June 2026  ·  {rec['taxonID']}  ·  "
                 f"taxa per rank across the backbone  ·  (+1 'prole', outside the sequence)",
       family=MONO, fontsize=9.5, color=FADED, va="center")
 

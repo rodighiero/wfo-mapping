@@ -68,11 +68,13 @@ def main() -> None:
     R = 0.94       # right margin
 
     # ── Header ─────────────────────────────────────────────────────────────────
-    T(L, 0.958, "I  ·  ONE PLANT", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-    T(L, 0.912, rec["scientificName"], family=SERIF, fontsize=50, style="italic", color=INK)
+    T(L, 0.958, "I  ·  ONE PLANT", family=SERIF, fontsize=14, color=OLIVE,
+      weight="bold", va="center")
+    T(L, 0.910, rec["scientificName"], family=SERIF, fontsize=50, style="italic",
+      color=INK, va="center")
     subtitle = f"{rec.get('scientificNameAuthorship','')}   ·   {rec['family']}   ·   {rec['taxonRank']}"
-    T(L, 0.882, subtitle, family=SERIF, fontsize=19, color=FADED)
-    fig.add_artist(plt.Line2D([L, R], [0.866, 0.866], color=INK, lw=1.1,
+    T(L, 0.879, subtitle, family=SERIF, fontsize=19, color=FADED, va="center")
+    fig.add_artist(plt.Line2D([L, R], [0.863, 0.863], color=INK, lw=1.1,
                               transform=fig.transFigure))
 
     # ── Lineage — compact descending spine (left) ─────────────────────────────
@@ -154,7 +156,7 @@ def main() -> None:
 
     # ── Provenance caption ─────────────────────────────────────────────────────
     T(L, 0.040, f"World Flora Online — Plant List June 2026 · {rec['taxonID']} · rev. {rec['modified']}",
-      family=MONO, fontsize=9.5, color=FADED)
+      family=MONO, fontsize=9.5, color=FADED, va="center")
 
     OUT.parent.mkdir(exist_ok=True)
     fig.savefig(OUT, dpi=DPI, facecolor=PAPER)
