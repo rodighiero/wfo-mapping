@@ -25,16 +25,28 @@ SRC     = Path("data/classification.csv")
 NODES   = Path("data/nodes.parquet")
 OUT_DIR = Path("data/plants")
 
+# The full Darwin Core row, in the archive's own column order. A plate that
+# wants "everything in the row" iterates this; empty fields are kept as "".
 FIELDS = [
-    "taxonID", "scientificName", "scientificNameAuthorship", "taxonRank",
-    "taxonomicStatus", "acceptedNameUsageID", "family", "genus",
-    "namePublishedIn", "nomenclaturalStatus", "references", "source",
-    "created", "modified", "majorGroup",
+    "taxonID", "scientificNameID", "localID", "scientificName", "taxonRank",
+    "parentNameUsageID", "scientificNameAuthorship", "family", "subfamily",
+    "tribe", "subtribe", "genus", "subgenus", "specificEpithet",
+    "infraspecificEpithet", "verbatimTaxonRank", "nomenclaturalStatus",
+    "namePublishedIn", "taxonomicStatus", "acceptedNameUsageID",
+    "originalNameUsageID", "nameAccordingToID", "taxonRemarks", "created",
+    "modified", "references", "source", "majorGroup", "tplID",
 ]
 
 
 def clean(s: pd.Series) -> pd.Series:
     return s.str.strip().str.strip('"').str.strip()
+
+
+def clean_remarks(text: str) -> str:
+    """Strip the embedded HTML and the (often truncated) trailing pointer clause."""
+    text = re.sub(r"<[^>]*>", "", text)                        # drop HTML tags
+    text = re.sub(r"\s*More details could be found in.*$", "", text)  # dangling ref
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def slug(name: str) -> str:
@@ -72,7 +84,10 @@ def main() -> None:
         raw[c] = clean(raw[c])
 
     rec = raw[raw["taxonID"] == tid].iloc[0]
-    record = {c: rec[c] for c in FIELDS if isinstance(rec[c], str) and rec[c] and rec[c] != "nan"}
+    # keep every field, blanks included, so a plate can show the whole row
+    record = {c: (rec[c] if isinstance(rec[c], str) and rec[c] != "nan" else "") for c in FIELDS}
+    if record["taxonRemarks"]:
+        record["taxonRemarks"] = clean_remarks(record["taxonRemarks"])
 
     syn_df = raw[(raw["acceptedNameUsageID"] == tid) & (raw["taxonomicStatus"] == "Synonym")]
     synonyms = [

@@ -1,9 +1,11 @@
 """
 scripts/plate_1.py — Panel 1 of the opening triptych: "One plant".
 
-A single water lily reduced to its 2026 World Flora Online record: the
-lineage as a descending spine, the database label beside it, the discarded
-names below. No picture of the plant — only its database shadow.
+A single water lily reduced to its 2026 World Flora Online record. Left: the
+lineage as a compact descending spine, the discarded synonyms, the editor's
+own note. Right: the complete Darwin Core row — every one of the 29 fields
+the archive stores, in its own column order, empties included. No picture of
+the plant — only its database shadow, shown in full.
 
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py)
 Writes: renders/plate_1.png               (A3 portrait, 300 DPI)
@@ -12,6 +14,7 @@ Usage (from project root): python scripts/plate_1.py
 """
 
 import json
+import re
 import textwrap
 from pathlib import Path
 
@@ -57,56 +60,78 @@ def main() -> None:
     fig.add_artist(plt.Line2D([L, R], [0.866, 0.866], color=INK, lw=1.1,
                               transform=fig.transFigure))
 
-    x0 = 0.585                                  # right column left edge
-    key_x = x0 + 0.115                          # keys right-aligned here
-    val_x = x0 + 0.130                          # values left-aligned here
-
-    # ── Lineage — the descending spine (fills the left column) ─────────────────
+    # ── Lineage — compact descending spine (left) ─────────────────────────────
     T(L, 0.812, "LINEAGE", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-    y0, step = 0.752, 0.066
-    stem_x = L + 0.012
-    fig.add_artist(plt.Line2D([stem_x, stem_x], [y0 + 0.006, y0 - (len(lineage) - 1) * step],
+    y0, step = 0.756, 0.048
+    stem_x = L + 0.010
+    fig.add_artist(plt.Line2D([stem_x, stem_x], [y0 + 0.004, y0 - (len(lineage) - 1) * step],
                               color=FADED, lw=0.8, transform=fig.transFigure))
     for i, node in enumerate(lineage):
         y = y0 - i * step
-        indent = L + 0.030 + i * 0.018          # each rank steps inward
+        indent = L + 0.026 + i * 0.013          # each rank steps inward
         is_sp = node["rank"] == "species"
-        fig.add_artist(plt.Line2D([stem_x, indent - 0.008], [y, y],
+        fig.add_artist(plt.Line2D([stem_x, indent - 0.006], [y, y],
                                   color=FADED, lw=0.8, transform=fig.transFigure))
-        T(indent, y + 0.014, node["rank"].upper(), family=MONO, fontsize=9.5, color=FADED)
-        T(indent, y - 0.006, node["label"], family=SERIF,
-          fontsize=26 if is_sp else 21,
+        T(indent, y + 0.010, node["rank"].upper(), family=MONO, fontsize=8, color=FADED)
+        T(indent, y - 0.004, node["label"], family=SERIF,
+          fontsize=18 if is_sp else 14,
           style="italic" if is_sp else "normal",
           color=INK if is_sp else "#4a443d")
 
-    # ── Record — the database label ────────────────────────────────────────────
-    T(x0, 0.812, "RECORD", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-    y = 0.760
-    rows = [
-        ("wfo id",      rec.get("taxonID", "—")),
-        ("status",      rec.get("taxonomicStatus", "—")),
-        ("nomencl.",    rec.get("nomenclaturalStatus", "—")),
-        ("published",   rec.get("namePublishedIn", "—")),
-        ("source",      rec.get("source", "—")),
-        ("created",     rec.get("created", "—")),
-        ("modified",    rec.get("modified", "—")),
-    ]
-    for key, val in rows:
-        T(key_x, y, key, family=MONO, fontsize=10, color=FADED, ha="right")
-        lines = textwrap.wrap(val, width=34) or [""]
-        for j, ln in enumerate(lines):
-            T(val_x, y - j * 0.018, ln, family=MONO, fontsize=10, color=INK, ha="left")
-        y -= 0.024 + (len(lines) - 1) * 0.018
-
-    # ── Synonyms — the discarded names (full width, below) ─────────────────────
-    fig.add_artist(plt.Line2D([L, R], [0.278, 0.278], color=INK, lw=1.1,
-                              transform=fig.transFigure))
-    T(L, 0.250, "SYNONYMS", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-    y = 0.212
+    # ── Synonyms — the discarded names (left, under the lineage) ───────────────
+    T(L, 0.430, "SYNONYMS", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
+    y = 0.394
     for s in synonyms:
-        T(L + 0.015, y, s["scientificName"], family=SERIF, fontsize=19, style="italic", color=FADED)
-        T(L + 0.320, y, s["authorship"], family=SERIF, fontsize=14, color=FADED)
-        y -= 0.038
+        T(L + 0.012, y, s["scientificName"], family=SERIF, fontsize=16, style="italic", color=FADED)
+        T(L + 0.250, y, s["authorship"], family=SERIF, fontsize=12, color=FADED)
+        y -= 0.032
+
+    # ── Editorial note — the human hand inside the record (left) ───────────────
+    remarks = rec.get("taxonRemarks", "")
+    if remarks:
+        T(L, 0.300, "EDITORIAL NOTE", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
+        yy = 0.264
+        for ln in textwrap.wrap(remarks, width=48):
+            T(L, yy, ln, family=MONO, fontsize=9.5, color="#4a443d")
+            yy -= 0.019
+
+    # ── Decodings — the coded fields spelled out (gloss under the raw value) ───
+    GROUPS  = {"A": "Angiosperms", "G": "Gymnosperms", "P": "Pteridophytes", "B": "Bryophytes"}
+    AUTHORS = {"L.": "Carl Linnaeus"}
+    WORKS   = {"Sp. Pl.": "Species Plantarum"}
+    glosses = {}
+    if rec.get("majorGroup") in GROUPS:
+        glosses["majorGroup"] = GROUPS[rec["majorGroup"]]
+    if rec.get("scientificNameAuthorship") in AUTHORS:
+        glosses["scientificNameAuthorship"] = AUTHORS[rec["scientificNameAuthorship"]]
+    m = re.match(r"(.+?)\s*:\s*([\d–\-]+)\s*\((\d{4})\)", rec.get("namePublishedIn", ""))
+    if m:
+        work = WORKS.get(m.group(1).strip(), m.group(1).strip())
+        glosses["namePublishedIn"] = f"{work} · p. {m.group(2)} · {m.group(3)}"
+
+    # ── The row — every Darwin Core field, in the archive's own order (right) ──
+    rx_key, rx_val = 0.640, 0.655
+    T(0.505, 0.812, "RECORD", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
+    T(0.505, 0.786, "the complete row · 29 Darwin Core fields, decoded",
+      family=SERIF, fontsize=11, style="italic", color=FADED)
+    y = 0.752
+    for key, val in rec.items():
+        T(rx_key, y, key, family=MONO, fontsize=8, color=FADED, ha="right")
+        if key == "taxonRemarks":
+            T(rx_val, y, "→ editorial note", family=MONO, fontsize=8.5, color=OLIVE, ha="left")
+            y -= 0.0182
+        elif not val:
+            T(rx_val, y, "—", family=MONO, fontsize=8.5, color=FADED, ha="left")
+            y -= 0.0182
+        else:
+            wrapped = textwrap.wrap(val, width=42)
+            for j, ln in enumerate(wrapped):
+                T(rx_val, y - j * 0.0135, ln, family=MONO, fontsize=8.5, color=INK, ha="left")
+            y -= 0.0182 + (len(wrapped) - 1) * 0.0135
+            if key in glosses:
+                T(rx_val, y + 0.006, glosses[key], family=SERIF, fontsize=9,
+                  style="italic", color=OLIVE, ha="left")
+                y -= 0.017
 
     # ── Provenance caption ─────────────────────────────────────────────────────
     T(L, 0.040, f"World Flora Online — Plant List June 2026 · {rec['taxonID']} · rev. {rec['modified']}",
