@@ -4,8 +4,9 @@ scripts/plate_1.py — Panel 1 of the opening triptych: "One plant".
 A single water lily reduced to its 2026 World Flora Online record. Left: the
 lineage as a compact descending spine, the discarded synonyms, the editor's
 own note. Right: the complete Darwin Core row — every one of the 29 fields
-the archive stores, in its own column order, empties included. No picture of
-the plant — only its database shadow, shown in full.
+the archive stores, in its own column order, empties included. Anchoring the
+lower-left, the plant itself — a cut engraving (Scheuchzer, TAB. CCXCIX) —
+set against its database shadow.
 
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py)
 Writes: renders/plate_1.png               (A3 portrait, 300 DPI)
@@ -19,15 +20,29 @@ import textwrap
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
+from PIL import Image
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 OUT         = Path("renders/plate_1.png")
+CUTOUT_DIR  = Path("references/books/scheuchzer/cutouts")
 
 # ── Master canvas: A3 portrait @ 300 DPI ───────────────────────────────────────
 DPI = 300
 W_PX, H_PX = 3508, 4961
 FIGSIZE = (W_PX / DPI, H_PX / DPI)
 ASPECT  = H_PX / W_PX          # figure-space vertical:horizontal correction
+
+
+def place_cutout(fig, name, left, bottom, height_frac):
+    """Overlay a transparent Scheuchzer cutout, aspect preserved (box sized to match)."""
+    img = np.asarray(Image.open(CUTOUT_DIR / name).convert("RGBA"))
+    h, w = img.shape[:2]
+    width_frac = height_frac * (H_PX / W_PX) * (w / h)
+    ax = fig.add_axes([left, bottom, width_frac, height_frac], zorder=6)
+    ax.imshow(img, interpolation="lanczos")
+    ax.axis("off")
+    return ax
 
 # ── Palette (warm paper, brown ink) ────────────────────────────────────────────
 PAPER = "#f3efe3"
@@ -132,6 +147,10 @@ def main() -> None:
                 T(rx_val, y + 0.006, glosses[key], family=SERIF, fontsize=9,
                   style="italic", color=OLIVE, ha="left")
                 y -= 0.017
+
+    # ── The plant itself — a cut engraving, anchoring the lower-left ────────────
+    place_cutout(fig, "nymphaea_main_plant.png", left=0.055, bottom=0.052,
+                 height_frac=0.130)
 
     # ── Provenance caption ─────────────────────────────────────────────────────
     T(L, 0.040, f"World Flora Online — Plant List June 2026 · {rec['taxonID']} · rev. {rec['modified']}",

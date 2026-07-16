@@ -13,6 +13,9 @@ its relations. Three movements, all drawn from the tree (scripts/build_tree.py):
     two subspecies. Comprehension by neighbourhood and abundance — the cost
     is descent, which plate 3 (the tree) will pay back.
 
+A cut engraving of the bloom (Scheuchzer, TAB. CCXCIX) sits in the funnel's
+open right, an emblem for the genus.
+
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py, "relations")
 Writes: renders/plate_2.png               (A3 portrait, 300 DPI)
 
@@ -24,15 +27,29 @@ import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.patches import Rectangle
+from PIL import Image
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 OUT         = Path("renders/plate_2.png")
+CUTOUT_DIR  = Path("references/books/scheuchzer/cutouts")
 
 # ── Master canvas: A3 portrait @ 300 DPI ───────────────────────────────────────
 DPI = 300
 W_PX, H_PX = 3508, 4961
 FIGSIZE = (W_PX / DPI, H_PX / DPI)
+
+
+def place_cutout(fig, name, left, bottom, height_frac):
+    """Overlay a transparent Scheuchzer cutout, aspect preserved (box sized to match)."""
+    img = np.asarray(Image.open(CUTOUT_DIR / name).convert("RGBA"))
+    h, w = img.shape[:2]
+    width_frac = height_frac * (H_PX / W_PX) * (w / h)
+    ax = fig.add_axes([left, bottom, width_frac, height_frac], zorder=6)
+    ax.imshow(img, interpolation="lanczos")
+    ax.axis("off")
+    return ax
 
 # ── Palette (shared with plate 1) ──────────────────────────────────────────────
 PAPER = "#f3efe3"
@@ -143,6 +160,10 @@ def main() -> None:
         T(x, yb, short, family=SERIF, fontsize=14, style="italic",
           color=STONE, va="center")
         x += 0.19
+
+    # ── The bloom — a cut engraving set in the funnel's open right ─────────────
+    place_cutout(fig, "nymphaea_bloom_topright_rosette.png", left=0.700,
+                 bottom=0.420, height_frac=0.120)
 
     # ── Provenance caption ─────────────────────────────────────────────────────
     T(L, 0.040, f"World Flora Online — Plant List June 2026  ·  "

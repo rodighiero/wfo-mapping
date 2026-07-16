@@ -7,9 +7,8 @@ data/*.csv
 data/*.tsv
 data/*.json
 
-# Derived layouts and renders
+# Derived layouts (regenerated); renders are tracked (small, ~1 MB each)
 **/layout.json
-renders/*.png
 
 # Python
 __pycache__/
