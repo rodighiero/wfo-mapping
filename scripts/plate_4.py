@@ -13,7 +13,7 @@ header/subtitle/rule/reading-note/provenance prose. What is shown:
     lines; alba picked out (filled).
 
 Reads:  data/nodes.parquet + data/classification.csv + data/plants/nymphaea_alba.json
-Writes: flora-atlas/plates/plate_4.png
+Writes: flora-atlas/output/plate_4.png
 
 Usage (from repo root): python flora-atlas/scripts/plate_4.py
 """
@@ -31,7 +31,7 @@ from matplotlib.patches import Circle
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 NODES       = Path("data/nodes.parquet")
 CLASSIF     = Path("data/classification.csv")
-OUT         = Path("flora-atlas/plates/plate_4.png")
+OUT         = Path("flora-atlas/output/plate_4.png")
 
 DPI = 150
 W_PX, H_PX = 4961, 3508

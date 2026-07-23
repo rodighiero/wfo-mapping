@@ -14,7 +14,7 @@ prose. What is shown:
   · alba picked out (filled), a single species deep inside genus Nymphaea.
 
 Reads:  data/nodes.parquet + data/plants/nymphaea_alba.json
-Writes: flora-atlas/plates/plate_5.png
+Writes: flora-atlas/output/plate_5.png
 
 Usage (from repo root): python flora-atlas/scripts/plate_5.py
 """
@@ -30,7 +30,7 @@ from matplotlib.patches import Circle
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 NODES       = Path("data/nodes.parquet")
-OUT         = Path("flora-atlas/plates/plate_5.png")
+OUT         = Path("flora-atlas/output/plate_5.png")
 
 DPI = 150
 W_PX, H_PX = 4961, 3508

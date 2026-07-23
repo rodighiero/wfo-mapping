@@ -22,7 +22,7 @@ forbids lateral affinity, so the flower we followed cannot appear beside its
 ecological or morphological look-alikes here. That contrast is carried in prose.
 
 Reads:  data/nodes.parquet
-Writes: flora-atlas/plates/plate_8.png
+Writes: flora-atlas/output/plate_8.png
 
 Usage (from repo root): python flora-atlas/scripts/plate_8.py
 """
@@ -36,7 +36,7 @@ import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 
 NODES = Path("data/nodes.parquet")
-OUT   = Path("flora-atlas/plates/plate_8.png")
+OUT   = Path("flora-atlas/output/plate_8.png")
 
 DPI = 150
 W_PX, H_PX = 4961, 3508

@@ -16,7 +16,7 @@ decorative prose. What is shown:
     Nymphaeaceae.
 
 Reads:  data/nodes.parquet + data/plants/nymphaea_alba.json
-Writes: flora-atlas/plates/plate_6.png
+Writes: flora-atlas/output/plate_6.png
 
 Usage (from repo root): python flora-atlas/scripts/plate_6.py
 """
@@ -32,7 +32,7 @@ from matplotlib.patches import Circle
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 NODES       = Path("data/nodes.parquet")
-OUT         = Path("flora-atlas/plates/plate_6.png")
+OUT         = Path("flora-atlas/output/plate_6.png")
 
 DPI = 150
 W_PX, H_PX = 4961, 3508
