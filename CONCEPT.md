@@ -64,20 +64,56 @@ the exact verb: the prompter gives breath, not content.
 
 ## The essay as a series
 
-The essay walks the series; each section **is** a visualization (or a small set of
-plates). Each is anchored by three things: a **historical precedent** it answers, a
-**computational method** it uses, and the **cognitive operation** it stages — the
-specific way of grasping the order that it offers and the specific thing it gives up.
+**Settled 2026-07-20: nine plates in three groups of three.** The arc scales outward
+from a single flower to the whole archive — the same move the essay's argument makes,
+staged physically across the triptychs. Each plate is still anchored by a **historical
+precedent**, a **computational method**, and the **cognitive operation** it stages (the
+specific way of grasping the order it offers, and what it gives up).
 
-| # | Section / plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
+### Group 1 — One Flower in the Archive *(built)*
+
+The species itself, made legible from the inside out: its record, its immediate kin,
+its place on the rank ladder. Scope: one *Nymphaea*.
+
+| # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
 |---|---|---|---|---|
-| 1 | **The Complete and the Unreadable** | Linnaeus's *Systema* as table/list | Raw full-backbone render, undifferentiated | Totality — you see everything and grasp nothing. States the problem. |
-| 2 | **The Map** | Giseke, *Tabula* (1792) | Containment / circle-packing | Neighborhood & abundance — hides descent. |
-| 3 | **The Tree** | Darwin — trees, coral, seaweed | Radial / force-directed hierarchy | Descent & branching — forbids lateral affinity. |
-| 4 | **The Projection** | Van Putten (2021): 3D order in 2D | 3D cone-tree + oblique projection; dimensional reduction | Map and tree as one object — foregrounds loss itself. |
-| 5 | **What the Language Forbids** | Herrmann / Würtz (18thc): lateral affinities | Making the *missing* edges visible | The relations the hierarchy cannot hold — absence made present. |
-| 6 | **The Order Moves** | (no historical precedent — a modern capacity) | Diff across WFO snapshots over time | Instability — the order itself is revised, not fixed. |
-| 7 | **The Recurrence** | — (conclusion) | — (reflection, possibly a composite) | We did not escape the bargain; we re-inhabit it, larger and faster. |
+| 1 | **The Complete Record** | Linnaeus's binomial as a record, decoded field by field | Full Darwin Core row, rendered and annotated | Legibility of a single unit — one name opened up. |
+| 2 | **The Plant Among Its Kin** | Classification as relation, not just label | Minimal relational render (parents/siblings) | An individual seen against its nearest relations. |
+| 3 | **The Rank Ladder** | The Linnaean rank hierarchy | All 25 WFO taxonomic ranks, as a ladder | The vertical scaffold a single name is suspended inside. |
+
+### Group 2 — One Flower's Neighborhood *(next)*
+
+The same lens (containment / circle-packing), held constant while its scope widens —
+genus, then family, then order. The method doesn't change; what strains is comprehension
+as the neighborhood grows.
+
+| # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
+|---|---|---|---|---|
+| 4 | **The Genus, Mapped** | Giseke's territories, at smallest scale | Containment / circle-packing, genus *Nymphaea* | Siblings at the nearest scale — how many, how similar. |
+| 5 | **The Family, Mapped** | — (same method, scaled up) | Containment / circle-packing, family Nymphaeaceae | First loss of individual legibility as scale grows. |
+| 6 | **The Order, Mapped** | — (same method, scaled up again) | Containment / circle-packing, order Nymphaeales | The neighborhood becomes a mass; comprehension starts to strain. |
+
+### Group 3 — The Whole Archive *(historical languages, full backbone)*
+
+The three canonical visual languages, each run at the scale of the entire WFO backbone —
+the totality Group 2 was straining toward, now attempted three different ways.
+
+| # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
+|---|---|---|---|---|
+| 7 | **The Map** | Giseke, *Tabula* (1792) | Containment / circle-packing, full backbone | Neighborhood & abundance at total scale — hides descent. |
+| 8 | **The Tree** | Darwin — trees, coral, seaweed | Radial / force-directed hierarchy, one clade | Descent & branching — forbids lateral affinity. |
+| 9 | **The Tree of the Whole Kingdom** | Hillis, Zwickl & Gutell — universal tree of life (*Trees of Life*, fig. 230) | Radial tree of the full backbone (414,820 tips), radius by taxonomic depth; largest orders labelled on the rim | The whole kingdom as one figure — and *Nymphaea alba* marked "you are here", in an early-diverging sliver. Closing plate. *(built — `scripts/plate_9.py`)* |
+
+**Settled 2026-07-20: plate 9 is the Hillis radial tree, not Van Putten's projection.**
+The series began on one flower and now closes on the entire plant kingdom drawn as a
+single tree — Hillis's own "You are here" gesture reused to seat *Nymphaea alba* in the
+mass, tying plate 9 back to plate 1. Van Putten's projection argument (map and tree as
+shadows of one 3-D object) survives as **essay prose**, not a plate.
+
+**Dropped from plate scope** (may survive as essay prose, not images): forbidden lateral
+affinities, the order changing over time, a separate closing "recurrence" reflection, and
+Van Putten's projection as an image. Plate 9 now carries the closing weight, and the
+recurrence and projection arguments are made in the surrounding text instead.
 
 ## What is new here versus the deleted first attempt
 
@@ -99,11 +135,14 @@ subject.
    the essay's explicit governing conceit, or one thread among the seven senses held in
    balance? And a consequence: does **generative AI** get its own plate (a new visual
    language, the newest prompter) or stay dissolved into the metaphor and the method?
-3. **Sequence vs. constellation.** Is the reader meant to move 1→7 linearly, or is the
-   series a constellation the essay threads non-linearly?
+3. **Sequence vs. constellation — settled 2026-07-20.** Linear, 1→9, in three triptychs.
+   The scaling-outward arc (flower → neighborhood → whole archive) *is* the sequence.
 4. **Voice.** Academic rigor is a given, but how far toward the essayistic/personal do
    we lean? "Between art and science" suggests the first person is allowed.
-5. **Scope of the plates.** Full-image plates, detail crops, or both? (Affects how many
-   physical pieces per section.)
-6. **Does section 1 (the unreadable total) actually open the show, or close it** as the
-   thing we were fleeing from all along?
+5. **Scope of the plates — settled 2026-07-20.** Nine plates, three groups of three,
+   each group a physical triptych. See "The essay as a series" above.
+6. **Does plate 1 (the complete record) open the show, or does the totality it was
+   once meant to state (the old "unreadable total") belong at the close instead?**
+   As currently sequenced, the show opens on one flower and closes on Van Putten's
+   projection of the whole — the "unreadable total" framing no longer has its own plate
+   at all (see "Dropped from plate scope" above). Confirm this is the intended trade.
