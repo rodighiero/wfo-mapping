@@ -11,9 +11,9 @@ rule/reading-note/provenance prose. What is shown:
   · IT DIVIDES — the two subspecies the "one plant" splits into.
 
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py, "relations")
-Writes: plates/plate_2.png
+Writes: flora-atlas/plates/plate_2.png
 
-Usage (from flora-atlas/): python scripts/plate_2.py
+Usage (from repo root): python flora-atlas/scripts/plate_2.py
 """
 
 import json
@@ -24,7 +24,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
-OUT         = Path("plates/plate_2.png")
+OUT         = Path("flora-atlas/plates/plate_2.png")
 
 DPI = 150
 W_PX, H_PX = 3508, 4961

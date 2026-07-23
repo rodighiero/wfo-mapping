@@ -13,9 +13,9 @@ subtitle/rule/reading-note/provenance prose. What is shown:
   · "you are here" → Nymphaea alba, seated in the mass.
 
 Reads:  data/nodes.parquet + data/plants/nymphaea_alba.json
-Writes: plates/plate_9.png
+Writes: flora-atlas/plates/plate_9.png
 
-Usage (from flora-atlas/): python scripts/plate_9.py
+Usage (from repo root): python flora-atlas/scripts/plate_9.py
 """
 
 import json
@@ -29,7 +29,7 @@ from matplotlib.collections import LineCollection
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 NODES       = Path("data/nodes.parquet")
-OUT         = Path("plates/plate_9.png")
+OUT         = Path("flora-atlas/plates/plate_9.png")
 
 DPI = 150
 W_PX, H_PX = 4961, 3508
