@@ -1,15 +1,18 @@
 """
-scripts/plate_1.py — Panel 1 of the opening triptych: "One plant".
+scripts/plate_1.py — Plate 1: the complete record.
 
-A single water lily reduced to its 2026 World Flora Online record. Left: the
-lineage as a compact descending spine, the discarded synonyms, the editor's
-own note. Right: the complete Darwin Core row — every one of the 29 fields
-the archive stores, in its own column order, empties included. Anchoring the
-lower-left, the plant itself — a cut engraving (Scheuchzer, TAB. CCXCIX) —
-set against its database shadow.
+A single water lily reduced to its 2026 World Flora Online record — information
+design only, flat black on white: no palette, no serif/mono type, no engraving,
+no decorative header/subtitle/rule/reading-note/provenance prose. What is shown:
+
+  · the lineage as a nested descending spine (rank → label, species picked out)
+  · the discarded synonyms
+  · the editorial note (taxonRemarks)
+  · the COMPLETE Darwin Core row — all 29 fields, in the archive's own order,
+    empties shown as "—", coded fields glossed underneath
 
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py)
-Writes: renders/plate_1.png               (A3 portrait, 300 DPI)
+Writes: renders/plate_1.png
 
 Usage (from project root): python scripts/plate_1.py
 """
@@ -20,38 +23,16 @@ import textwrap
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
-from PIL import Image
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 OUT         = Path("renders/plate_1.png")
-CUTOUT_DIR  = Path("references/books/scheuchzer/cutouts")
 
-# ── Master canvas: A3 portrait @ 300 DPI ───────────────────────────────────────
-DPI = 300
+DPI = 150
 W_PX, H_PX = 3508, 4961
 FIGSIZE = (W_PX / DPI, H_PX / DPI)
-ASPECT  = H_PX / W_PX          # figure-space vertical:horizontal correction
 
-
-def place_cutout(fig, name, left, bottom, height_frac):
-    """Overlay a transparent Scheuchzer cutout, aspect preserved (box sized to match)."""
-    img = np.asarray(Image.open(CUTOUT_DIR / name).convert("RGBA"))
-    h, w = img.shape[:2]
-    width_frac = height_frac * (H_PX / W_PX) * (w / h)
-    ax = fig.add_axes([left, bottom, width_frac, height_frac], zorder=6)
-    ax.imshow(img, interpolation="lanczos")
-    ax.axis("off")
-    return ax
-
-# ── Palette (warm paper, brown ink) ────────────────────────────────────────────
-PAPER = "#f3efe3"
-INK   = "#2b2622"
-FADED = "#9a9186"
-OLIVE = "#5f6f52"
-
-SERIF = "DejaVu Serif"
-MONO  = "DejaVu Sans Mono"
+BLACK = "#000000"
+GREY  = "#999999"
 
 
 def main() -> None:
@@ -61,58 +42,44 @@ def main() -> None:
     synonyms = data["synonyms"]
 
     fig = plt.figure(figsize=FIGSIZE, dpi=DPI)
-    fig.patch.set_facecolor(PAPER)
-    T = fig.text  # shorthand
+    ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off")
+    T = ax.text
 
-    L = 0.06       # left margin
-    R = 0.94       # right margin
+    L = 0.06
 
-    # ── Header ─────────────────────────────────────────────────────────────────
-    T(L, 0.958, "I  ·  ONE PLANT", family=SERIF, fontsize=14, color=OLIVE,
-      weight="bold", va="center")
-    T(L, 0.910, rec["scientificName"], family=SERIF, fontsize=50, style="italic",
-      color=INK, va="center")
-    subtitle = f"{rec.get('scientificNameAuthorship','')}   ·   {rec['family']}   ·   {rec['taxonRank']}"
-    T(L, 0.879, subtitle, family=SERIF, fontsize=19, color=FADED, va="center")
-    fig.add_artist(plt.Line2D([L, R], [0.863, 0.863], color=INK, lw=1.1,
-                              transform=fig.transFigure))
+    # subject (the record's identity — data, not decoration)
+    T(L, 0.958, rec["scientificName"], fontsize=36, color=BLACK, va="center")
 
-    # ── Lineage — compact descending spine (left) ─────────────────────────────
-    T(L, 0.812, "LINEAGE", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-    y0, step = 0.756, 0.048
-    stem_x = L + 0.010
-    fig.add_artist(plt.Line2D([stem_x, stem_x], [y0 + 0.004, y0 - (len(lineage) - 1) * step],
-                              color=FADED, lw=0.8, transform=fig.transFigure))
+    # ── Lineage — nested descending spine ──────────────────────────────────────
+    T(L, 0.905, "LINEAGE", fontsize=19, color=BLACK, va="center")
+    y0, step = 0.860, 0.030
     for i, node in enumerate(lineage):
         y = y0 - i * step
-        indent = L + 0.026 + i * 0.013          # each rank steps inward
+        indent = L + 0.026 + i * 0.013
         is_sp = node["rank"] == "species"
-        fig.add_artist(plt.Line2D([stem_x, indent - 0.006], [y, y],
-                                  color=FADED, lw=0.8, transform=fig.transFigure))
-        T(indent, y + 0.010, node["rank"].upper(), family=MONO, fontsize=8, color=FADED)
-        T(indent, y - 0.004, node["label"], family=SERIF,
-          fontsize=18 if is_sp else 14,
-          style="italic" if is_sp else "normal",
-          color=INK if is_sp else "#4a443d")
+        T(indent, y + 0.008, node["rank"].upper(), fontsize=12, color=GREY)
+        T(indent, y - 0.004, node["label"], fontsize=21 if is_sp else 17,
+          color=BLACK if is_sp else GREY,
+          weight="bold" if is_sp else "normal")
 
-    # ── Synonyms — the discarded names (left, under the lineage) ───────────────
-    T(L, 0.430, "SYNONYMS", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-    y = 0.394
+    # ── Synonyms ───────────────────────────────────────────────────────────────
+    T(L, 0.500, "SYNONYMS", fontsize=19, color=BLACK)
+    y = 0.470
     for s in synonyms:
-        T(L + 0.012, y, s["scientificName"], family=SERIF, fontsize=16, style="italic", color=FADED)
-        T(L + 0.250, y, s["authorship"], family=SERIF, fontsize=12, color=FADED)
-        y -= 0.032
+        T(L + 0.012, y, s["scientificName"], fontsize=17, color=GREY)
+        T(L + 0.300, y, s["authorship"], fontsize=14, color=GREY)
+        y -= 0.024
 
-    # ── Editorial note — the human hand inside the record (left) ───────────────
+    # ── Editorial note ─────────────────────────────────────────────────────────
     remarks = rec.get("taxonRemarks", "")
     if remarks:
-        T(L, 0.300, "EDITORIAL NOTE", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-        yy = 0.264
-        for ln in textwrap.wrap(remarks, width=48):
-            T(L, yy, ln, family=MONO, fontsize=9.5, color="#4a443d")
-            yy -= 0.019
+        T(L, 0.360, "EDITORIAL NOTE", fontsize=19, color=BLACK)
+        yy = 0.330
+        for ln in textwrap.wrap(remarks, width=52):
+            T(L, yy, ln, fontsize=14, color=BLACK)
+            yy -= 0.016
 
-    # ── Decodings — the coded fields spelled out (gloss under the raw value) ───
+    # ── Decodings — coded fields spelled out ───────────────────────────────────
     GROUPS  = {"A": "Angiosperms", "G": "Gymnosperms", "P": "Pteridophytes", "B": "Bryophytes"}
     AUTHORS = {"L.": "Carl Linnaeus"}
     WORKS   = {"Sp. Pl.": "Species Plantarum"}
@@ -126,40 +93,29 @@ def main() -> None:
         work = WORKS.get(m.group(1).strip(), m.group(1).strip())
         glosses["namePublishedIn"] = f"{work} · p. {m.group(2)} · {m.group(3)}"
 
-    # ── The row — every Darwin Core field, in the archive's own order (right) ──
+    # ── The complete Darwin Core row — every field, empties included ────────────
     rx_key, rx_val = 0.640, 0.655
-    T(0.505, 0.812, "RECORD", family=SERIF, fontsize=14, color=OLIVE, weight="bold")
-    T(0.505, 0.786, "the complete row · 29 Darwin Core fields, decoded",
-      family=SERIF, fontsize=11, style="italic", color=FADED)
-    y = 0.752
+    T(0.505, 0.905, f"RECORD — {len(rec)} FIELDS", fontsize=19, color=BLACK)
+    y = 0.865
     for key, val in rec.items():
-        T(rx_key, y, key, family=MONO, fontsize=8, color=FADED, ha="right")
+        T(rx_key, y, key, fontsize=12, color=GREY, ha="right")
         if key == "taxonRemarks":
-            T(rx_val, y, "→ editorial note", family=MONO, fontsize=8.5, color=OLIVE, ha="left")
-            y -= 0.0182
+            T(rx_val, y, "→ editorial note", fontsize=13, color=GREY, ha="left")
+            y -= 0.0150
         elif not val:
-            T(rx_val, y, "—", family=MONO, fontsize=8.5, color=FADED, ha="left")
-            y -= 0.0182
+            T(rx_val, y, "—", fontsize=13, color=GREY, ha="left")
+            y -= 0.0150
         else:
-            wrapped = textwrap.wrap(val, width=42)
+            wrapped = textwrap.wrap(val, width=46)
             for j, ln in enumerate(wrapped):
-                T(rx_val, y - j * 0.0135, ln, family=MONO, fontsize=8.5, color=INK, ha="left")
-            y -= 0.0182 + (len(wrapped) - 1) * 0.0135
+                T(rx_val, y - j * 0.0112, ln, fontsize=13, color=BLACK, ha="left")
+            y -= 0.0150 + (len(wrapped) - 1) * 0.0112
             if key in glosses:
-                T(rx_val, y + 0.006, glosses[key], family=SERIF, fontsize=9,
-                  style="italic", color=OLIVE, ha="left")
-                y -= 0.017
-
-    # ── The plant itself — a cut engraving, anchoring the lower-left ────────────
-    place_cutout(fig, "nymphaea_main_plant.png", left=0.055, bottom=0.052,
-                 height_frac=0.130)
-
-    # ── Provenance caption ─────────────────────────────────────────────────────
-    T(L, 0.040, f"World Flora Online — Plant List June 2026 · {rec['taxonID']} · rev. {rec['modified']}",
-      family=MONO, fontsize=9.5, color=FADED, va="center")
+                T(rx_val, y + 0.005, glosses[key], fontsize=13, color=BLACK, ha="left")
+                y -= 0.013
 
     OUT.parent.mkdir(exist_ok=True)
-    fig.savefig(OUT, dpi=DPI, facecolor=PAPER)
+    fig.savefig(OUT, dpi=DPI, facecolor="white")
     print(f"Saved → {OUT}  ({W_PX}×{H_PX} px @ {DPI} DPI)")
     plt.close(fig)
 
