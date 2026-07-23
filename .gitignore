@@ -6,6 +6,7 @@
 data/*.csv
 data/*.tsv
 data/*.json
+data/physica_sacra/
 
 # Derived layouts (regenerated); plates are tracked (small, ~1 MB each)
 **/layout.json
