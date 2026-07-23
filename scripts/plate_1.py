@@ -28,7 +28,7 @@ RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 OUT         = Path("flora-atlas/output/plate_1.png")
 
 DPI = 150
-W_PX, H_PX = 3508, 4961
+W_PX, H_PX = 4961, 3508
 FIGSIZE = (W_PX / DPI, H_PX / DPI)
 
 BLACK = "#000000"
@@ -45,39 +45,39 @@ def main() -> None:
     ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off")
     T = ax.text
 
-    L = 0.06
+    L = 0.045
 
     # subject (the record's identity — data, not decoration)
-    T(L, 0.958, rec["scientificName"], fontsize=36, color=BLACK, va="center")
+    T(L, 0.945, rec["scientificName"], fontsize=36, color=BLACK, va="center")
 
-    # ── Lineage — nested descending spine ──────────────────────────────────────
-    T(L, 0.905, "LINEAGE", fontsize=19, color=BLACK, va="center")
-    y0, step = 0.860, 0.030
+    # ── Lineage — nested descending spine (left column) ────────────────────────
+    T(L, 0.870, "LINEAGE", fontsize=19, color=BLACK, va="center")
+    y0, step = 0.805, 0.048
     for i, node in enumerate(lineage):
         y = y0 - i * step
-        indent = L + 0.026 + i * 0.013
+        indent = L + 0.020 + i * 0.011
         is_sp = node["rank"] == "species"
-        T(indent, y + 0.008, node["rank"].upper(), fontsize=12, color=GREY)
-        T(indent, y - 0.004, node["label"], fontsize=21 if is_sp else 17,
+        T(indent, y + 0.012, node["rank"].upper(), fontsize=12, color=GREY)
+        T(indent, y - 0.006, node["label"], fontsize=21 if is_sp else 17,
           color=BLACK if is_sp else GREY,
           weight="bold" if is_sp else "normal")
 
     # ── Synonyms ───────────────────────────────────────────────────────────────
-    T(L, 0.500, "SYNONYMS", fontsize=19, color=BLACK)
-    y = 0.470
+    T(L, 0.380, "SYNONYMS", fontsize=19, color=BLACK)
+    y = 0.338
     for s in synonyms:
         T(L + 0.012, y, s["scientificName"], fontsize=17, color=GREY)
-        T(L + 0.300, y, s["authorship"], fontsize=14, color=GREY)
-        y -= 0.024
+        T(L + 0.185, y, s["authorship"], fontsize=14, color=GREY)
+        y -= 0.034
 
     # ── Editorial note ─────────────────────────────────────────────────────────
     remarks = rec.get("taxonRemarks", "")
     if remarks:
-        T(L, 0.360, "EDITORIAL NOTE", fontsize=19, color=BLACK)
-        yy = 0.330
-        for ln in textwrap.wrap(remarks, width=52):
+        T(L, 0.215, "EDITORIAL NOTE", fontsize=19, color=BLACK)
+        yy = 0.173
+        for ln in textwrap.wrap(remarks, width=42):
             T(L, yy, ln, fontsize=14, color=BLACK)
-            yy -= 0.016
+            yy -= 0.023
 
     # ── Decodings — coded fields spelled out ───────────────────────────────────
     GROUPS  = {"A": "Angiosperms", "G": "Gymnosperms", "P": "Pteridophytes", "B": "Bryophytes"}
@@ -93,26 +93,33 @@ def main() -> None:
         work = WORKS.get(m.group(1).strip(), m.group(1).strip())
         glosses["namePublishedIn"] = f"{work} · p. {m.group(2)} · {m.group(3)}"
 
-    # ── The complete Darwin Core row — every field, empties included ────────────
-    rx_key, rx_val = 0.640, 0.655
-    T(0.505, 0.905, f"RECORD — {len(rec)} FIELDS", fontsize=19, color=BLACK)
-    y = 0.865
-    for key, val in rec.items():
-        T(rx_key, y, key, fontsize=12, color=GREY, ha="right")
-        if key == "taxonRemarks":
-            T(rx_val, y, "→ editorial note", fontsize=13, color=GREY, ha="left")
-            y -= 0.0150
-        elif not val:
-            T(rx_val, y, "—", fontsize=13, color=GREY, ha="left")
-            y -= 0.0150
-        else:
-            wrapped = textwrap.wrap(val, width=46)
-            for j, ln in enumerate(wrapped):
-                T(rx_val, y - j * 0.0112, ln, fontsize=13, color=BLACK, ha="left")
-            y -= 0.0150 + (len(wrapped) - 1) * 0.0112
-            if key in glosses:
-                T(rx_val, y + 0.005, glosses[key], fontsize=13, color=BLACK, ha="left")
-                y -= 0.013
+    # ── The complete Darwin Core row — every field, split across two columns ────
+    T(0.375, 0.870, f"RECORD — {len(rec)} FIELDS", fontsize=19, color=BLACK)
+    items = list(rec.items())
+    half  = (len(items) + 1) // 2                      # first column gets the extra
+    STEP, WRAP, GLOSS = 0.0212, 0.0158, 0.0184
+    columns = [
+        (0.510, 0.525, items[:half]),                  # (key right-edge, value left-edge)
+        (0.815, 0.830, items[half:]),
+    ]
+    for rx_key, rx_val, chunk in columns:
+        y = 0.815
+        for key, val in chunk:
+            T(rx_key, y, key, fontsize=12, color=GREY, ha="right")
+            if key == "taxonRemarks":
+                T(rx_val, y, "→ editorial note", fontsize=13, color=GREY, ha="left")
+                y -= STEP
+            elif not val:
+                T(rx_val, y, "—", fontsize=13, color=GREY, ha="left")
+                y -= STEP
+            else:
+                wrapped = textwrap.wrap(val, width=40)
+                for j, ln in enumerate(wrapped):
+                    T(rx_val, y - j * WRAP, ln, fontsize=13, color=BLACK, ha="left")
+                y -= STEP + (len(wrapped) - 1) * WRAP
+                if key in glosses:
+                    T(rx_val, y + 0.007, glosses[key], fontsize=13, color=BLACK, ha="left")
+                    y -= GLOSS
 
     OUT.parent.mkdir(exist_ok=True)
     fig.savefig(OUT, dpi=DPI, facecolor="white")

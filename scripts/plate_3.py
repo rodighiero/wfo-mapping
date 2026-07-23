@@ -29,7 +29,7 @@ NODES       = Path("data/nodes.parquet")
 OUT         = Path("flora-atlas/output/plate_3.png")
 
 DPI = 150
-W_PX, H_PX = 3508, 4961
+W_PX, H_PX = 4961, 3508
 FIGSIZE = (W_PX / DPI, H_PX / DPI)
 
 BLACK = "#000000"
@@ -59,13 +59,13 @@ def main() -> None:
     ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off")
     T = ax.text
 
-    L, R = 0.06, 0.94
-    T(L, 0.958, f"THE RANK LADDER — {occupied} OF {total_levels} LEVELS OCCUPIED",
+    L, R = 0.045, 0.955
+    T(L, 0.945, f"THE RANK LADDER — {occupied} OF {total_levels} LEVELS OCCUPIED",
       fontsize=28, color=BLACK, va="center")
 
-    x_thr, x_lvl, x_rank, x_node = 0.050, 0.075, 0.115, 0.265
-    x_bar0, BARW, BH, MINW = 0.470, 0.360, 0.012, 0.004
-    Y0, STEP = 0.900, 0.0300
+    x_thr, x_lvl, x_rank, x_node = 0.045, 0.062, 0.095, 0.225
+    x_bar0, BARW, BH, MINW = 0.470, 0.400, 0.014, 0.004
+    Y0, STEP = 0.875, 0.0328
     ys = [Y0 - i * STEP for i in range(len(rows))]
 
     # alba's thread: faint full rail, solid through the rungs she occupies
