@@ -70,6 +70,15 @@ staged physically across the triptychs. Each plate is still anchored by a **hist
 precedent**, a **computational method**, and the **cognitive operation** it stages (the
 specific way of grasping the order it offers, and what it gives up).
 
+**Settled 2026-07-23: the plates are information-design wireframes.** Every built plate is
+now rendered flat — black marks on white, one neutral grey for de-emphasis, default type —
+with no palette, no Scheuchzer engravings, and none of the historical-precedent *styling*.
+The precedents (Giseke, Good, Darwin, Hillis) stay the essay's **interlocutors in prose**,
+not motifs in the images; the "Historical precedent" column below names those interlocutors,
+not anything drawn on the plate. Renders live in `plates/` (was `renders/`), one script per
+plate, ~3508×4961 px. A known seam remains inside Group 2: plate 4 sizes circles by
+*complexity* while plates 5–6 size by *names contained* (see below) — left as-is for now.
+
 ### Group 1 — One Flower in the Archive *(built)*
 
 The species itself, made legible from the inside out: its record, its immediate kin,
@@ -81,22 +90,27 @@ its place on the rank ladder. Scope: one *Nymphaea*.
 | 2 | **The Plant Among Its Kin** | Classification as relation, not just label | Minimal relational render (parents/siblings) | An individual seen against its nearest relations. |
 | 3 | **The Rank Ladder** | The Linnaean rank hierarchy | All 25 WFO taxonomic ranks, as a ladder | The vertical scaffold a single name is suspended inside. |
 
-### Group 2 — One Flower's Neighborhood *(next)*
+### Group 2 — One Flower's Neighborhood *(built — `scripts/plate_4.py`, `plate_5.py`, `plate_6.py`)*
 
 The same lens (containment / circle-packing), held constant while its scope widens —
 genus, then family, then order. The method doesn't change; what strains is comprehension
-as the neighborhood grows.
+as the neighborhood grows. The **nesting depth grows with scope**: plate 4 is a flat field
+of the genus's species; plate 5 nests genera-holding-species (two levels); plate 6 nests
+families-holding-genera-holding-species (three levels). The one plant, *Nymphaea alba*, is
+a filled black disc with a "you are here" leader in each.
 
 | # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
 |---|---|---|---|---|
-| 4 | **The Genus, Mapped** | Giseke's territories, at smallest scale | Containment / circle-packing, genus *Nymphaea* | Siblings at the nearest scale — how many, how similar. |
-| 5 | **The Family, Mapped** | — (same method, scaled up) | Containment / circle-packing, family Nymphaeaceae | First loss of individual legibility as scale grows. |
-| 6 | **The Order, Mapped** | — (same method, scaled up again) | Containment / circle-packing, order Nymphaeales | The neighborhood becomes a mass; comprehension starts to strain. |
+| 4 | **The Genus, Mapped** | Good's stellar model / Giseke's territories, at smallest scale | Flat circle-packing, genus *Nymphaea* (73 species); area ∝ complexity = (n_leaves−1)+synonyms | Siblings at the nearest scale — how many, how contested. |
+| 5 | **The Family, Mapped** | — (same method, scaled up) | Nested containment packing, family Nymphaeaceae (102 species in 5 genera); area ∝ names contained | First loss of individual legibility: genera named, species left a mute mass. |
+| 6 | **The Order, Mapped** | — (same method, scaled up again) | Nested containment packing, order Nymphaeales (122 species in 3 families); area ∝ names contained | The neighborhood becomes a mass; comprehension strains as nesting deepens. |
 
-### Group 3 — The Whole Archive *(historical languages, full backbone)*
+### Group 3 — The Whole Archive *(plate 9 built — `scripts/plate_9.py`; plates 7–8 pending)*
 
 The three canonical visual languages, each run at the scale of the entire WFO backbone —
-the totality Group 2 was straining toward, now attempted three different ways.
+the totality Group 2 was straining toward, now attempted three different ways. Plate 7 is
+plate 4's circle-packing pushed to all 414,820 tips; plate 8 is a single-clade cousin of
+plate 9's radial tree — both reuse machinery already written.
 
 | # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
 |---|---|---|---|---|
