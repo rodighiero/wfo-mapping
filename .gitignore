@@ -6,7 +6,7 @@
 data/*.csv
 data/*.tsv
 data/*.json
-data/physica_sacra/
+data/physica_sacra/Images/
 
 # Machine-vision run outputs (regenerable)
 machine-vision/output/
