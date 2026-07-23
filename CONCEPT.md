@@ -77,8 +77,18 @@ The precedents (Giseke, Good, Darwin, Hillis) stay the essay's **interlocutors i
 not motifs in the images; the "Historical precedent" column below names those interlocutors,
 not anything drawn on the plate. Renders live in `plates/` (was `renders/`), one script per
 plate, ~3508×4961 px. **All nine plates are now built.** A known seam remains inside the
-packing plates: plate 4 sizes circles by *complexity*, while plates 5–7 size by *names
+packing plates: plate 4 sizes circles by *complexity*, while plates 5–6 size by *names
 contained* (see below) — left as-is for now.
+
+**Settled 2026-07-23: plate 7 transformed from map to tree.** Plate 7 was the whole-backbone
+circle-packing "map" (Giseke); it is now a radial tree of the kingdom pruned at family, in
+the language of plates 8–9 (old version recoverable in git at `5b538d6`). Consequence for the
+argument: **the map language now lives entirely in Group 2** (the genus/family/order
+containment packings, plates 4–6), and **Group 3 is three radial trees**. The map/tree hinge
+therefore reads as a **near/far** split — the series comprehends the *neighbourhood* as a map
+and the *totality* as a tree — rather than staging both at total scale. This is a genuine
+change to the essay's structure; revisit whether it strengthens the near=map / far=tree arc
+or costs the total-scale map/tree confrontation the "hinge" section describes.
 
 ### Group 1 — One Flower in the Archive *(built)*
 
@@ -106,17 +116,17 @@ a filled black disc with a "you are here" leader in each.
 | 5 | **The Family, Mapped** | — (same method, scaled up) | Nested containment packing, family Nymphaeaceae (102 species in 5 genera); area ∝ names contained | First loss of individual legibility: genera named, species left a mute mass. |
 | 6 | **The Order, Mapped** | — (same method, scaled up again) | Nested containment packing, order Nymphaeales (122 species in 3 families); area ∝ names contained | The neighborhood becomes a mass; comprehension strains as nesting deepens. |
 
-### Group 3 — The Whole Archive *(built — `scripts/plate_7.py`, `plate_8.py`, `plate_9.py`)*
+### Group 3 — The Whole Archive *(built — all three radial trees)*
 
-The three canonical visual languages, each run at (or toward) the scale of the entire WFO
-backbone — the totality Group 2 was straining toward, now attempted three different ways.
-Plate 7 pushes the Group 2 containment packing to the whole kingdom, truncated above species;
-plate 8 is a single-clade cousin of plate 9's radial tree — both reuse machinery already
-written.
+Three radial trees at the scale of the whole backbone, at three depths and scopes: plate 7
+prunes the kingdom at family (the readable skeleton), plate 8 trees a single large order to
+species (Asterales), plate 9 trees the entire kingdom to species (the blur). The map
+language — Giseke's territories — now lives entirely in Group 2's containment packings
+(plates 4–6): the series reads the *neighbourhood* as a map and the *totality* as a tree.
 
 | # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
 |---|---|---|---|---|
-| 7 | **The Map** | Giseke, *Tabula* (1792) | Nested containment packing of the whole backbone — 163 orders holding 738 families, truncated above species; area ∝ names contained | Neighbourhood & abundance at total scale — hides descent (no lineage, no rank ladder); alba findable only down to its family. |
+| 7 | **The Tree, to Family** | Radial tree (Darwin / Hillis) — *was* Giseke's map, transformed 2026-07-23 | Radial tree of the whole backbone pruned at family — 163 orders, 738 families, radius ∝ depth; largest orders named on the rim | The readable skeleton of the whole kingdom — descent shown, the species mass pruned; alba's family marked "you are here". |
 | 8 | **The Tree** | Darwin — trees, coral, seaweed | Radial tree of one clade, re-rooted: the largest order, Asterales (43,536 tips), radius ∝ depth; largest families named on the rim | Descent & branching, legible where plate 9's blur is not — and *Nymphaea alba absent*, an order away, since a tree forbids the lateral affinity a map invents. |
 | 9 | **The Tree of the Whole Kingdom** | Hillis, Zwickl & Gutell — universal tree of life (*Trees of Life*, fig. 230) | Radial tree of the full backbone (414,820 tips), radius by taxonomic depth; largest orders labelled on the rim | The whole kingdom as one figure — and *Nymphaea alba* marked "you are here", in an early-diverging sliver. Closing plate. *(built — `scripts/plate_9.py`)* |
 
