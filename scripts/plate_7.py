@@ -22,7 +22,7 @@ decoration): no palette, no serif type, no engraving, no decorative prose.
 Reads:  data/nodes.parquet + data/plants/nymphaea_alba.json
 Writes: plates/plate_7.png
 
-Usage (from project root): python scripts/plate_7.py
+Usage (from flora-atlas/): python scripts/plate_7.py
 """
 
 import json

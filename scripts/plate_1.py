@@ -14,7 +14,7 @@ no decorative header/subtitle/rule/reading-note/provenance prose. What is shown:
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py)
 Writes: plates/plate_1.png
 
-Usage (from project root): python scripts/plate_1.py
+Usage (from flora-atlas/): python scripts/plate_1.py
 """
 
 import json

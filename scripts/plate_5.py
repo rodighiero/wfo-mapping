@@ -16,7 +16,7 @@ prose. What is shown:
 Reads:  data/nodes.parquet + data/plants/nymphaea_alba.json
 Writes: plates/plate_5.png
 
-Usage (from project root): python scripts/plate_5.py
+Usage (from flora-atlas/): python scripts/plate_5.py
 """
 
 import json

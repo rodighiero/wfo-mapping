@@ -13,7 +13,7 @@ rule/reading-note/provenance prose. What is shown:
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py, "relations")
 Writes: plates/plate_2.png
 
-Usage (from project root): python scripts/plate_2.py
+Usage (from flora-atlas/): python scripts/plate_2.py
 """
 
 import json

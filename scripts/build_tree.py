@@ -15,7 +15,7 @@ Every plate in the series consumes the two files this writes:
 Reads:  data/classification.csv   (from scripts/download.py)
 Writes: data/nodes.parquet, data/edges.parquet
 
-Usage (from project root): python scripts/build_tree.py
+Usage (from flora-atlas/): python scripts/build_tree.py
 """
 
 from collections import defaultdict

@@ -24,7 +24,7 @@ ecological or morphological look-alikes here. That contrast is carried in prose.
 Reads:  data/nodes.parquet
 Writes: plates/plate_8.png
 
-Usage (from project root): python scripts/plate_8.py
+Usage (from flora-atlas/): python scripts/plate_8.py
 """
 
 import collections

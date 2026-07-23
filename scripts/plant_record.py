@@ -9,7 +9,7 @@ Reads:  data/nodes.parquet         (lineage)
         data/classification.csv     (fields + synonyms)
 Writes: data/plants/<slug>.json
 
-Usage (from project root):
+Usage (from flora-atlas/):
     python scripts/plant_record.py wfo-0000381440
     python scripts/plant_record.py "Nymphaea alba"
 """

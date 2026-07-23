@@ -15,7 +15,7 @@ header/subtitle/rule/reading-note/provenance prose. What is shown:
 Reads:  data/nodes.parquet + data/classification.csv + data/plants/nymphaea_alba.json
 Writes: plates/plate_4.png
 
-Usage (from project root): python scripts/plate_4.py
+Usage (from flora-atlas/): python scripts/plate_4.py
 """
 
 import json
