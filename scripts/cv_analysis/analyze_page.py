@@ -67,7 +67,7 @@ def initialize_ocr():
     if PaddleOCR is None:
         raise ImportError("paddlepaddle and paddleocr not installed. Run: pip install paddlepaddle paddleocr")
     print("Loading PaddleOCR model (first run downloads ~100 MB)...")
-    return PaddleOCR(use_angle_cls=True, lang='en')
+    return PaddleOCR(use_textline_orientation=True, lang='en')
 
 
 def detect_text_regions(image_path: Path, ocr_engine) -> Tuple[List[TextRegion], np.ndarray]:
@@ -84,17 +84,33 @@ def detect_text_regions(image_path: Path, ocr_engine) -> Tuple[List[TextRegion],
     print(f"Analyzing {image_path} ({img.shape[1]}×{img.shape[0]} px)...")
     
     # Run OCR
-    results = ocr_engine.ocr(str(image_path), cls=True)
+    results = ocr_engine.predict(str(image_path))
     
     regions = []
-    for line in results:
-        if line is None:
-            continue
-        for detection in line:
-            bbox, (text, confidence) = detection[0], detection[1]
+    
+    # Handle PaddleX OCR result structure
+    if results and len(results) > 0:
+        ocr_dict = results[0]
+        
+        # Extract lists
+        texts = ocr_dict.get('rec_texts', [])
+        scores = ocr_dict.get('rec_scores', [])
+        polys = ocr_dict.get('rec_polys', [])
+        
+        for text, score, poly in zip(texts, scores, polys):
+            if poly is None or text is None:
+                continue
             
-            # Classify region position (simple heuristic based on y-coordinate)
-            y_normalized = np.mean([p[1] for p in bbox]) / img.shape[0]
+            # Convert poly to bbox list
+            bbox = poly.tolist() if hasattr(poly, 'tolist') else poly
+            
+            # Classify region position
+            y_coords = [p[1] if isinstance(p, (list, tuple)) else p for p in bbox]
+            if len(y_coords) == 0:
+                y_normalized = 0.5
+            else:
+                y_normalized = np.mean(y_coords) / img.shape[0]
+            
             if y_normalized < 0.1:
                 position = "header"
             elif y_normalized > 0.9:
@@ -104,12 +120,14 @@ def detect_text_regions(image_path: Path, ocr_engine) -> Tuple[List[TextRegion],
             else:
                 position = "body"
             
+            confidence = float(score) if score is not None else 0.0
+            
             region = TextRegion(
-                text=text,
-                confidence=float(confidence),
-                bbox=[[int(p[0]), int(p[1])] for p in bbox],
+                text=str(text),
+                confidence=confidence,
+                bbox=bbox,
                 position=position,
-                word_count=len(text.split())
+                word_count=len(str(text).split())
             )
             regions.append(region)
     
