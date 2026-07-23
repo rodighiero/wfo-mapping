@@ -76,8 +76,9 @@ with no palette, no Scheuchzer engravings, and none of the historical-precedent 
 The precedents (Giseke, Good, Darwin, Hillis) stay the essay's **interlocutors in prose**,
 not motifs in the images; the "Historical precedent" column below names those interlocutors,
 not anything drawn on the plate. Renders live in `plates/` (was `renders/`), one script per
-plate, ~3508×4961 px. A known seam remains inside Group 2: plate 4 sizes circles by
-*complexity* while plates 5–6 size by *names contained* (see below) — left as-is for now.
+plate, ~3508×4961 px. **All nine plates are now built.** A known seam remains inside the
+packing plates: plate 4 sizes circles by *complexity*, while plates 5–7 size by *names
+contained* (see below) — left as-is for now.
 
 ### Group 1 — One Flower in the Archive *(built)*
 
@@ -105,17 +106,18 @@ a filled black disc with a "you are here" leader in each.
 | 5 | **The Family, Mapped** | — (same method, scaled up) | Nested containment packing, family Nymphaeaceae (102 species in 5 genera); area ∝ names contained | First loss of individual legibility: genera named, species left a mute mass. |
 | 6 | **The Order, Mapped** | — (same method, scaled up again) | Nested containment packing, order Nymphaeales (122 species in 3 families); area ∝ names contained | The neighborhood becomes a mass; comprehension strains as nesting deepens. |
 
-### Group 3 — The Whole Archive *(plate 9 built — `scripts/plate_9.py`; plates 7–8 pending)*
+### Group 3 — The Whole Archive *(built — `scripts/plate_7.py`, `plate_8.py`, `plate_9.py`)*
 
-The three canonical visual languages, each run at the scale of the entire WFO backbone —
-the totality Group 2 was straining toward, now attempted three different ways. Plate 7 is
-plate 4's circle-packing pushed to all 414,820 tips; plate 8 is a single-clade cousin of
-plate 9's radial tree — both reuse machinery already written.
+The three canonical visual languages, each run at (or toward) the scale of the entire WFO
+backbone — the totality Group 2 was straining toward, now attempted three different ways.
+Plate 7 pushes the Group 2 containment packing to the whole kingdom, truncated above species;
+plate 8 is a single-clade cousin of plate 9's radial tree — both reuse machinery already
+written.
 
 | # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
 |---|---|---|---|---|
-| 7 | **The Map** | Giseke, *Tabula* (1792) | Containment / circle-packing, full backbone | Neighborhood & abundance at total scale — hides descent. |
-| 8 | **The Tree** | Darwin — trees, coral, seaweed | Radial / force-directed hierarchy, one clade | Descent & branching — forbids lateral affinity. |
+| 7 | **The Map** | Giseke, *Tabula* (1792) | Nested containment packing of the whole backbone — 163 orders holding 738 families, truncated above species; area ∝ names contained | Neighbourhood & abundance at total scale — hides descent (no lineage, no rank ladder); alba findable only down to its family. |
+| 8 | **The Tree** | Darwin — trees, coral, seaweed | Radial tree of one clade, re-rooted: the largest order, Asterales (43,536 tips), radius ∝ depth; largest families named on the rim | Descent & branching, legible where plate 9's blur is not — and *Nymphaea alba absent*, an order away, since a tree forbids the lateral affinity a map invents. |
 | 9 | **The Tree of the Whole Kingdom** | Hillis, Zwickl & Gutell — universal tree of life (*Trees of Life*, fig. 230) | Radial tree of the full backbone (414,820 tips), radius by taxonomic depth; largest orders labelled on the rim | The whole kingdom as one figure — and *Nymphaea alba* marked "you are here", in an early-diverging sliver. Closing plate. *(built — `scripts/plate_9.py`)* |
 
 **Settled 2026-07-20: plate 9 is the Hillis radial tree, not Van Putten's projection.**
