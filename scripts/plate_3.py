@@ -11,7 +11,7 @@ header/subtitle/rule/reading-note/provenance prose. What is shown:
     ghosted (unmarked) through the 18 she skips, her own label at each rung.
 
 Reads:  data/nodes.parquet (rank census) + data/plants/nymphaea_alba.json (path)
-Writes: renders/plate_3.png
+Writes: plates/plate_3.png
 
 Usage (from project root): python scripts/plate_3.py
 """
@@ -26,7 +26,7 @@ from matplotlib.patches import Rectangle
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 NODES       = Path("data/nodes.parquet")
-OUT         = Path("renders/plate_3.png")
+OUT         = Path("plates/plate_3.png")
 
 DPI = 150
 W_PX, H_PX = 3508, 4961

@@ -7,7 +7,7 @@ data/*.csv
 data/*.tsv
 data/*.json
 
-# Derived layouts (regenerated); renders are tracked (small, ~1 MB each)
+# Derived layouts (regenerated); plates are tracked (small, ~1 MB each)
 **/layout.json
 
 # Python

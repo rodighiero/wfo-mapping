@@ -12,7 +12,7 @@ no decorative header/subtitle/rule/reading-note/provenance prose. What is shown:
     empties shown as "—", coded fields glossed underneath
 
 Reads:  data/plants/nymphaea_alba.json   (scripts/plant_record.py)
-Writes: renders/plate_1.png
+Writes: plates/plate_1.png
 
 Usage (from project root): python scripts/plate_1.py
 """
@@ -25,7 +25,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
-OUT         = Path("renders/plate_1.png")
+OUT         = Path("plates/plate_1.png")
 
 DPI = 150
 W_PX, H_PX = 3508, 4961
