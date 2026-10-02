@@ -12,7 +12,7 @@ extracts it into data/. The archive holds a tab-separated `classification`
 file with Darwin Core columns: taxonID, parentNameUsageID, scientificName,
 taxonRank, taxonomicStatus, and the family/genus/... rank fields.
 
-Usage (from repo root): python flora-atlas/scripts/download.py
+Usage (from repo root): python scripts/download.py
 """
 
 import zipfile

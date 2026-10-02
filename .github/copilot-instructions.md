@@ -32,14 +32,14 @@ scripts/plant_record.py (called by plate scripts)
 scripts/plate_*.py (plate_1.py through plate_9.py)
   ↓ reads processed data + individual plant record
   ↓ uses matplotlib to render visualization
-  → plates/plate_*.png (3508×4961 px, A2 size, 150 DPI)
+  → output/plate_*.png (3508×4961 px, A2 size, 150 DPI)
 ```
 
 **Key file locations:**
 - Raw data: `data/classification.csv` (tab-separated, Darwin Core columns, ~950 MB)
 - Processed intermediate data: `data/nodes.parquet`, `data/edges.parquet`
 - Individual plant records: `data/plants/<slug>.json` (small, JSON)
-- Final outputs: `plates/plate_1.png` through `plates/plate_9.png`
+- Final outputs: `output/plate_1.png` through `output/plate_9.png`
 
 ## Running the Scripts
 
@@ -143,7 +143,7 @@ There is **no automated test suite**. Validation is manual and visual:
 1. Follow the existing script template (docstring → imports → constants → main() function)
 2. Read from `data/nodes.parquet` and `data/edges.parquet` (or individual plant records)
 3. Use matplotlib's figure/axes API (see existing plates for pattern)
-4. Output to `plates/plate_N.png` at 3508×4961 px, 150 DPI
+4. Output to `output/plate_N.png` at 3508×4961 px, 150 DPI
 5. Document your input/output in the docstring
 6. Test by running the script and visually inspecting the output
 

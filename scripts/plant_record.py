@@ -10,8 +10,8 @@ Reads:  data/nodes.parquet         (lineage)
 Writes: data/plants/<slug>.json
 
 Usage (from repo root):
-    python flora-atlas/scripts/plant_record.py wfo-0000381440
-    python flora-atlas/scripts/plant_record.py "Nymphaea alba"
+    python scripts/plant_record.py wfo-0000381440
+    python scripts/plant_record.py "Nymphaea alba"
 """
 
 import json
@@ -55,7 +55,7 @@ def slug(name: str) -> str:
 
 def main() -> None:
     if len(sys.argv) < 2:
-        sys.exit("usage: python flora-atlas/scripts/plant_record.py <taxonID|scientificName>")
+        sys.exit("usage: python scripts/plant_record.py <taxonID|scientificName>")
     query = sys.argv[1]
 
     nodes = pd.read_parquet(NODES).set_index("taxonID")

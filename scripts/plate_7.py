@@ -20,9 +20,9 @@ decoration): no palette, no serif type, no engraving, no decorative prose.
     to its family; the species mass below is pruned away.
 
 Reads:  data/nodes.parquet + data/plants/nymphaea_alba.json
-Writes: flora-atlas/output/plate_7.png
+Writes: output/plate_7.png
 
-Usage (from repo root): python flora-atlas/scripts/plate_7.py
+Usage (from repo root): python scripts/plate_7.py
 """
 
 import json
@@ -36,7 +36,7 @@ from matplotlib.collections import LineCollection
 
 RECORD_JSON = Path("data/plants/nymphaea_alba.json")
 NODES       = Path("data/nodes.parquet")
-OUT         = Path("flora-atlas/output/plate_7.png")
+OUT         = Path("output/plate_7.png")
 
 DPI = 150
 W_PX, H_PX = 4961, 3508

@@ -75,7 +75,7 @@ now rendered flat — black marks on white, one neutral grey for de-emphasis, de
 with no palette, no Scheuchzer engravings, and none of the historical-precedent *styling*.
 The precedents (Giseke, Good, Darwin, Hillis) stay the essay's **interlocutors in prose**,
 not motifs in the images; the "Historical precedent" column below names those interlocutors,
-not anything drawn on the plate. Renders live in `flora-atlas/output/` (was `plates/`, was
+not anything drawn on the plate. Renders live in `output/` (was `plates/`, was
 `renders/`), one script per
 plate, ~3508×4961 px. **All nine plates are now built.** A known seam remains inside the
 packing plates: plate 4 sizes circles by *complexity*, while plates 5–6 size by *names
