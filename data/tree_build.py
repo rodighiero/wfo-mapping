@@ -4,16 +4,27 @@ data/tree_build.py — Turn the WFO classification into the shared taxonomy tree
 Keeps only the accepted names, links each to its parent, and measures every
 node. The result is the one file the radial tree is drawn from:
 
-    data/tree_dataset.parquet   one row per accepted taxon:
-        taxonID, label, rank, level, parent, depth, n_descendants, n_leaves
+    data/tree_dataset.parquet   one row per accepted taxon, in tree order:
+        position, taxonID, label, rank, level, group, parent, depth,
+        n_descendants, n_leaves, n_species, n_synonyms
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
 
+`position` = row order: a depth-first walk from the root, siblings sorted
+             alphabetically by name. Parents come before their children and
+             every clade is a contiguous run of rows, so the radial layout
+             can read the rows top to bottom.
 `level`  = position of the rank in WFO's rank sequence (kingdom=0 … lusus=27;
            any rank WFO does not list = 28).
+`group`  = WFO's majorGroup (Angiosperms, Bryophyta, Polypodiophyta, …); empty
+           for the few nodes above it (Plantae and its subkingdoms).
 `depth`  = actual distance from the root in this tree (root=0).
-`n_leaves` = number of leaf taxa (mostly species) in the subtree — the angular
-             share of a clade in the radial tree.
+`n_leaves` = number of leaf taxa in the subtree (species, infraspecific taxa,
+             and the odd childless genus) — the tips of the drawn tree.
+`n_species` = number of species in the subtree (a species counts itself);
+              the size WFO itself reports for a clade.
+`n_synonyms` = number of WFO synonyms that point to this taxon (its own other
+               names, not its subtree's) — synonyms are not nodes of the tree.
 
 Reads:  data/wfo_classification.csv   (from data/wfo_download.py)
 Writes: data/tree_dataset.parquet
@@ -30,8 +41,8 @@ DATA       = Path(__file__).parent
 SRC        = DATA / "wfo_classification.csv"
 DATASET_OUT = DATA / "tree_dataset.parquet"
 
-USECOLS = ["taxonID", "scientificName", "taxonRank",
-           "parentNameUsageID", "taxonomicStatus"]
+USECOLS = ["taxonID", "scientificName", "taxonRank", "parentNameUsageID",
+           "taxonomicStatus", "acceptedNameUsageID", "majorGroup"]
 
 # The sequence of ranks, coarse → fine, exactly as WFO defines it: the order of
 # $ranks_table in worldflora/wfo-backbone-management config.php (less "code",
@@ -47,6 +58,9 @@ RANK_ORDER = [
 RANK_MAP = {r: i for i, r in enumerate(RANK_ORDER)}
 UNRANKED = len(RANK_ORDER)
 
+# WFO codes the flowering plants as "A"; every other majorGroup is a phylum name.
+GROUP_NAMES = {"A": "Angiosperms"}
+
 
 def load_accepted(path: Path) -> pd.DataFrame:
     print(f"Reading {path} …")
@@ -55,6 +69,9 @@ def load_accepted(path: Path) -> pd.DataFrame:
         encoding="utf-8", engine="c", on_bad_lines="skip", quoting=3,
     )
     print(f"  {len(df):,} rows total")
+    # synonyms are counted against the accepted name they point to, then dropped
+    syn = df.loc[df["taxonomicStatus"] == "Synonym", "acceptedNameUsageID"].str.strip()
+    n_syn = syn.value_counts()
     df = df[df["taxonomicStatus"] == "Accepted"].copy()
     df["taxonID"]           = df["taxonID"].str.strip()
     # Read with QUOTE_NONE (to survive HTML-laden fields like taxonRemarks),
@@ -62,14 +79,23 @@ def load_accepted(path: Path) -> pd.DataFrame:
     df["scientificName"]    = df["scientificName"].str.strip().str.strip('"').str.strip().fillna("")
     df["taxonRank"]         = df["taxonRank"].str.strip().str.lower().fillna("unranked")
     df["parentNameUsageID"] = df["parentNameUsageID"].str.strip()
+    df["majorGroup"]        = df["majorGroup"].str.strip().replace(GROUP_NAMES)
     df = df.dropna(subset=["taxonID"]).drop_duplicates(subset=["taxonID"])
-    print(f"  {len(df):,} accepted taxa")
+    df["n_synonyms"]        = df["taxonID"].map(n_syn).fillna(0).astype("int32")
+    print(f"  {len(df):,} accepted taxa, {int(df['n_synonyms'].sum()):,} of {len(syn):,} synonyms attached")
     return df
+
+
+def sort_key(name: str) -> str:
+    """Alphabetical, ignoring case and the hybrid sign (× Aechopsis files under A)."""
+    return name.removeprefix("× ").casefold()
 
 
 def build(df: pd.DataFrame):
     ids = set(df["taxonID"])
     parent = dict(zip(df["taxonID"], df["parentNameUsageID"]))
+    label = dict(zip(df["taxonID"], df["scientificName"]))
+    is_species = dict(zip(df["taxonID"], df["taxonRank"] == "species"))
     # An edge is valid only when the parent is itself an accepted taxon.
     children = defaultdict(list)
     roots = []
@@ -81,39 +107,34 @@ def build(df: pd.DataFrame):
     if len(roots) != 1:
         print(f"  ! expected 1 root, found {len(roots)}: {roots[:5]}")
     root = roots[0]
+    for kids in children.values():
+        kids.sort(key=lambda k: (sort_key(label[k]), k))
 
-    # depth — BFS from root
-    depth = {root: 0}
-    queue = [root]
-    while queue:
-        nxt = []
-        for n in queue:
-            for c in children.get(n, []):
-                depth[c] = depth[n] + 1
-                nxt.append(c)
-        queue = nxt
-
-    # subtree sizes — iterative post-order (453k nodes, no recursion limit)
-    n_desc = {}
-    n_leaf = {}
-    stack = [(root, False)]
+    # depth and position — one depth-first walk, siblings in sorted order
+    depth, position = {root: 0}, []
+    stack = [root]
     while stack:
-        node, seen = stack.pop()
+        node = stack.pop()
+        position.append(node)
+        for c in reversed(children.get(node, [])):
+            depth[c] = depth[node] + 1
+            stack.append(c)
+
+    # subtree sizes — parents precede children in `position`, so walking it
+    # backwards visits every child before its parent
+    n_desc, n_leaf, n_sp = {}, {}, {}
+    for node in reversed(position):
         kids = children.get(node, [])
-        if seen:
-            n_desc[node] = 1 + sum(n_desc[k] for k in kids)
-            n_leaf[node] = 1 if not kids else sum(n_leaf[k] for k in kids)
-        else:
-            stack.append((node, True))
-            for k in kids:
-                stack.append((k, False))
-    return root, children, depth, n_desc, n_leaf
+        n_desc[node] = 1 + sum(n_desc[k] for k in kids)
+        n_leaf[node] = 1 if not kids else sum(n_leaf[k] for k in kids)
+        n_sp[node]   = int(is_species[node]) + sum(n_sp[k] for k in kids)
+    return root, position, depth, n_desc, n_leaf, n_sp
 
 
 def main() -> None:
     df = load_accepted(SRC)
     print("Building tree …")
-    root, children, depth, n_desc, n_leaf = build(df)
+    root, position, depth, n_desc, n_leaf, n_sp = build(df)
     print(f"  root: {df.set_index('taxonID').loc[root, 'scientificName']}  "
           f"[{df.set_index('taxonID').loc[root, 'taxonRank']}]")
     print(f"  max depth: {max(depth.values())}")
@@ -128,17 +149,24 @@ def main() -> None:
         "taxonID": df["taxonID"].values,
         "label":   df["scientificName"].values,
         "rank":    df["taxonRank"].values,
+        "group":   df["majorGroup"].values,
         "parent":  clean_parent.values,
+        "n_synonyms": df["n_synonyms"].values,
     })
+    pos = {tid: i for i, tid in enumerate(position)}
+    nodes["position"]      = nodes["taxonID"].map(pos).astype("int32")
     nodes["level"]         = nodes["rank"].map(RANK_MAP).fillna(UNRANKED).astype("int16")
     nodes["depth"]         = nodes["taxonID"].map(depth).astype("int16")
     nodes["n_descendants"] = nodes["taxonID"].map(n_desc).astype("int32")
     nodes["n_leaves"]      = nodes["taxonID"].map(n_leaf).astype("int32")
-    nodes = nodes[["taxonID", "label", "rank", "level",
-                   "parent", "depth", "n_descendants", "n_leaves"]]
+    nodes["n_species"]     = nodes["taxonID"].map(n_sp).astype("int32")
+    nodes = nodes.sort_values("position")[[
+        "position", "taxonID", "label", "rank", "level", "group",
+        "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms"]]
 
     nodes.to_parquet(DATASET_OUT, index=False)
-    print(f"Wrote {DATASET_OUT}  ({len(nodes):,} nodes, {DATASET_OUT.stat().st_size/1e6:.1f} MB)")
+    print(f"Wrote {DATASET_OUT}  ({len(nodes):,} nodes, {nodes['n_species'].iloc[0]:,} species, "
+          f"{DATASET_OUT.stat().st_size/1e6:.1f} MB)")
     print("Done.")
 
 

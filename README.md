@@ -22,8 +22,11 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
 - **`wfo_`**: the source. The WFO Plant List, June 2026 release (Zenodo record
   [20782718](https://doi.org/10.5281/zenodo.20782718)); a tab-separated Darwin Core file,
   ~950 MB.
-- **`tree_`**: the accepted taxa as one tree: 454,635 nodes, 414,820 tips. Each node has
-  its parent, rank, depth and subtree size. This is all the radial tree needs.
+- **`tree_`**: the accepted taxa as one tree: 454,635 nodes, 382,386 species. Each node
+  has its parent, rank, depth, major group (Angiosperms, mosses, ferns…) and subtree
+  sizes, including its species count, and how many synonyms point to it (synonyms
+  themselves are not in the tree). Rows are in tree order, siblings alphabetical, so
+  every clade is a contiguous run. This is all the radial tree needs.
 
 ## Running
 
