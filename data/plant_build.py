@@ -1,17 +1,17 @@
 """
-scripts/plant_record.py — Assemble the complete WFO record for one plant.
+data/plant_build.py — Assemble the complete WFO record for one plant.
 
 Given a taxonID, gathers everything a plate needs to portray a single plant:
 its lineage (root → leaf), its Darwin Core fields, and its synonyms. Writes a
 small JSON so a renderer never has to touch the 954 MB classification file.
 
-Reads:  data/nodes.parquet         (lineage)
-        data/classification.csv     (fields + synonyms)
-Writes: data/plants/<slug>.json
+Reads:  data/tree_nodes.parquet         (lineage)
+        data/wfo_classification.csv     (fields + synonyms)
+Writes: data/plant_<slug>.json
 
-Usage (from repo root):
-    python scripts/plant_record.py wfo-0000381440
-    python scripts/plant_record.py "Nymphaea alba"
+Usage:
+    python data/plant_build.py wfo-0000381440
+    python data/plant_build.py "Nymphaea alba"
 """
 
 import json
@@ -21,9 +21,9 @@ from pathlib import Path
 
 import pandas as pd
 
-SRC     = Path("data/classification.csv")
-NODES   = Path("data/nodes.parquet")
-OUT_DIR = Path("data/plants")
+DATA    = Path(__file__).parent
+SRC     = DATA / "wfo_classification.csv"
+NODES   = DATA / "tree_nodes.parquet"
 
 # The full Darwin Core row, in the archive's own column order. A plate that
 # wants "everything in the row" iterates this; empty fields are kept as "".
@@ -55,7 +55,7 @@ def slug(name: str) -> str:
 
 def main() -> None:
     if len(sys.argv) < 2:
-        sys.exit("usage: python scripts/plant_record.py <taxonID|scientificName>")
+        sys.exit("usage: python data/plant_build.py <taxonID|scientificName>")
     query = sys.argv[1]
 
     nodes = pd.read_parquet(NODES).set_index("taxonID")
@@ -115,8 +115,7 @@ def main() -> None:
 
     out = {"taxonID": tid, "record": record, "lineage": lineage,
            "synonyms": synonyms, "relations": relations}
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    dest = OUT_DIR / f"{slug(record.get('scientificName', tid))}.json"
+    dest = DATA / f"plant_{slug(record.get('scientificName', tid))}.json"
     dest.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Wrote {dest}")
     print(f"  {record.get('scientificName')} — {len(lineage)} ranks, {len(synonyms)} synonyms, "

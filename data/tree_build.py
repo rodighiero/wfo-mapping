@@ -1,21 +1,21 @@
 """
-data/build_tree.py — Turn the WFO classification into the shared taxonomy tree.
+data/tree_build.py — Turn the WFO classification into the shared taxonomy tree.
 
 Every plate in the series consumes the two files this writes:
 
-    data/nodes.parquet   one row per accepted taxon:
+    data/tree_nodes.parquet   one row per accepted taxon:
         taxonID, label, rank, level, parent, depth, n_descendants, n_leaves
-    data/edges.parquet   one row per parent→child edge: source, target
+    data/tree_edges.parquet   one row per parent→child edge: source, target
 
 `level`  = position of the rank in the Linnaean sequence (kingdom=0 … subform).
 `depth`  = actual distance from the root in this tree (root=0).
 `n_leaves` = number of leaf taxa (mostly species) in the subtree — this is the
              quantity Giseke sized his territories by, and the one Plate 2 packs on.
 
-Reads:  data/classification.csv   (from scripts/download.py)
-Writes: data/nodes.parquet, data/edges.parquet
+Reads:  data/wfo_classification.csv   (from data/wfo_download.py)
+Writes: data/tree_nodes.parquet, data/tree_edges.parquet
 
-Usage (from repo root): python scripts/build_tree.py
+Usage: python data/tree_build.py
 """
 
 from collections import defaultdict
@@ -23,9 +23,10 @@ from pathlib import Path
 
 import pandas as pd
 
-SRC        = Path("data/classification.csv")
-NODES_OUT  = Path("data/nodes.parquet")
-EDGES_OUT  = Path("data/edges.parquet")
+DATA       = Path(__file__).parent
+SRC        = DATA / "wfo_classification.csv"
+NODES_OUT  = DATA / "tree_nodes.parquet"
+EDGES_OUT  = DATA / "tree_edges.parquet"
 
 USECOLS = ["taxonID", "scientificName", "taxonRank",
            "parentNameUsageID", "taxonomicStatus"]
@@ -136,7 +137,6 @@ def main() -> None:
         "target": df["taxonID"].values,
     }).dropna(subset=["source"])
 
-    NODES_OUT.parent.mkdir(exist_ok=True)
     nodes.to_parquet(NODES_OUT, index=False)
     edges.to_parquet(EDGES_OUT, index=False)
     print(f"Wrote {NODES_OUT}  ({len(nodes):,} nodes, {NODES_OUT.stat().st_size/1e6:.1f} MB)")

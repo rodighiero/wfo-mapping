@@ -5,32 +5,30 @@ problem of *comprehending* plant taxonomy. Its sister project,
 [`physica-sacra`](https://github.com/rodighiero/physica-sacra), reads the historical
 images that first tried to.
 
-This repository holds an essay ([`CONCEPT.md`](CONCEPT.md)) and the radial-tree plates
-(7–9) of the World Flora Online backbone, rendered as flat information-design wireframes.
-Plates 1–6 (the single record and the circle-packings) were cut from the pipeline; they
-are recoverable in git at `54371ce`.
+This repository holds an essay ([`CONCEPT.md`](CONCEPT.md)) and the data pipeline for a
+web version of the World Flora Online taxonomy as a radial tree. The matplotlib plates
+were removed: plates 1–6 are recoverable in git at `54371ce`, the radial plates 7–9 at
+`5fd0bd7`.
 Bibliography (books, papers, BibTeX) lives in Zotero, not in the repo.
 
 ## Layout
 
 ```
-data/      WFO backbone (nodes/edges *.parquet), plants/ (single-taxon records)
-scripts/   download, build_tree, plant_record, plate_7–9
-output/    the three radial-tree PNGs
+data/   the whole pipeline, each script beside its outputs, grouped by prefix:
+          wfo_     wfo_download.py  → wfo_classification.csv   (raw WFO backbone, ignored)
+          tree_    tree_build.py    → tree_nodes.parquet, tree_edges.parquet
+          plant_   plant_build.py   → plant_<name>.json        (e.g. plant_nymphaea_alba.json)
 ```
 
 ## Running
 
-Run everything **from the repo root**:
+The scripts find their files next to themselves, so they run from any directory:
 
 ```
-python scripts/download.py       # fetch the WFO backbone (Zenodo, ~121 MB)
-python scripts/build_tree.py     # → data/nodes.parquet, data/edges.parquet
-python scripts/plant_record.py "Nymphaea alba"   # → data/plants/nymphaea_alba.json (plates 7, 9)
-python scripts/plate_7.py        # the kingdom, pruned to family  → output/plate_7.png
-python scripts/plate_8.py        # one clade (Asterales)          → output/plate_8.png
-python scripts/plate_9.py        # the whole kingdom, to species  → output/plate_9.png
+python data/wfo_download.py                   # fetch the WFO backbone (Zenodo, ~121 MB)
+python data/tree_build.py                     # → tree_nodes.parquet, tree_edges.parquet
+python data/plant_build.py "Nymphaea alba"    # → plant_nymphaea_alba.json
 ```
 
-Tracked: source scripts, the three plate PNGs, WFO `*.parquet`, plant records.
+Tracked: source scripts, WFO `*.parquet`, plant records.
 Ignored (regenerable): raw downloads and derived data dumps.

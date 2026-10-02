@@ -1,5 +1,5 @@
 """
-data/download.py — Fetch the World Flora Online backbone (June 2026).
+data/wfo_download.py — Fetch the World Flora Online backbone (June 2026).
 
 Source: WFO Plant List June 2026, Zenodo record 20782718
         https://doi.org/10.5281/zenodo.20782718
@@ -8,13 +8,14 @@ Source: WFO Plant List June 2026, Zenodo record 20782718
         solstice release — WFO publishes each June and December.)
 
 Downloads the single Darwin Core Archive (_DwC_backbone_R.zip, ~121 MB) and
-extracts it into data/. The archive holds a tab-separated `classification`
-file with Darwin Core columns: taxonID, parentNameUsageID, scientificName,
+extracts its tab-separated `classification` file to data/wfo_classification.csv.
+The file with Darwin Core columns: taxonID, parentNameUsageID, scientificName,
 taxonRank, taxonomicStatus, and the family/genus/... rank fields.
 
-Usage (from repo root): python scripts/download.py
+Usage: python data/wfo_download.py
 """
 
+import shutil
 import zipfile
 from pathlib import Path
 
@@ -25,9 +26,9 @@ RECORD = "20782718"
 FILE   = "_DwC_backbone_R.zip"
 URL    = f"https://zenodo.org/records/{RECORD}/files/{FILE}?download=1"
 
-DATA_DIR  = Path("data")
-CSV_PATH  = DATA_DIR / "classification.csv"
-ZIP_PATH  = Path(FILE)
+DATA_DIR  = Path(__file__).parent
+CSV_PATH  = DATA_DIR / "wfo_classification.csv"
+ZIP_PATH  = DATA_DIR / FILE
 
 
 def download(url: str, dest: Path) -> None:
@@ -54,10 +55,10 @@ def main() -> None:
     if not ZIP_PATH.exists():
         download(URL, ZIP_PATH)
 
-    print(f"Extracting → {DATA_DIR} …")
-    DATA_DIR.mkdir(exist_ok=True)
-    with zipfile.ZipFile(ZIP_PATH) as z:
-        z.extractall(DATA_DIR)
+    print(f"Extracting → {CSV_PATH} …")
+    with zipfile.ZipFile(ZIP_PATH) as z, z.open("classification.csv") as src, \
+            open(CSV_PATH, "wb") as dst:
+        shutil.copyfileobj(src, dst)
 
     ZIP_PATH.unlink(missing_ok=True)
     print(f"Extracted → {CSV_PATH}  ({CSV_PATH.stat().st_size / 1e6:.1f} MB)")
