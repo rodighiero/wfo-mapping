@@ -81,6 +81,12 @@ plate, ~3508×4961 px. **All nine plates are now built.** A known seam remains i
 packing plates: plate 4 sizes circles by *complexity*, while plates 5–6 size by *names
 contained* (see below) — left as-is for now.
 
+**Settled 2026-10-02: the pipeline focuses on the radial tree.** Plates 1–6 (Groups 1–2:
+the single record and the circle-packings) and the nine-plate contact sheet were removed
+from `scripts/` and `output/`; only Group 3's three radial trees (plates 7–9) are built.
+The removed scripts and renders are recoverable in git at `54371ce`. The group descriptions
+below are kept as the record of the full arc.
+
 **Settled 2026-07-23: plate 7 transformed from map to tree.** Plate 7 was the whole-backbone
 circle-packing "map" (Giseke); it is now a radial tree of the kingdom pruned at family, in
 the language of plates 8–9 (old version recoverable in git at `5b538d6`). Consequence for the
