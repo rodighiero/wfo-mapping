@@ -12,7 +12,7 @@ extracts its tab-separated `classification` file to data/wfo_classification.csv.
 The file with Darwin Core columns: taxonID, parentNameUsageID, scientificName,
 taxonRank, taxonomicStatus, and the family/genus/... rank fields.
 
-Usage: python data/wfo_download.py
+Usage: uv run data/wfo_download.py
 """
 
 import shutil

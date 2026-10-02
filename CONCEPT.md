@@ -64,6 +64,14 @@ the exact verb: the prompter gives breath, not content.
 
 ## The essay as a series
 
+**Current state (2026-10-02): the radial tree, on the web.** The series was built as nine
+matplotlib plates and is now being rebuilt as a single web page: the World Flora Online
+taxonomy as a radial tree, static first, then with an interface (still to be designed;
+candidates: zoom from the kingdom to *Nymphaea alba*, labels by scale, search). All nine plates were removed from the repository;
+they are recoverable in git (plates 1–6 at `54371ce`, plates 7–9 at `5fd0bd7`). The repository
+now holds only the offline data pipeline in `data/`. The notes and tables below are kept as the
+record of the nine-plate arc the web version grows out of.
+
 **Settled 2026-07-20: nine plates in three groups of three.** The arc scales outward
 from a single flower to the whole archive — the same move the essay's argument makes,
 staged physically across the triptychs. Each plate is still anchored by a **historical
@@ -75,22 +83,10 @@ now rendered flat — black marks on white, one neutral grey for de-emphasis, de
 with no palette, no Scheuchzer engravings, and none of the historical-precedent *styling*.
 The precedents (Giseke, Good, Darwin, Hillis) stay the essay's **interlocutors in prose**,
 not motifs in the images; the "Historical precedent" column below names those interlocutors,
-not anything drawn on the plate. Renders live in `output/` (was `plates/`, was
-`renders/`), one script per
-plate, ~3508×4961 px. **All nine plates are now built.** A known seam remains inside the
+not anything drawn on the plate. Renders lived in `output/`, one script per plate,
+~4961×3508 px. **All nine plates were built.** A known seam remained inside the
 packing plates: plate 4 sizes circles by *complexity*, while plates 5–6 size by *names
-contained* (see below) — left as-is for now.
-
-**Settled 2026-10-02: the radial tree moves to the web.** The matplotlib plates 7–9 and
-their renders were removed as well (recoverable at `5fd0bd7`); the radial tree is to be
-rebuilt as a web page, static first, then with an interface. The Python scripts remain
-as the offline data pipeline.
-
-**Settled 2026-10-02: the pipeline focuses on the radial tree.** Plates 1–6 (Groups 1–2:
-the single record and the circle-packings) and the nine-plate contact sheet were removed
-from `scripts/` and `output/`; only Group 3's three radial trees (plates 7–9) are built.
-The removed scripts and renders are recoverable in git at `54371ce`. The group descriptions
-below are kept as the record of the full arc.
+contained* (see below) — left as it was.
 
 **Settled 2026-07-23: plate 7 transformed from map to tree.** Plate 7 was the whole-backbone
 circle-packing "map" (Giseke); it is now a radial tree of the kingdom pruned at family, in
@@ -102,7 +98,17 @@ and the *totality* as a tree — rather than staging both at total scale. This i
 change to the essay's structure; revisit whether it strengthens the near=map / far=tree arc
 or costs the total-scale map/tree confrontation the "hinge" section describes.
 
-### Group 1 — One Flower in the Archive *(built)*
+**Settled 2026-10-02: the pipeline focuses on the radial tree.** Plates 1–6 (Groups 1–2:
+the single record and the circle-packings) and the nine-plate contact sheet were removed
+from the repository; only Group 3's three radial trees (plates 7–9) were kept. The removed
+scripts and renders are recoverable in git at `54371ce`.
+
+**Settled 2026-10-02: the radial tree moves to the web.** The matplotlib plates 7–9 and
+their renders were removed as well (recoverable at `5fd0bd7`); the radial tree is to be
+rebuilt as a web page, static first, then with an interface. The Python scripts remain
+as the offline data pipeline, now gathered in `data/` (`wfo_`, `tree_`, `plant_`).
+
+### Group 1 — One Flower in the Archive *(built; removed, at `54371ce`)*
 
 The species itself, made legible from the inside out: its record, its immediate kin,
 its place on the rank ladder. Scope: one *Nymphaea*.
@@ -113,7 +119,7 @@ its place on the rank ladder. Scope: one *Nymphaea*.
 | 2 | **The Plant Among Its Kin** | Classification as relation, not just label | Minimal relational render (parents/siblings) | An individual seen against its nearest relations. |
 | 3 | **The Rank Ladder** | The Linnaean rank hierarchy | All 25 WFO taxonomic ranks, as a ladder | The vertical scaffold a single name is suspended inside. |
 
-### Group 2 — One Flower's Neighborhood *(built — `scripts/plate_4.py`, `plate_5.py`, `plate_6.py`)*
+### Group 2 — One Flower's Neighborhood *(built; removed, at `54371ce`)*
 
 The same lens (containment / circle-packing), held constant while its scope widens —
 genus, then family, then order. The method doesn't change; what strains is comprehension
@@ -128,19 +134,19 @@ a filled black disc with a "you are here" leader in each.
 | 5 | **The Family, Mapped** | — (same method, scaled up) | Nested containment packing, family Nymphaeaceae (102 species in 5 genera); area ∝ names contained | First loss of individual legibility: genera named, species left a mute mass. |
 | 6 | **The Order, Mapped** | — (same method, scaled up again) | Nested containment packing, order Nymphaeales (122 species in 3 families); area ∝ names contained | The neighborhood becomes a mass; comprehension strains as nesting deepens. |
 
-### Group 3 — The Whole Archive *(built — all three radial trees)*
+### Group 3 — The Whole Archive *(built; removed, at `5fd0bd7`; carried forward by the web version)*
 
 Three radial trees at the scale of the whole backbone, at three depths and scopes: plate 7
 prunes the kingdom at family (the readable skeleton), plate 8 trees a single large order to
 species (Asterales), plate 9 trees the entire kingdom to species (the blur). The map
-language — Giseke's territories — now lives entirely in Group 2's containment packings
+language — Giseke's territories — lived entirely in Group 2's containment packings
 (plates 4–6): the series reads the *neighbourhood* as a map and the *totality* as a tree.
 
 | # | Plate | Historical precedent | Computational method | Cognitive operation (and its cost) |
 |---|---|---|---|---|
 | 7 | **The Tree, to Family** | Radial tree (Darwin / Hillis) — *was* Giseke's map, transformed 2026-07-23 | Radial tree of the whole backbone pruned at family — 163 orders, 738 families, radius ∝ depth; largest orders named on the rim | The readable skeleton of the whole kingdom — descent shown, the species mass pruned; alba's family marked "you are here". |
 | 8 | **The Tree** | Darwin — trees, coral, seaweed | Radial tree of one clade, re-rooted: the largest order, Asterales (43,536 tips), radius ∝ depth; largest families named on the rim | Descent & branching, legible where plate 9's blur is not — and *Nymphaea alba absent*, an order away, since a tree forbids the lateral affinity a map invents. |
-| 9 | **The Tree of the Whole Kingdom** | Hillis, Zwickl & Gutell — universal tree of life (*Trees of Life*, fig. 230) | Radial tree of the full backbone (414,820 tips), radius by taxonomic depth; largest orders labelled on the rim | The whole kingdom as one figure — and *Nymphaea alba* marked "you are here", in an early-diverging sliver. Closing plate. *(built — `scripts/plate_9.py`)* |
+| 9 | **The Tree of the Whole Kingdom** | Hillis, Zwickl & Gutell — universal tree of life (*Trees of Life*, fig. 230) | Radial tree of the full backbone (414,820 tips), radius by taxonomic depth; largest orders labelled on the rim | The whole kingdom as one figure — and *Nymphaea alba* marked "you are here", in an early-diverging sliver. Closing plate. |
 
 **Settled 2026-07-20: plate 9 is the Hillis radial tree, not Van Putten's projection.**
 The series began on one flower and now closes on the entire plant kingdom drawn as a
@@ -162,7 +168,10 @@ comprehension**: each plate earns its place by staging one cognitive operation a
 cost, not by portraiture of a historical author. History is the interlocutor, not the
 subject.
 
-## Open questions to settle before we write prose or make images
+## Open questions
+
+Written for the nine-plate series; questions 3, 5 and 6 need revisiting now that the
+web page replaces it.
 
 1. **Title — likely settled.** *Prompting Flora Archives* now earns itself: the gerund
    holds all seven senses of *to prompt* at once (see above). Keep it, unless a subtitle

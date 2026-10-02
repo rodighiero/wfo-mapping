@@ -1,0 +1,11 @@
+[project]
+name = "wfo-visualization"
+version = "0.1.0"
+description = "Data pipeline for a web radial tree of the World Flora Online taxonomy"
+requires-python = ">=3.12"
+dependencies = [
+    "pandas>=3.0.6",
+    "pyarrow>=25.0.1",
+    "requests>=2.34.2",
+    "tqdm>=4.70.1",
+]

@@ -1,17 +1,17 @@
 """
 data/plant_build.py — Assemble the complete WFO record for one plant.
 
-Given a taxonID, gathers everything a plate needs to portray a single plant:
-its lineage (root → leaf), its Darwin Core fields, and its synonyms. Writes a
-small JSON so a renderer never has to touch the 954 MB classification file.
+Given a taxonID or a name, gathers everything known about a single plant: its
+lineage (root → leaf), its kin, its Darwin Core fields, and its synonyms. Writes
+a small JSON so the web page never has to touch the 954 MB classification file.
 
-Reads:  data/tree_nodes.parquet         (lineage)
+Reads:  data/tree_dataset.parquet      (lineage)
         data/wfo_classification.csv     (fields + synonyms)
 Writes: data/plant_<slug>.json
 
 Usage:
-    python data/plant_build.py wfo-0000381440
-    python data/plant_build.py "Nymphaea alba"
+    uv run data/plant_build.py wfo-0000381440
+    uv run data/plant_build.py "Nymphaea alba"
 """
 
 import json
@@ -23,10 +23,10 @@ import pandas as pd
 
 DATA    = Path(__file__).parent
 SRC     = DATA / "wfo_classification.csv"
-NODES   = DATA / "tree_nodes.parquet"
+DATASET = DATA / "tree_dataset.parquet"
 
-# The full Darwin Core row, in the archive's own column order. A plate that
-# wants "everything in the row" iterates this; empty fields are kept as "".
+# The full Darwin Core row, in the archive's own column order; empty fields
+# are kept as "", so the whole row can be shown.
 FIELDS = [
     "taxonID", "scientificNameID", "localID", "scientificName", "taxonRank",
     "parentNameUsageID", "scientificNameAuthorship", "family", "subfamily",
@@ -55,10 +55,10 @@ def slug(name: str) -> str:
 
 def main() -> None:
     if len(sys.argv) < 2:
-        sys.exit("usage: python data/plant_build.py <taxonID|scientificName>")
+        sys.exit("usage: uv run data/plant_build.py <taxonID|scientificName>")
     query = sys.argv[1]
 
-    nodes = pd.read_parquet(NODES).set_index("taxonID")
+    nodes = pd.read_parquet(DATASET).set_index("taxonID")
 
     # resolve query → taxonID
     if query in nodes.index:
@@ -78,7 +78,7 @@ def main() -> None:
         cur = r["parent"] if pd.notna(r["parent"]) else None
     lineage.reverse()
 
-    # relational context — the plant among its kin (consumed by plate 2)
+    # relational context — the plant among its kin (genus, siblings, children)
     roots = nodes[nodes["parent"].isna()]
     genus = lineage[-2] if len(lineage) >= 2 else None
     sib = nodes[(nodes["parent"] == genus["taxonID"]) & (nodes["rank"] == "species")] if genus else nodes.iloc[:0]
@@ -100,7 +100,7 @@ def main() -> None:
         raw[c] = clean(raw[c])
 
     rec = raw[raw["taxonID"] == tid].iloc[0]
-    # keep every field, blanks included, so a plate can show the whole row
+    # keep every field, blanks included, so the whole row can be shown
     record = {c: (rec[c] if isinstance(rec[c], str) and rec[c] != "nan" else "") for c in FIELDS}
     if record["taxonRemarks"]:
         record["taxonRemarks"] = clean_remarks(record["taxonRemarks"])

@@ -1,21 +1,23 @@
 """
 data/tree_build.py — Turn the WFO classification into the shared taxonomy tree.
 
-Every plate in the series consumes the two files this writes:
+Keeps only the accepted names, links each to its parent, and measures every
+node. The result is the one file the radial tree is drawn from:
 
-    data/tree_nodes.parquet   one row per accepted taxon:
+    data/tree_dataset.parquet   one row per accepted taxon:
         taxonID, label, rank, level, parent, depth, n_descendants, n_leaves
-    data/tree_edges.parquet   one row per parent→child edge: source, target
+
+The tree's links are the `parent` column (empty only for the root, Plantae).
 
 `level`  = position of the rank in the Linnaean sequence (kingdom=0 … subform).
 `depth`  = actual distance from the root in this tree (root=0).
-`n_leaves` = number of leaf taxa (mostly species) in the subtree — this is the
-             quantity Giseke sized his territories by, and the one Plate 2 packs on.
+`n_leaves` = number of leaf taxa (mostly species) in the subtree — the angular
+             share of a clade in the radial tree.
 
 Reads:  data/wfo_classification.csv   (from data/wfo_download.py)
-Writes: data/tree_nodes.parquet, data/tree_edges.parquet
+Writes: data/tree_dataset.parquet
 
-Usage: python data/tree_build.py
+Usage: uv run data/tree_build.py
 """
 
 from collections import defaultdict
@@ -25,8 +27,7 @@ import pandas as pd
 
 DATA       = Path(__file__).parent
 SRC        = DATA / "wfo_classification.csv"
-NODES_OUT  = DATA / "tree_nodes.parquet"
-EDGES_OUT  = DATA / "tree_edges.parquet"
+DATASET_OUT = DATA / "tree_dataset.parquet"
 
 USECOLS = ["taxonID", "scientificName", "taxonRank",
            "parentNameUsageID", "taxonomicStatus"]
@@ -132,15 +133,8 @@ def main() -> None:
     nodes = nodes[["taxonID", "label", "rank", "level",
                    "parent", "depth", "n_descendants", "n_leaves"]]
 
-    edges = pd.DataFrame({
-        "source": clean_parent.values,
-        "target": df["taxonID"].values,
-    }).dropna(subset=["source"])
-
-    nodes.to_parquet(NODES_OUT, index=False)
-    edges.to_parquet(EDGES_OUT, index=False)
-    print(f"Wrote {NODES_OUT}  ({len(nodes):,} nodes, {NODES_OUT.stat().st_size/1e6:.1f} MB)")
-    print(f"Wrote {EDGES_OUT}  ({len(edges):,} edges, {EDGES_OUT.stat().st_size/1e6:.1f} MB)")
+    nodes.to_parquet(DATASET_OUT, index=False)
+    print(f"Wrote {DATASET_OUT}  ({len(nodes):,} nodes, {DATASET_OUT.stat().st_size/1e6:.1f} MB)")
     print("Done.")
 
 
