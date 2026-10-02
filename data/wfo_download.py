@@ -16,6 +16,7 @@ Usage: uv run data/wfo_download.py
 """
 
 import shutil
+import sys
 import zipfile
 from pathlib import Path
 
@@ -31,20 +32,30 @@ CSV_PATH  = DATA_DIR / "wfo_classification.csv"
 ZIP_PATH  = DATA_DIR / FILE
 
 
+def part(path: Path) -> Path:
+    """Work-in-progress name; renamed to `path` only once complete, so an
+    interrupted run never leaves a file that looks finished."""
+    return path.with_name(path.name + ".part")
+
+
 def download(url: str, dest: Path) -> None:
     print(f"Downloading {url} …")
+    tmp = part(dest)
     with requests.get(url, stream=True, timeout=600) as r:
         r.raise_for_status()
         total = int(r.headers.get("Content-Length", 0))
         chunk = 1024 * 1024
-        with open(dest, "wb") as f:
-            for part in tqdm(
+        with open(tmp, "wb") as f:
+            for piece in tqdm(
                 r.iter_content(chunk_size=chunk),
                 total=(total // chunk) if total else None,
                 unit="MB", unit_scale=True, desc="WFO backbone",
             ):
-                if part:
-                    f.write(part)
+                if piece:
+                    f.write(piece)
+    if total and tmp.stat().st_size != total:
+        sys.exit(f"Incomplete download: {tmp.stat().st_size:,} of {total:,} bytes. Run again.")
+    tmp.rename(dest)
 
 
 def main() -> None:
@@ -56,9 +67,15 @@ def main() -> None:
         download(URL, ZIP_PATH)
 
     print(f"Extracting → {CSV_PATH} …")
-    with zipfile.ZipFile(ZIP_PATH) as z, z.open("classification.csv") as src, \
-            open(CSV_PATH, "wb") as dst:
-        shutil.copyfileobj(src, dst)
+    tmp = part(CSV_PATH)
+    try:
+        with zipfile.ZipFile(ZIP_PATH) as z, z.open("classification.csv") as src, \
+                open(tmp, "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    except zipfile.BadZipFile:
+        ZIP_PATH.unlink()
+        sys.exit(f"Corrupt archive {ZIP_PATH.name}, deleted. Run again to re-download.")
+    tmp.rename(CSV_PATH)
 
     ZIP_PATH.unlink(missing_ok=True)
     print(f"Extracted → {CSV_PATH}  ({CSV_PATH.stat().st_size / 1e6:.1f} MB)")

@@ -106,7 +106,7 @@ scripts and renders are recoverable in git at `54371ce`.
 **Settled 2026-10-02: the radial tree moves to the web.** The matplotlib plates 7–9 and
 their renders were removed as well (recoverable at `5fd0bd7`); the radial tree is to be
 rebuilt as a web page, static first, then with an interface. The Python scripts remain
-as the offline data pipeline, now gathered in `data/` (`wfo_`, `tree_`, `plant_`).
+as the offline data pipeline, now gathered in `data/` (`wfo_`, `tree_`).
 
 ### Group 1 — One Flower in the Archive *(built; removed, at `54371ce`)*
 
