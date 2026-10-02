@@ -9,7 +9,8 @@ node. The result is the one file the radial tree is drawn from:
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
 
-`level`  = position of the rank in the Linnaean sequence (kingdom=0 … subform).
+`level`  = position of the rank in WFO's rank sequence (kingdom=0 … lusus=27;
+           any rank WFO does not list = 28).
 `depth`  = actual distance from the root in this tree (root=0).
 `n_leaves` = number of leaf taxa (mostly species) in the subtree — the angular
              share of a clade in the radial tree.
@@ -32,13 +33,16 @@ DATASET_OUT = DATA / "tree_dataset.parquet"
 USECOLS = ["taxonID", "scientificName", "taxonRank",
            "parentNameUsageID", "taxonomicStatus"]
 
-# The Linnaean sequence of ranks, coarse → fine. Index = `level`.
+# The sequence of ranks, coarse → fine, exactly as WFO defines it: the order of
+# $ranks_table in worldflora/wfo-backbone-management config.php (less "code",
+# above kingdom, and "unranked", which maps to UNRANKED). Index = `level`.
 RANK_ORDER = [
     "kingdom", "subkingdom", "phylum", "class", "subclass",
     "superorder", "order", "suborder", "family", "subfamily",
     "supertribe", "tribe", "subtribe", "genus", "subgenus",
     "section", "subsection", "series", "subseries", "species",
-    "subspecies", "variety", "subvariety", "form", "subform",
+    "subspecies", "prole", "variety", "convar", "subvariety",
+    "form", "subform", "lusus",
 ]
 RANK_MAP = {r: i for i, r in enumerate(RANK_ORDER)}
 UNRANKED = len(RANK_ORDER)
