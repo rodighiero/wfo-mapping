@@ -5,15 +5,14 @@ Keeps only the accepted names, links each to its parent, and measures every
 node. The result is the one file the radial tree is drawn from:
 
     data/tree_dataset.parquet   one row per accepted taxon, in tree order:
-        position, taxonID, label, rank, level, group, parent, depth,
+        taxonID, label, rank, level, group, parent, depth,
         n_descendants, n_leaves, n_species, n_synonyms
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
 
-`position` = row order: a depth-first walk from the root, siblings sorted
-             alphabetically by name. Parents come before their children and
-             every clade is a contiguous run of rows, so the radial layout
-             can read the rows top to bottom.
+Row order is the tree order: a depth-first walk from the root, siblings sorted
+alphabetically by name. Parents come before their children and every clade is
+a contiguous run of rows, so the radial layout can read the rows top to bottom.
 `level`  = position of the rank in WFO's rank sequence (kingdom=0 … lusus=27;
            any rank WFO does not list = 28).
 `group`  = WFO's majorGroup (Angiosperms, Bryophyta, Polypodiophyta, …); empty
@@ -110,31 +109,31 @@ def build(df: pd.DataFrame):
     for kids in children.values():
         kids.sort(key=lambda k: (sort_key(label[k]), k))
 
-    # depth and position — one depth-first walk, siblings in sorted order
-    depth, position = {root: 0}, []
+    # depth and tree order — one depth-first walk, siblings in sorted order
+    depth, walk = {root: 0}, []
     stack = [root]
     while stack:
         node = stack.pop()
-        position.append(node)
+        walk.append(node)
         for c in reversed(children.get(node, [])):
             depth[c] = depth[node] + 1
             stack.append(c)
 
-    # subtree sizes — parents precede children in `position`, so walking it
+    # subtree sizes — parents precede children in `walk`, so going through it
     # backwards visits every child before its parent
     n_desc, n_leaf, n_sp = {}, {}, {}
-    for node in reversed(position):
+    for node in reversed(walk):
         kids = children.get(node, [])
         n_desc[node] = 1 + sum(n_desc[k] for k in kids)
         n_leaf[node] = 1 if not kids else sum(n_leaf[k] for k in kids)
         n_sp[node]   = int(is_species[node]) + sum(n_sp[k] for k in kids)
-    return root, position, depth, n_desc, n_leaf, n_sp
+    return root, walk, depth, n_desc, n_leaf, n_sp
 
 
 def main() -> None:
     df = load_accepted(SRC)
     print("Building tree …")
-    root, position, depth, n_desc, n_leaf, n_sp = build(df)
+    root, walk, depth, n_desc, n_leaf, n_sp = build(df)
     print(f"  root: {df.set_index('taxonID').loc[root, 'scientificName']}  "
           f"[{df.set_index('taxonID').loc[root, 'taxonRank']}]")
     print(f"  max depth: {max(depth.values())}")
@@ -153,15 +152,13 @@ def main() -> None:
         "parent":  clean_parent.values,
         "n_synonyms": df["n_synonyms"].values,
     })
-    pos = {tid: i for i, tid in enumerate(position)}
-    nodes["position"]      = nodes["taxonID"].map(pos).astype("int32")
     nodes["level"]         = nodes["rank"].map(RANK_MAP).fillna(UNRANKED).astype("int16")
     nodes["depth"]         = nodes["taxonID"].map(depth).astype("int16")
     nodes["n_descendants"] = nodes["taxonID"].map(n_desc).astype("int32")
     nodes["n_leaves"]      = nodes["taxonID"].map(n_leaf).astype("int32")
     nodes["n_species"]     = nodes["taxonID"].map(n_sp).astype("int32")
-    nodes = nodes.sort_values("position")[[
-        "position", "taxonID", "label", "rank", "level", "group",
+    nodes = nodes.set_index("taxonID").loc[walk].reset_index()[[
+        "taxonID", "label", "rank", "level", "group",
         "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms"]]
 
     nodes.to_parquet(DATASET_OUT, index=False)
