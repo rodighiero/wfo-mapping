@@ -134,8 +134,8 @@ There is **no automated test suite**. Validation is manual and visual:
 ## Additional Resources
 
 - `CONCEPT.md` — full project premise, plate descriptions, and argument
-- `references/references.bib` — BibTeX references for historical precedents and datasets
-- `references/` subdirectories — scanned books and papers cited in the work
+- Bibliography (books, papers, BibTeX) — kept in Zotero, not in the repo
+- `physica-sacra/` — Scheuchzer page scans and cutouts (reference only)
 - `.claude/settings.local.json` — Claude assistant configuration for this repository
 
 ## When Adding or Modifying Plates

@@ -3,7 +3,7 @@ data/download.py — Fetch the World Flora Online backbone (June 2026).
 
 Source: WFO Plant List June 2026, Zenodo record 20782718
         https://doi.org/10.5281/zenodo.20782718
-        Cited in references/references.bib as {wfo2026plantlist}.
+        Cited in the Zotero library as {wfo2026plantlist}.
         (Concept DOI 10.5281/zenodo.7460141 always resolves to the latest
         solstice release — WFO publishes each June and December.)
 
