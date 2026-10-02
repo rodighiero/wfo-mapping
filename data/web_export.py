@@ -1,0 +1,87 @@
+"""
+data/web_export.py — Write the tree in a compact form for the web page.
+
+The browser does not read parquet: it gets only the columns the radial tree
+needs, as plain binary arrays, in the dataset's tree order (row i = node i).
+
+    data/web_inf.json   information: node count, each column's type and byte
+                        offset, and the names behind the coded columns
+    data/web_int.bin    integers: the columns below, one after another,
+                        little-endian
+    data/web_txt.txt    text: one scientific name per line, row i = node i
+
+Columns:
+    parent      int32   row of the parent node (-1 for the root, Plantae);
+                        always smaller than the node's own row
+    level       uint8   WFO rank sequence position (kingdom=0 …), see `ranks`
+    group       uint8   index into `groups` (255 = none)
+    n_leaves    uint32  tips in the subtree
+    n_species   uint32  species in the subtree
+    n_synonyms  uint16  synonyms pointing to the node
+
+Reads:  data/tree_dataset.parquet   (from data/tree_build.py)
+Writes: data/web_int.bin, data/web_inf.json, data/web_txt.txt
+
+Usage: uv run data/web_export.py
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from tree_build import RANK_ORDER
+
+DATA     = Path(__file__).parent
+DATASET  = DATA / "tree_dataset.parquet"
+BIN_OUT  = DATA / "web_int.bin"
+JSON_OUT = DATA / "web_inf.json"
+NAMES_OUT = DATA / "web_txt.txt"
+
+NO_GROUP = 255
+
+
+def main() -> None:
+    nodes = pd.read_parquet(DATASET)
+    row = {tid: i for i, tid in enumerate(nodes["taxonID"])}
+    groups = sorted(nodes["group"].dropna().unique())
+    group_index = {g: i for i, g in enumerate(groups)}
+
+    columns = {
+        "parent":     nodes["parent"].map(row).fillna(-1).to_numpy("int32"),
+        "level":      nodes["level"].to_numpy("uint8"),
+        "group":      nodes["group"].map(group_index).fillna(NO_GROUP).to_numpy("uint8"),
+        "n_leaves":   nodes["n_leaves"].to_numpy("uint32"),
+        "n_species":  nodes["n_species"].to_numpy("uint32"),
+        "n_synonyms": nodes["n_synonyms"].to_numpy("uint16"),
+    }
+    assert (columns["parent"] < np.arange(len(nodes))).all(), "rows must be in tree order"
+
+    # Lay the columns out widest first, so every column starts at an offset
+    # aligned to its own size (JavaScript typed arrays require it).
+    layout, offset = {}, 0
+    for name, arr in sorted(columns.items(), key=lambda kv: -kv[1].itemsize):
+        layout[name] = {"type": arr.dtype.name, "offset": offset}
+        offset += arr.nbytes
+    with open(BIN_OUT, "wb") as f:
+        for name in layout:
+            f.write(columns[name].astype(columns[name].dtype.newbyteorder("<")).tobytes())
+
+    manifest = {
+        "count": len(nodes),
+        "columns": layout,
+        "ranks": RANK_ORDER,
+        "groups": groups,
+        "no_group": NO_GROUP,
+        "source": "WFO Plant List June 2026, doi:10.5281/zenodo.20782718",
+    }
+    JSON_OUT.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    NAMES_OUT.write_text("\n".join(nodes["label"]) + "\n", encoding="utf-8")
+
+    for p in (BIN_OUT, JSON_OUT, NAMES_OUT):
+        print(f"Wrote {p}  ({p.stat().st_size / 1e6:.1f} MB)")
+
+
+if __name__ == "__main__":
+    main()

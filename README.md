@@ -17,6 +17,7 @@ Bibliography (books, papers, BibTeX) lives in Zotero, not in the repo.
 data/   the whole pipeline, each script beside its outputs, grouped by prefix:
           wfo_       wfo_download.py   → wfo_classification.csv   (raw WFO backbone, ignored)
           tree_      tree_build.py     → tree_dataset.parquet
+          web_       web_export.py     → web_inf.json, web_int.bin, web_txt.txt
 ```
 
 - **`wfo_`**: the source. The WFO Plant List, June 2026 release (Zenodo record
@@ -27,6 +28,9 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
   sizes, including its species count, and how many synonyms point to it (synonyms
   themselves are not in the tree). Rows are in tree order, siblings alphabetical, so
   every clade is a contiguous run. This is all the radial tree needs.
+- **`web_`**: the tree in a compact form for the browser: information (`inf`: counts,
+  column layout, rank and group names), integers (`int`: parent, rank, group and counts
+  per node) and text (`txt`: one name per line), all in the same row order.
 
 ## Running
 
@@ -39,12 +43,13 @@ Run the steps in this order; each reads the previous one's output:
 ```
 uv run data/wfo_download.py                   # fetch the WFO backbone (Zenodo, ~121 MB)
 uv run data/tree_build.py                     # → tree_dataset.parquet
+uv run data/web_export.py                     # → web_inf.json, web_int.bin, web_txt.txt
 ```
 
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the
 scripts find their data files next to themselves.
 
-Tracked: scripts, `*.parquet`, `pyproject.toml`, `uv.lock`. Ignored (regenerable): the
+Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`. Ignored (regenerable): the
 raw CSV, the download zip, `.venv/`.
 
 ## History

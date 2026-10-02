@@ -1,0 +1,72 @@
+{
+  "count": 454635,
+  "columns": {
+    "parent": {
+      "type": "int32",
+      "offset": 0
+    },
+    "n_leaves": {
+      "type": "uint32",
+      "offset": 1818540
+    },
+    "n_species": {
+      "type": "uint32",
+      "offset": 3637080
+    },
+    "n_synonyms": {
+      "type": "uint16",
+      "offset": 5455620
+    },
+    "level": {
+      "type": "uint8",
+      "offset": 6364890
+    },
+    "group": {
+      "type": "uint8",
+      "offset": 6819525
+    }
+  },
+  "ranks": [
+    "kingdom",
+    "subkingdom",
+    "phylum",
+    "class",
+    "subclass",
+    "superorder",
+    "order",
+    "suborder",
+    "family",
+    "subfamily",
+    "supertribe",
+    "tribe",
+    "subtribe",
+    "genus",
+    "subgenus",
+    "section",
+    "subsection",
+    "series",
+    "subseries",
+    "species",
+    "subspecies",
+    "prole",
+    "variety",
+    "convar",
+    "subvariety",
+    "form",
+    "subform",
+    "lusus"
+  ],
+  "groups": [
+    "Angiosperms",
+    "Anthocerotophyta",
+    "Bryophyta",
+    "Cycadophyta",
+    "Ginkgophyta",
+    "Lycopodiophyta",
+    "Marchantiophyta",
+    "Pinophyta",
+    "Polypodiophyta"
+  ],
+  "no_group": 255,
+  "source": "WFO Plant List June 2026, doi:10.5281/zenodo.20782718"
+}
