@@ -33,6 +33,7 @@ const CONTROLS = [
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 const MAX_GAP_SHARE = 0.5;  // gaps take at most this share of the circle
+const LINE_CLEAR = 0.5;     // least space between neighbouring lines, in merge widths
 
 const BLACK = "#000";       // every line and label
 const RING_DASH = 12;       // px, the long segment of a ring's dash–dot pattern
@@ -107,12 +108,11 @@ function treeStructure({ inf, parent, level, nLeaves }, ranks) {
 //    rim. A parent's narrower children are merged, in order, into bundles
 //    about that wide, each drawn as one line from the parent's ring out to
 //    the deepest ring it reaches. Merging never crosses a clade's edge, so
-//    the hierarchy stays readable however much is merged. Every line is then
-//    snapped to the middle of its stretch of a grid that wide on the rim, and
-//    lines in the same stretch are joined where they overlap: lines at the
-//    edges of neighbouring clades draw as one instead of two almost touching
-//    (or, exactly on top of each other, one darker line). The width is in
-//    screen px: a bigger screen shows more detail at the same density.
+//    the hierarchy stays readable however much is merged. Lines are never
+//    snapped or joined across clades: every line is one parent→child edge and
+//    every arc spans only its own children, so the drawing stays a tree when
+//    zoomed in. The width is in screen px: a bigger screen shows more detail
+//    at the same density.
 //  - Gaps: neighbouring clades are kept apart by empty space (never two
 //    bundles), as wide as where they split: settings.gap merge widths where
 //    they split above the second main rank (between the major groups, with
@@ -120,6 +120,12 @@ function treeStructure({ inf, parent, level, nLeaves }, ranks) {
 //    main rank further out (0: only between major groups; 1: all equal). A
 //    gap narrower than one merge width hardly shows. Gaps take at most
 //    MAX_GAP_SHARE of the circle; beyond it they all shrink alike.
+//  - Clearance: lines of different clades can fall side by side (a small
+//    bundle at the end of one clade, another at the start of the next), so
+//    each bundle's line is kept at least LINE_CLEAR merge widths of the rim
+//    from the one before it, and the last from the first across the top. The
+//    room this takes comes out of the tips' share (a few percent of the
+//    circle).
 function treeLayout(t, ranks, R) {
   R = Math.max(R, 1);
   let main = -1;
@@ -134,7 +140,8 @@ function treeLayout(t, ranks, R) {
   // Which clades are wide enough depends on the room the gaps leave, which
   // depends on how many gaps there are: a first walk on the whole circle
   // finds the gaps, a second one walks the room they leave (it has no more
-  // gaps than the first, so its clades stay at least settings.mergePx wide).
+  // gaps than the first, so its clades stay at least settings.mergePx wide,
+  // less the little the clearance takes).
   let ops, gapTotal;   // ops: { open: node } | { close: node } | { gap: node } | bundle
   const walk = (minTips) => {
     ops = [];
@@ -179,51 +186,73 @@ function treeLayout(t, ranks, R) {
   walk(minTipsFor(0));
   walk(minTipsFor(shareOf(gapTotal)));
   const share = shareOf(gapTotal);
-  const tipAngle = ((1 - share) * 2 * Math.PI) / t.tips[0];
+  const room = (1 - share) * 2 * Math.PI;   // the tips' share, clearance included
   const gapAngle = (share * 2 * Math.PI) / gapTotal;
-  const step = (2 * Math.PI) / Math.ceil(circle / settings.mergePx);
-  const byStretch = new Map();   // stretch of the rim → [from ring, to ring] of its lines
-  const arcs = [];               // [ring, from angle, to angle]
-  const open = [];               // enclosing clades: { node, start, first, last }
-  const line = (a, from, to) => {  // a child line, also reaching its parent's arc
-    const k = Math.floor(a / step);
-    if (!byStretch.has(k)) byStretch.set(k, []);
-    byStretch.get(k).push([from, to]);
-    a = (k + 0.5) * step;
-    const p = open[open.length - 1];
-    if (!p) return;
-    p.first ??= a;
-    p.last = a;
-  };
-  let cursor = (weight(0) * gapAngle) / 2;
-  for (const op of ops) {
-    if (op.open !== undefined) {
-      open.push({ node: op.open, start: cursor, first: null, last: null });
-      if (t.first[op.open] === t.first[op.open + 1]) cursor += t.tips[op.open] * tipAngle;
-    } else if (op.close !== undefined) {
-      const c = open.pop();
-      if (c.last > c.first) arcs.push([t.ring[c.node], c.first, c.last]);
-      if (open.length) line((c.start + cursor) / 2, t.ring[open[open.length - 1].node], t.ring[c.node]);
-    } else if (op.gap !== undefined) {
-      cursor += weight(op.gap) * gapAngle;
-    } else {
-      const span = op.tips * tipAngle;
-      line(cursor + span / 2, op.from, op.to);
-      cursor += span;
-    }
-  }
+  const clear = (LINE_CLEAR * settings.mergePx) / R;
 
-  const lines = [];   // [angle, from ring, to ring]
-  for (const [k, spans] of byStretch) {
-    spans.sort((p, q) => p[0] - q[0]);
-    let [from, to] = spans[0];
-    for (const [f, t2] of spans) {
-      if (f > to) { lines.push([(k + 0.5) * step, from, to]); from = f; }
-      to = Math.max(to, t2);
+  // Angles for a given angle per tip; `pad` is the clearance it added.
+  const lay = (tipAngle) => {
+    const lines = [];   // [angle, from ring, to ring]
+    const arcs = [];    // [ring, from angle, to angle]
+    const open = [];    // enclosing clades: { node, start, first, last }
+    const line = (a, from, to) => {  // a child line, also reaching its parent's arc
+      lines.push([a, from, to]);
+      const p = open[open.length - 1];
+      if (!p) return;
+      p.first ??= a;
+      p.last = a;
+    };
+    const top = (weight(0) * gapAngle) / 2;   // half the gap at the top
+    let cursor = top, first = null, last = -Infinity, pad = 0;
+    // move the cursor on until a line in the middle of the next `span` keeps
+    // clear of the last bundle's line
+    const keepClear = (span) => {
+      const shift = last + clear - (cursor + span / 2);
+      if (shift > 0) { cursor += shift; pad += shift; }
+      last = cursor + span / 2;
+      first ??= last;
+    };
+    for (const op of ops) {
+      if (op.open !== undefined) {
+        const leaf = t.first[op.open] === t.first[op.open + 1];
+        if (leaf) keepClear(t.tips[op.open] * tipAngle);
+        open.push({ node: op.open, start: cursor, first: null, last: null });
+        if (leaf) cursor += t.tips[op.open] * tipAngle;
+      } else if (op.close !== undefined) {
+        const c = open.pop();
+        if (c.last > c.first) arcs.push([t.ring[c.node], c.first, c.last]);
+        if (open.length) line((c.start + cursor) / 2, t.ring[open[open.length - 1].node], t.ring[c.node]);
+      } else if (op.gap !== undefined) {
+        cursor += weight(op.gap) * gapAngle;
+      } else {
+        const span = op.tips * tipAngle;
+        keepClear(span);
+        line(cursor + span / 2, op.from, op.to);
+        cursor += span;
+      }
     }
-    lines.push([(k + 0.5) * step, from, to]);
+    // the first and last lines meet across the top: if they are too close,
+    // widen the top by what is missing, half on each side of it
+    const short = clear - (first + cursor + top - last);
+    if (short > 0) {
+      pad += short;
+      for (const l of lines) l[0] += short / 2;
+      for (const a of arcs) { a[1] += short / 2; a[2] += short / 2; }
+    }
+    return { lines, arcs, pad };
+  };
+  // the clearance comes out of the tips' share, which changes how much
+  // clearance is needed: repeat until a pass needs the clearance it was given
+  // (each pass cuts the difference about fifteenfold), so the circle closes.
+  // Clearance takes at most half the tips' share; only a circle a few merge
+  // widths round needs more, and its layout then runs past the top.
+  let pad = 0, layout;
+  for (let pass = 0; pass < 10; pass++) {
+    layout = lay(Math.max(room - pad, room / 2) / t.tips[0]);
+    if (Math.abs(layout.pad - pad) < 1e-7) break;
+    pad = layout.pad;
   }
-  return { lines, arcs };
+  return { lines: layout.lines, arcs: layout.arcs };
 }
 
 // The dendrogram: every line and arc of the layout, in one stroke.
