@@ -1,8 +1,8 @@
 """
 data/tree_build.py — Turn the WFO classification into the shared taxonomy tree.
 
-Keeps only the accepted names, links each to its parent, and measures every
-node. The result is the one file the radial tree is drawn from:
+Keeps only the accepted names (less those at EXCLUDED_RANKS), links each to
+its parent, and measures every node. The result is the one file the radial tree is drawn from:
 
     data/tree_dataset.parquet   one row per accepted taxon, in tree order:
         taxonID, label, rank, level, group, parent, depth,
@@ -57,6 +57,11 @@ RANK_ORDER = [
 RANK_MAP = {r: i for i, r in enumerate(RANK_ORDER)}
 UNRANKED = len(RANK_ORDER)
 
+# Ranks left out of the tree: prole, an old infraspecific rank no longer
+# recommended, holds a single accepted taxon in WFO and would take a ring of
+# its own. Children of a left-out taxon (none today) go to its parent.
+EXCLUDED_RANKS = {"prole"}
+
 # WFO codes the flowering plants as "A"; every other majorGroup is a phylum name.
 GROUP_NAMES = {"A": "Angiosperms"}
 
@@ -81,7 +86,24 @@ def load_accepted(path: Path) -> pd.DataFrame:
     df["majorGroup"]        = df["majorGroup"].str.strip().replace(GROUP_NAMES)
     df = df.dropna(subset=["taxonID"]).drop_duplicates(subset=["taxonID"])
     df["n_synonyms"]        = df["taxonID"].map(n_syn).fillna(0).astype("int32")
+    df = drop_ranks(df, EXCLUDED_RANKS)
     print(f"  {len(df):,} accepted taxa, {int(df['n_synonyms'].sum()):,} of {len(syn):,} synonyms attached")
+    return df
+
+
+def drop_ranks(df: pd.DataFrame, ranks: set[str]) -> pd.DataFrame:
+    """Leave out the taxa at `ranks`, giving their children to their parent."""
+    out = df["taxonRank"].isin(ranks)
+    up = dict(zip(df.loc[out, "taxonID"], df.loc[out, "parentNameUsageID"]))
+    def lift(pid):
+        seen = set()
+        while pid in up and pid not in seen:   # through chains of left-out taxa
+            seen.add(pid)
+            pid = up[pid]
+        return pid
+    df = df[~out].copy()
+    df["parentNameUsageID"] = df["parentNameUsageID"].map(lift)
+    print(f"  left out {int(out.sum()):,} taxa at {', '.join(sorted(ranks))}")
     return df
 
 

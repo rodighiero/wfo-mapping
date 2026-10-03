@@ -1,5 +1,5 @@
 {
-  "count": 454635,
+  "count": 454634,
   "columns": {
     "parent": {
       "type": "int32",
@@ -7,23 +7,23 @@
     },
     "n_leaves": {
       "type": "uint32",
-      "offset": 1818540
+      "offset": 1818536
     },
     "n_species": {
       "type": "uint32",
-      "offset": 3637080
+      "offset": 3637072
     },
     "n_synonyms": {
       "type": "uint16",
-      "offset": 5455620
+      "offset": 5455608
     },
     "level": {
       "type": "uint8",
-      "offset": 6364890
+      "offset": 6364876
     },
     "group": {
       "type": "uint8",
-      "offset": 6819525
+      "offset": 6819510
     }
   },
   "ranks": [
