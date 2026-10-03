@@ -5,14 +5,25 @@
 // size. Clades too narrow to show are merged into bundles inside their parent,
 // and gaps between clades mark the hierarchy (see treeLayout). Every parameter
 // in `settings` can be changed from the control panel, and which ranks are
-// main by clicking their labels in the caption; each change redraws the page.
+// shown by clicking their labels in the caption; each change redraws the page.
 // "save settings" makes the current ones the defaults (web/settings.json).
 
 const DATA = "../data/";
 
-// The main ranks of botanical nomenclature: the default main ranks, and the
-// ones set in bold in the caption whichever are chosen.
+// The principal ranks of botanical nomenclature: the main ranks (they set the
+// ring spacings and the gaps), bold and flush in the caption.
 const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
+
+// The kinds of rank, [label, test on the rank's name]: the principal ranks;
+// the secondary ones between them; those made from another with "sub" or
+// "super"; and the historical ones the Code no longer lists.
+const SECONDARY_RANKS = ["tribe", "section", "series", "variety", "form"];
+const RANK_TYPES = [
+  ["principal", (name) => MAIN_RANKS.includes(name)],
+  ["secondary", (name) => SECONDARY_RANKS.includes(name)],
+  ["sub/super", (name) => /^(sub|super)/.test(name)],
+  ["historical", (name) => !MAIN_RANKS.includes(name) && !SECONDARY_RANKS.includes(name) && !/^(sub|super)/.test(name)],
+];
 
 const settings = {
   lineWidth: 0.3,       // px, every tree line
@@ -22,12 +33,13 @@ const settings = {
   gapGrowth: 1.25,      // "growing": each main gap × this, going out
   secondaryShare: 0.2,  // "main": share of each main gap the secondary ranks take
   mergePx: 4,           // px of the rim a clade needs for its own branch
-  lineClear: 0.5,       // least space between neighbouring lines, in merge widths
   gap: 0,               // gap between major groups, in merge widths
   gapSpread: 0.5,       // gap ratio from one main-rank level to the next
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: rings, leaders and caption
-  mainRanks: new Set(MAIN_RANKS),
+  hiddenRanks: new Set(),   // ranks left out of the tree
+  hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
+  colorGroups: false,   // each major group's lines in its color
 };
 
 // The ways to space the rings, [value, label] (see ringRadii).
@@ -40,8 +52,13 @@ const RING_SPACINGS = [
   ["area", "equal area"],
 ];
 
-// A control with `options` is a row of radio buttons, with `min` a slider,
-// else a checkbox.
+// A control with `types` is a row of checkboxes over the ranks present, one
+// per kind of rank that has any (unticking hides them all, ticking shows them;
+// half-ticked when only some are hidden). A control with `options` is a row
+// of radio buttons, with `hides` a row of
+// checkboxes, one per name in that list of the data (ticked: shown; its
+// setting is the Set of unticked ones, never all), with `min` a slider, else
+// a checkbox.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
 // significant digits: as fine at 0.1 as at 100. A control with `when` is
 // greyed out while the current settings make no use of it.
@@ -55,16 +72,27 @@ const CONTROLS = [
   { key: "gapGrowth", label: "gap growth", min: 0.5, max: 2, log: true, when: spacing("growing") },
   { key: "secondaryShare", label: "secondary share", min: 0.05, max: 0.9, step: 0.05, when: spacing("main") },
   { key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
-  { key: "lineClear", label: "line clearance", min: 0, max: 0.6, step: 0.05 },
   { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
   { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
   { key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
+  { key: "hiddenRanks", label: "rank types", types: RANK_TYPES },
+  { key: "hiddenGroups", label: "groups", hides: "groups" },
+  { key: "colorGroups", label: "color groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 const MAX_GAP_SHARE = 0.5;  // gaps take at most this share of the circle
 
 const BLACK = "#000";       // the tree and the caption
+// The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
+// lightness 0.60 and chroma 0.105, so they differ in hue alone and none
+// stands out. They are handed out around the circle from the largest group,
+// in this order, which keeps neighbouring sectors (12 o'clock included) apart
+// for colour-blind readers (worst neighbouring ΔE 9.2) and everyone else
+// (18.0), all at 3:1 or more against the page. Groups past the ninth by size
+// fold into grey.
+const GROUP_PALETTE = ["#5382be", "#b06e3e", "#20947d", "#8573b8", "#648e4c", "#a76799", "#947f2b", "#068fa7", "#b6646c"];
+const OTHER_GREY = "#8c8b86";
 const RANK_COLOR = "#ccc";  // rings and leaders, light grey
 const LABEL_GAP = 16;       // px between the circle and the caption
 const ROW_GAP = 2;          // px between label rows
@@ -72,7 +100,8 @@ const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = "system-ui, sans-serif";
 const LABEL_SIZE = 9;       // px, every label
 const LABEL_PAD = 4;        // px between a leader and its label
-const LABEL_BOX = 7;        // px, side of the main-rank box that opens a label
+const LABEL_BOX = 7;        // px, side of the show/hide box that opens a label
+const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
 const BOX_PAD = 3;          // px between the box and the label's text
 
@@ -95,17 +124,21 @@ async function load() {
     inf,
     parent: col("parent", Int32Array),
     level: col("level", Uint8Array),
-    nLeaves: col("n_leaves", Uint32Array),
+    group: col("group", Uint8Array),
   };
 }
 
-// Ranks present in the data, coarse → fine, with how many taxa each holds.
+// Ranks present in the data, coarse → fine, with how many taxa each holds,
+// whether it is a main rank (one of MAIN_RANKS), and whether it is hidden
+// (never the first, the root's).
 function presentRanks({ inf, level }) {
   const counts = new Uint32Array(inf.ranks.length + 1);
   for (const l of level) counts[l]++;
   return inf.ranks
-    .map((name, l) => ({ name, level: l, count: counts[l], main: settings.mainRanks.has(name) }))
-    .filter((r) => r.count > 0);
+    .map((name, l) => ({ name, level: l, count: counts[l], main: MAIN_RANKS.includes(name),
+      hidden: settings.hiddenRanks.has(name) }))
+    .filter((r) => r.count > 0)
+    .map((r, i) => (i === 0 ? { ...r, hidden: false } : r));
 }
 
 // Radius of each ring as a fraction of the outer radius (kingdom = 0, last = 1),
@@ -161,34 +194,56 @@ function ringRadii(ranks) {
     default:   // "rank", "area"
       r = additive(() => 1);
   }
-  const total = r[r.length - 1];
+  const total = r[r.length - 1] || 1;   // 0 when only the centre is left
   r = r.map((x) => x / total);
   return settings.ringSpacing === "area" ? r.map(Math.sqrt) : r;
 }
 
-// The tree's fixed structure, computed once: per node its ring and the
-// deepest ring in its subtree, its tips, and its children in order. Rows are
-// in tree order (parents first, each clade contiguous); row 0 is the root.
-function treeStructure({ inf, parent, level, nLeaves }, ranks) {
+// The tree over the shown ranks: per node its ring and the deepest ring in
+// its subtree, its tips, and its children in order. Rows are in tree order
+// (parents first, each clade contiguous); row 0 is the root. A node at a
+// rank not in `ranks` is left out: its children go to its nearest shown
+// ancestor, taking its place among their new siblings, and the tips are
+// counted again (a shown node with no shown children is one). A node in a
+// group of settings.hiddenGroups is left out with its subtree (a group is a
+// whole subtree), and so is a node above the groups with nothing left below.
+function treeStructure({ inf, parent, level, group }, ranks) {
   const n = inf.count;
-  const ringOf = new Int16Array(inf.ranks.length + 1).fill(-1);
+  const ringOf = new Int16Array(inf.ranks.length + 1).fill(-1);   // -1: hidden
   ranks.forEach((rank, i) => (ringOf[rank.level] = i));
+  const groupShown = inf.groups.map((name) => !settings.hiddenGroups.has(name));
+  const keep = new Uint8Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    if (group[i] !== inf.no_group) keep[i] = groupShown[group[i]] ? 1 : 0;
+    if (keep[i] && parent[i] >= 0) keep[parent[i]] = 1;
+  }
   const ring = new Int16Array(n), maxRing = new Int16Array(n);
+  const shown = new Int32Array(n);   // nearest shown ancestor-or-self
+  const up = new Int32Array(n);      // parent among the shown nodes (-1: none)
   const first = new Uint32Array(n + 1);   // children of i: kids[first[i]] … kids[first[i + 1] - 1]
   for (let i = 0; i < n; i++) {
-    ring[i] = maxRing[i] = ringOf[level[i]];
-    if (parent[i] >= 0) first[parent[i] + 1]++;
+    ring[i] = maxRing[i] = keep[i] ? ringOf[level[i]] : -1;
+    if (!keep[i]) { shown[i] = up[i] = -1; continue; }   // nor anything below
+    const p = parent[i] >= 0 ? shown[parent[i]] : -1;
+    shown[i] = ring[i] >= 0 ? i : p;
+    up[i] = ring[i] >= 0 ? p : -1;
+    if (up[i] >= 0) first[up[i] + 1]++;
   }
   for (let i = 0; i < n; i++) first[i + 1] += first[i];
   const kids = new Uint32Array(first[n]), fill = first.slice(0, n);
-  for (let i = 0; i < n; i++) if (parent[i] >= 0) kids[fill[parent[i]]++] = i;
+  for (let i = 0; i < n; i++) if (up[i] >= 0) kids[fill[up[i]]++] = i;
   // children come after their parent, so walking backwards completes each
   // subtree before its root
+  const tips = new Uint32Array(n);
   for (let i = n - 1; i >= 0; i--) {
-    const p = parent[i];
-    if (p >= 0 && maxRing[i] > maxRing[p]) maxRing[p] = maxRing[i];
+    if (ring[i] < 0) continue;
+    if (first[i] === first[i + 1]) tips[i] = 1;
+    const p = up[i];
+    if (p < 0) continue;
+    tips[p] += tips[i];
+    if (maxRing[i] > maxRing[p]) maxRing[p] = maxRing[i];
   }
-  return { ring, maxRing, tips: nLeaves, first, kids };
+  return { ring, maxRing, tips, first, kids, group, noGroup: inf.no_group };
 }
 
 // Tree layout for an outer radius of R px: the lines and arcs to draw, with
@@ -212,13 +267,10 @@ function treeStructure({ inf, parent, level, nLeaves }, ranks) {
 //    MAX_GAP_SHARE of the circle; beyond it they all shrink alike.
 //  - Clearance: lines of different clades can fall side by side (a small
 //    bundle at the end of one clade, another at the start of the next), so
-//    each bundle's line is kept at least settings.lineClear merge widths of
-//    the rim from the one before it, and the last from the first across the
-//    top. The room this takes comes out of the tips' share: 2–3% of the
-//    circle at 0.25, 5–12% at 0.5. It stops at 0.6: bundles are themselves
-//    about one merge width wide, and the room taken narrows them, so further
-//    on every bundle needs room and the clearance runs away (spacing lines a
-//    merge width apart is the merge width's job).
+//    each bundle's line is kept at least half a merge width of the rim from
+//    the one before it, and the last from the first across the top: no two
+//    lines closer than a clade's own line is to its edges. The room this
+//    takes comes out of the tips' share (a few percent of the circle).
 function treeLayout(t, ranks, R) {
   R = Math.max(R, 1);
   let main = -1;
@@ -251,7 +303,11 @@ function treeLayout(t, ranks, R) {
       if (op) ops.push(op);
     };
     const endRun = () => {
-      if (filling && full) { full.tips += filling.tips; full.to = Math.max(full.to, filling.to); }
+      if (filling && full) {
+        full.tips += filling.tips;
+        full.to = Math.max(full.to, filling.to);
+        if (full.group !== filling.group) full.group = t.noGroup;
+      }
       else if (filling) place(filling);
       filling = full = null;
     };
@@ -263,8 +319,9 @@ function treeLayout(t, ranks, R) {
         visit(c, minTips);
         continue;
       }
-      filling ??= { tips: 0, from: t.ring[x], to: 0 };
+      filling ??= { tips: 0, from: t.ring[x], to: 0, group: t.group[c] };
       filling.tips += t.tips[c];
+      if (filling.group !== t.group[c]) filling.group = t.noGroup;   // a mixed bundle
       filling.to = Math.max(filling.to, t.maxRing[c]);
       if (filling.tips >= minTips) {
         if (full) ops.push(filling); else place(filling);
@@ -281,15 +338,15 @@ function treeLayout(t, ranks, R) {
   const share = shareOf(gapTotal);
   const room = (1 - share) * 2 * Math.PI;   // the tips' share, clearance included
   const gapAngle = (share * 2 * Math.PI) / gapTotal;
-  const clear = (settings.lineClear * settings.mergePx) / R;
+  const clear = settings.mergePx / 2 / R;   // half a merge width, as an angle
 
   // Angles for a given angle per tip; `pad` is the clearance it added.
   const lay = (tipAngle) => {
-    const lines = [];   // [angle, from ring, to ring]
-    const arcs = [];    // [ring, from angle, to angle]
+    const lines = [];   // [angle, from ring, to ring, group]
+    const arcs = [];    // [ring, from angle, to angle, group]
     const open = [];    // enclosing clades: { node, start, first, last }
-    const line = (a, from, to) => {  // a child line, also reaching its parent's arc
-      lines.push([a, from, to]);
+    const line = (a, from, to, group) => {  // a child line, also reaching its parent's arc
+      lines.push([a, from, to, group]);
       const p = open[open.length - 1];
       if (!p) return;
       p.first ??= a;
@@ -319,14 +376,14 @@ function treeLayout(t, ranks, R) {
         if (leaf) cursor += t.tips[op.open] * tipAngle;
       } else if (op.close !== undefined) {
         const c = open.pop();
-        if (c.last > c.first) arcs.push([t.ring[c.node], c.first, c.last]);
-        if (open.length) line((c.start + cursor) / 2, t.ring[open[open.length - 1].node], t.ring[c.node]);
+        if (c.last > c.first) arcs.push([t.ring[c.node], c.first, c.last, t.group[c.node]]);
+        if (open.length) line((c.start + cursor) / 2, t.ring[open[open.length - 1].node], t.ring[c.node], t.group[c.node]);
       } else if (op.gap !== undefined) {
         cursor += weight(op.gap) * gapAngle;
       } else {
         const span = op.tips * tipAngle;
         keepClear(span);
-        line(cursor + span / 2, op.from, op.to);
+        line(cursor + span / 2, op.from, op.to, op.group);
         cursor += span;
       }
     }
@@ -354,26 +411,35 @@ function treeLayout(t, ranks, R) {
   return { lines: layout.lines, arcs: layout.arcs };
 }
 
-// The dendrogram: every line and arc of the layout, in one stroke.
-function drawTree(ctx, { lines, arcs }, cx, cy, R, radii) {
+// The dendrogram: every line and arc of the layout, one stroke per color
+// (colorOf: a group's color, black for none; without it all black).
+function drawTree(ctx, { lines, arcs }, cx, cy, R, radii, colorOf) {
   const turn = -Math.PI / 2;   // the circle starts at the top
   const at = (r, a) => [cx + r * Math.cos(a + turn), cy + r * Math.sin(a + turn)];
+  const paths = new Map();
+  const path = (group) => {
+    const color = colorOf ? colorOf(group) : BLACK;
+    if (!paths.has(color)) paths.set(color, new Path2D());
+    return paths.get(color);
+  };
+  for (const [ring, from, to, group] of arcs) {
+    const r = radii[ring] * R, p = path(group);
+    p.moveTo(...at(r, from));
+    p.arc(cx, cy, r, from + turn, to + turn);
+  }
+  for (const [a, from, to, group] of lines) {
+    const p = path(group);
+    p.moveTo(...at(radii[from] * R, a));
+    p.lineTo(...at(radii[to] * R, a));
+  }
   ctx.lineWidth = settings.lineWidth / view.k;
-  ctx.strokeStyle = BLACK;
-  ctx.beginPath();
-  for (const [ring, from, to] of arcs) {
-    const r = radii[ring] * R;
-    ctx.moveTo(...at(r, from));
-    ctx.arc(cx, cy, r, from + turn, to + turn);
+  for (const [color, p] of paths) {
+    ctx.strokeStyle = color;
+    ctx.stroke(p);
   }
-  for (const [a, from, to] of lines) {
-    ctx.moveTo(...at(radii[from] * R, a));
-    ctx.lineTo(...at(radii[to] * R, a));
-  }
-  ctx.stroke();
 }
 
-// Measure each label: its main-rank box, then "rank count" on one line; one
+// Measure each label: its show/hide box, then "rank count" on one line; one
 // of MAIN_RANKS in bold, any other rank indented under the one before it.
 // `width` runs from the caption's left edge, indent included.
 function measureLabels(ctx, ranks) {
@@ -406,7 +472,9 @@ const view = { k: 1, x: 0, y: 0 };
 // Where the last drawing put each caption label, in screen px.
 let captionHits = [];
 
-function draw(canvas, ranks, radii, structure) {
+// allRanks: every rank present, for the caption; ranks: the shown ones, for
+// the rings and the tree (radii: theirs).
+function draw(canvas, allRanks, ranks, radii, structure) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = w * dpr;
@@ -419,7 +487,7 @@ function draw(canvas, ranks, radii, structure) {
   // The circle on the left, the caption in the top-right corner: one label
   // per row, in rank order from the top down (kingdom on the first row).
   const margin = 24;
-  const labels = measureLabels(ctx, ranks);
+  const labels = measureLabels(ctx, allRanks);
   const lineH = LABEL_SIZE * LINE_HEIGHT + ROW_GAP;
   const captionW = Math.max(...labels.map((lab) => lab.width));
   // width left for the circle
@@ -442,26 +510,30 @@ function draw(canvas, ranks, radii, structure) {
     ctx.stroke();
   }
 
-  if (settings.showTree) drawTree(ctx, treeLayout(structure, ranks, R), cx, cy, R, radii);
+  const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
+  if (settings.showTree) drawTree(ctx, treeLayout(structure, ranks, R), cx, cy, R, radii, colorOf);
 
   captionHits = [];
   if (!settings.showRanks) return;
 
   // The caption stays put on screen, whatever the zoom. Each label opens
-  // with a box, filled for a main rank and empty for a secondary one;
-  // clicking the label switches it (see labelAt).
+  // with a box, filled for a shown rank and empty for a hidden one (its text
+  // grey); clicking the label shows or hides the rank (see labelAt), all but
+  // the first, the root's.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // on a white backing, for when the tree is zoomed under it
   ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
-  ctx.fillRect(w - margin - captionW - 10, margin - 8, captionW + 20, ranks.length * lineH + 12);
+  ctx.fillRect(w - margin - captionW - 10, margin - 8, captionW + 20, allRanks.length * lineH + 12);
   const x = w - margin - captionW, rowY = (i) => margin + i * lineH;
   // a leader from where each ring crosses the horizontal radius on the right
   // (wherever the zoom puts it) up to its label's row and across to the label:
   // with the outer rings further right and their labels lower, none crosses
   ctx.strokeStyle = RANK_COLOR;
   ctx.lineWidth = rankWidth;
-  ranks.forEach((rank, i) => {
-    const sx = view.k * (cx + radii[i] * R) + view.x, sy = view.k * cy + view.y;
+  const ringOf = new Map(ranks.map((rank, j) => [rank.level, j]));
+  allRanks.forEach((rank, i) => {
+    if (rank.hidden) return;   // no ring to lead from
+    const sx = view.k * (cx + radii[ringOf.get(rank.level)] * R) + view.x, sy = view.k * cy + view.y;
     const y = rowY(i) + labels[i].height / 2;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
@@ -471,23 +543,24 @@ function draw(canvas, ranks, radii, structure) {
   });
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
-  ctx.fillStyle = ctx.strokeStyle = BLACK;
   ctx.lineWidth = 0.75;
   labels.forEach((lab, i) => {
-    const lx = x + lab.indent, y = rowY(i);
+    const rank = allRanks[i], lx = x + lab.indent, y = rowY(i);
     const by = y + (lab.height - LABEL_BOX) / 2;
-    if (ranks[i].main) ctx.fillRect(lx, by, LABEL_BOX, LABEL_BOX);
+    ctx.fillStyle = ctx.strokeStyle = rank.hidden ? HIDDEN_GREY : BLACK;
+    if (!rank.hidden) ctx.fillRect(lx, by, LABEL_BOX, LABEL_BOX);
     else ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
     ctx.font = lab.font;
     ctx.fillText(lab.text, lx + LABEL_BOX + BOX_PAD, y);
-    captionHits.push({ name: ranks[i].name, x0: lx - 1, y0: y - 1, x1: x + lab.width + 1, y1: y + lab.height });
+    if (i > 0) captionHits.push({ name: rank.name, x0: lx - 1, y0: y - 1, x1: x + lab.width + 1, y1: y + lab.height });
   });
 }
 
 // The control panel, a strip along the bottom of the page: one group per
-// entry in CONTROLS. (Which ranks are main is set in the caption, by clicking
+// entry in CONTROLS. (Which ranks are shown is set in the caption, by clicking
 // their labels.)
-function buildControls(panel, onChange) {
+// lists: the names a `hides` control draws on, e.g. { groups: [...] }
+function buildControls(panel, onChange, lists) {
   const add = (labelText, input, output) => {
     const group = document.createElement("span");
     group.className = "control";
@@ -499,11 +572,13 @@ function buildControls(panel, onChange) {
     panel.append(group);
   };
   const conditional = [];   // [control, its group], greyed out when unused
+  const syncs = [];         // checkboxes that follow settings changed elsewhere
   const refresh = () => {
     for (const [c, group] of conditional) {
       group.querySelector("input, select").disabled = !c.when();
       group.style.opacity = c.when() ? "" : "0.35";
     }
+    for (const sync of syncs) sync();
   };
   const changed = () => { refresh(); onChange(); };
   for (const c of CONTROLS) {
@@ -518,6 +593,54 @@ function buildControls(panel, onChange) {
         radio.checked = settings[c.key] === value;
         radio.addEventListener("change", () => { settings[c.key] = value; changed(); });
         choice.append(radio, text);
+        input.append(choice);
+      }
+    } else if (c.types) {
+      // the first rank, the root's, is never hidden, so it is left out
+      input = document.createElement("span");
+      input.className = "choices";
+      for (const [text, test] of c.types) {
+        const members = lists.ranks.slice(1).filter(test);
+        if (!members.length) continue;
+        const choice = document.createElement("label");
+        const box = Object.assign(document.createElement("input"), { type: "checkbox" });
+        box.addEventListener("change", () => {
+          for (const name of members) {
+            if (box.checked) settings[c.key].delete(name);
+            else settings[c.key].add(name);
+          }
+          changed();
+        });
+        syncs.push(() => {
+          const hidden = members.filter((name) => settings[c.key].has(name)).length;
+          box.checked = hidden === 0;
+          box.indeterminate = hidden > 0 && hidden < members.length;
+        });
+        choice.append(box, text);
+        input.append(choice);
+      }
+    } else if (c.hides) {
+      // one checkbox per name, all in view; the last one ticked stays ticked
+      input = document.createElement("span");
+      input.className = "choices";
+      for (const name of lists[c.hides]) {
+        const choice = document.createElement("label");
+        const box = Object.assign(document.createElement("input"), { type: "checkbox" });
+        box.checked = !settings[c.key].has(name);
+        box.addEventListener("change", () => {
+          if (!box.checked && settings[c.key].size === lists[c.hides].length - 1) { box.checked = true; return; }
+          if (box.checked) settings[c.key].delete(name);
+          else settings[c.key].add(name);
+          changed();
+        });
+        choice.append(box, name);
+        if (lists.colors?.[c.hides]) {
+          // the group's color, beside its name while the groups are colored
+          const swatch = Object.assign(document.createElement("span"), { className: "swatch" });
+          swatch.style.background = lists.colors[c.hides][lists[c.hides].indexOf(name)];
+          syncs.push(() => (swatch.style.display = settings.colorGroups ? "" : "none"));
+          choice.append(swatch);
+        }
         input.append(choice);
       }
     } else if (c.min === undefined) {
@@ -558,6 +681,7 @@ function buildControls(panel, onChange) {
     setTimeout(() => (save.textContent = "save settings"), 1500);
   });
   panel.append(save);
+  return refresh;
 }
 
 // Defaults saved from the panel, if any: web/settings.json overrides the
@@ -574,7 +698,7 @@ async function loadSettings() {
   }
   for (const [key, value] of Object.entries(saved)) {
     if (!(key in settings)) continue;
-    settings[key] = key === "mainRanks" ? new Set(value) : value;
+    settings[key] = settings[key] instanceof Set ? new Set(value) : value;
   }
 }
 
@@ -582,7 +706,8 @@ async function loadSettings() {
 // it (a plain static server), download them as JSON instead, named with the
 // time they were saved. Returns whether they became the defaults.
 async function saveSettings() {
-  const json = JSON.stringify({ ...settings, mainRanks: [...settings.mainRanks] }, null, 2);
+  // the Sets as arrays
+  const json = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
   try {
     const response = await fetch("/settings", { method: "POST", body: json });
     if (response.ok) return true;
@@ -598,24 +723,50 @@ async function saveSettings() {
 await loadSettings();
 const data = await load();
 const canvas = document.getElementById("tree");
-const structure = treeStructure(data, presentRanks(data));
+// Each major group's color (see GROUP_PALETTE): the groups in the order they
+// come round the circle, starting from the largest; past the eighth largest,
+// grey. Indexed by group, as in the data.
+function assignGroupColors({ inf, group }) {
+  const size = new Array(inf.groups.length).fill(0), order = [];
+  for (const g of group) {
+    if (g === inf.no_group) continue;
+    if (!size[g]) order.push(g);
+    size[g]++;
+  }
+  const bySize = [...order].sort((a, b) => size[b] - size[a]);
+  const colored = new Set(bySize.slice(0, GROUP_PALETTE.length));
+  const start = order.indexOf(bySize[0]);
+  const colors = new Array(inf.groups.length).fill(OTHER_GREY);
+  let slot = 0;
+  for (let k = 0; k < order.length; k++) {
+    const g = order[(start + k) % order.length];
+    if (colored.has(g)) colors[g] = GROUP_PALETTE[slot++];
+  }
+  return colors;
+}
+const groupColors = assignGroupColors(data);
+
+// the tree over the shown ranks and groups, built again only when they change
+let structure, structureOf;
 let pending = false;
 const update = () => {
   if (pending) return;
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
-    const ranks = presentRanks(data);
-    draw(canvas, ranks, ringRadii(ranks), structure);
+    const allRanks = presentRanks(data), ranks = allRanks.filter((rank) => !rank.hidden);
+    const key = ranks.map((rank) => rank.level).join() + "|" + [...settings.hiddenGroups].sort().join();
+    if (key !== structureOf) [structure, structureOf] = [treeStructure(data, ranks), key];
+    draw(canvas, allRanks, ranks, ringRadii(ranks), structure);
   });
 };
-buildControls(document.getElementById("controls"), update);
+const refreshControls = buildControls(document.getElementById("controls"), update,
+  { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
 update();
 window.addEventListener("resize", update);
 
 // Two-finger scroll or pinch zooms around the pointer, dragging pans,
-// double-click resets; clicking a caption label makes its rank main or
-// secondary. Chrome and Firefox report a pinch as a wheel event with
+// double-click resets; clicking a caption label shows or hides its rank. Chrome and Firefox report a pinch as a wheel event with
 // ctrlKey set; Safari sends its own gesture events, so while one is under way
 // its wheel events are ignored to keep from zooming twice.
 function zoomAt(px, py, factor) {
@@ -662,8 +813,9 @@ const labelAt = (e) =>
 canvas.addEventListener("click", (e) => {
   const hit = dragged ? null : labelAt(e);
   if (!hit) return;
-  if (settings.mainRanks.has(hit.name)) settings.mainRanks.delete(hit.name);
-  else settings.mainRanks.add(hit.name);
+  if (settings.hiddenRanks.has(hit.name)) settings.hiddenRanks.delete(hit.name);
+  else settings.hiddenRanks.add(hit.name);
+  refreshControls();   // the rank types follow
   update();
 });
 canvas.addEventListener("pointermove", (e) => (canvas.style.cursor = labelAt(e) ? "pointer" : ""));
