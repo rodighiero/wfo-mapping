@@ -6,17 +6,18 @@
   <title>WFO Radial Tree</title>
   <style>
     html, body { margin: 0; height: 100%; background: #fff; }
-    canvas { display: block; width: 100vw; height: 100vh; }
+    /* the drawing fills the window above the panel strip */
+    body { display: flex; flex-direction: column; }
+    canvas { display: block; width: 100%; flex: 1; min-height: 0; }
     #controls {
-      position: fixed; top: 12px; left: 12px;
       font: 11px system-ui, sans-serif; color: #000;
-      background: rgba(255, 255, 255, 0.9); padding: 8px 10px;
-      display: grid; grid-template-columns: auto 140px 3.5em; gap: 4px 8px; align-items: center;
+      padding: 8px 24px 12px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px;
     }
-    #controls output { text-align: right; font-variant-numeric: tabular-nums; }
-    #controls details { grid-column: 1 / -1; }
-    #controls details label { display: block; }
-    #controls button { grid-column: 1 / -1; justify-self: start; font: inherit; }
+    #controls .control { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    #controls input[type=range] { width: 90px; margin: 0; }
+    #controls output { min-width: 2.5em; font-variant-numeric: tabular-nums; }
+    #controls button { font: inherit; }
   </style>
 </head>
 <body>

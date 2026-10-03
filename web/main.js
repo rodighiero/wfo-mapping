@@ -4,21 +4,22 @@
 // the circle is shared out by tips, so a clade's slice is proportional to its
 // size. Clades too narrow to show are merged into bundles inside their parent,
 // and gaps between clades mark the hierarchy (see treeLayout). Every parameter
-// in `settings` can be changed from the control panel and redraws the page;
+// in `settings` can be changed from the control panel, and which ranks are
+// main by clicking their labels in the caption; each change redraws the page.
 // "save settings" makes the current ones the defaults (web/settings.json).
 
 const DATA = "../data/";
 
 const settings = {
   lineWidth: 0.3,       // px, every tree line
+  rankWidth: 0.5,       // px, every ring and leader
   mainWeight: 3,        // radial space of a main rank, × a secondary one
   equalGaps: false,     // main-rank rings evenly spaced
   mergePx: 4,           // px of the rim a clade needs for its own branch
   lineClear: 0.5,       // least space between neighbouring lines, in merge widths
   gap: 0,               // gap between major groups, in merge widths
   gapSpread: 0.5,       // gap ratio from one main-rank level to the next
-  showRings: false,     // rank rings behind the tree
-  showLabels: false,    // rank labels below the circle
+  showRanks: true,      // the ranks layer: rings, leaders and caption
   mainRanks: new Set(["kingdom", "phylum", "class", "order", "family", "genus", "species"]),
 };
 
@@ -26,29 +27,28 @@ const settings = {
 // significant digits: as fine at 0.1 as at 100.
 const CONTROLS = [
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
+  { key: "rankWidth", label: "rank line width", min: 0.01, max: 0.5, log: true },
   { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5 },
   { key: "equalGaps", label: "equal main gaps" },
   { key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
   { key: "lineClear", label: "line clearance", min: 0, max: 0.6, step: 0.05 },
   { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
   { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
-  { key: "showRings", label: "rings" },
-  { key: "showLabels", label: "labels" },
+  { key: "showRanks", label: "ranks" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 const MAX_GAP_SHARE = 0.5;  // gaps take at most this share of the circle
 
-const BLACK = "#000";       // every line and label
-const RING_DASH = 12;       // px, the long segment of a ring's dash–dot pattern
-const RING_GAP = 4;         // px between a segment and a dot
-const LABEL_GAP = 16;       // px between the circle and the first label row
+const BLACK = "#000";       // the tree and the caption
+const RED = "#f00";         // rings and leaders
+const LABEL_GAP = 16;       // px between the circle and the caption
 const ROW_GAP = 2;          // px between label rows
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = "system-ui, sans-serif";
 const LABEL_SIZE = 9;       // px, every label
 const LABEL_PAD = 4;        // px between a leader and its label
-const LABEL_CLEAR = 16;     // px minimum between two labels in the same row
-const EXTRA_ROWS = { phylum: 1 };   // extra blank rows above these groups
+const LABEL_BOX = 7;        // px, side of the main-rank box that opens a label
+const BOX_PAD = 3;          // px between the box and the label's text
 
 async function load() {
   const inf = await (await fetch(DATA + "web_inf.json")).json();
@@ -298,21 +298,21 @@ function drawTree(ctx, { lines, arcs }, cx, cy, R, radii) {
   ctx.stroke();
 }
 
-// Measure each label ("rank count", one line) at full size.
+// Measure each label (its main-rank box, then "rank count" on one line, in
+// bold for a main rank).
 function measureLabels(ctx, ranks) {
   return ranks.map((rank) => {
     const text = `${rank.name} ${rank.count.toLocaleString("en")}`;
     const size = LABEL_SIZE;
-    ctx.font = `${size}px ${FONT_FAMILY}`;
-    return { text, size, width: ctx.measureText(text).width, height: size * LINE_HEIGHT };
+    const font = `${rank.main ? "bold " : ""}${size}px ${FONT_FAMILY}`;
+    ctx.font = font;
+    const width = LABEL_BOX + BOX_PAD + ctx.measureText(text).width;
+    return { text, font, width, height: size * LINE_HEIGHT };
   });
 }
 
-// Label placement. Each main rank opens a group (it and the secondary ranks
-// after it). Groups alternate between the right and left of the circle; each
-// group is a staircase, one label below the previous, starting as high as it
-// can without coming too close to a label already placed (the top row if
-// possible).
+// Each main rank opens a group: it and the secondary ranks after it (the
+// first rank opens one, main or not).
 function groupsOf(ranks) {
   const groups = [];
   ranks.forEach((rank, i) => {
@@ -322,29 +322,11 @@ function groupsOf(ranks) {
   return groups;
 }
 
-function labelSides(ranks) {
-  const side = [];
-  groupsOf(ranks).forEach((g, k) => g.forEach((i) => (side[i] = k % 2 === 0 ? 1 : -1)));
-  return side;
-}
-
-// spans: [left, right] of each label in px, from its x and side
-function labelRows(ranks, spans) {
-  const row = [], placed = [];
-  const clash = (i, r) => placed.some((p) => p.row === r &&
-    spans[i][0] < p.span[1] + LABEL_CLEAR && spans[i][1] > p.span[0] - LABEL_CLEAR);
-  for (const g of groupsOf(ranks)) {
-    let start = 0;
-    while (g.some((i, k) => clash(i, start + k))) start++;
-    start += EXTRA_ROWS[ranks[g[0]].name] ?? 0;
-    g.forEach((i, k) => { row[i] = start + k; placed.push({ row: start + k, span: spans[i] }); });
-  }
-  return row;
-}
-
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
 // at any zoom, so zooming in separates them instead of thickening them.
 const view = { k: 1, x: 0, y: 0 };
+// Where the last drawing put each caption label, in screen px.
+let captionHits = [];
 
 function draw(canvas, ranks, radii, structure) {
   const dpr = window.devicePixelRatio || 1;
@@ -356,87 +338,87 @@ function draw(canvas, ranks, radii, structure) {
   ctx.clearRect(0, 0, w, h);
   ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
 
-  // The circle on top, the label rows below it.
+  // The circle on the left, the caption in the top-right corner: one label
+  // per row, in rank order from the top down (kingdom on the first row).
   const margin = 24;
   const labels = measureLabels(ctx, ranks);
-  const side = labelSides(ranks);
-  const bandOf = (rows) => settings.showLabels ? rows * (LABEL_SIZE * LINE_HEIGHT + ROW_GAP) : -LABEL_GAP;
-  // rows depend on label positions, which depend on the circle's size, which
-  // depends on how many rows there are — settle it in a few passes
-  let rows = 1, R, cx, xs, row;
-  for (let pass = 0; pass < 4; pass++) {
-    R = Math.min((h - bandOf(rows) - LABEL_GAP) / 2 - margin, w / 2 - margin);
-    cx = w / 2;
-    // where each ring crosses the horizontal radius on its label's side
-    xs = radii.map((r, i) => cx + side[i] * r * R);
-    const spans = labels.map((lab, i) => side[i] > 0
-      ? [xs[i] - LABEL_PAD - lab.width, xs[i] - LABEL_PAD]
-      : [xs[i] + LABEL_PAD, xs[i] + LABEL_PAD + lab.width]);
-    row = labelRows(ranks, spans);
-    rows = Math.max(...row) + 1;
-  }
-  const band = bandOf(rows);
-  const cy = margin + R + Math.max(0, (h - band - LABEL_GAP - 2 * (R + margin)) / 2);
-  const rowTop = (k) => cy + R + LABEL_GAP + k * (LABEL_SIZE * LINE_HEIGHT + ROW_GAP);
+  const lineH = LABEL_SIZE * LINE_HEIGHT + ROW_GAP;
+  const captionW = Math.max(...labels.map((lab) => lab.width));
+  // width left for the circle
+  const room = settings.showRanks ? w - captionW - LABEL_GAP : w;
+  const R = Math.min(h / 2 - margin, room / 2 - margin);
+  const cx = room / 2, cy = h / 2;
 
-  if (settings.showRings) ranks.forEach((rank, i) => {
-    const r = radii[i] * R;
-    ctx.strokeStyle = BLACK;
-    ctx.lineWidth = (rank.main ? 1 : 0.5) / view.k;
-    // segment, gap, square dot (as long as the line is wide), gap
-    ctx.setLineDash([RING_DASH / view.k, RING_GAP / view.k, ctx.lineWidth, RING_GAP / view.k]);
-    // a polygon, not ctx.arc: Safari Technology Preview ignores the dash on arcs
-    // a side every 2px, and when zoomed in enough sides that the polygon stays
-    // within a quarter pixel of the circle on screen
-    const rr = r === 0 ? 2 : r;
-    const steps = Math.max(32, Math.ceil(Math.PI * rr), Math.ceil(2 * Math.PI * Math.sqrt(rr * view.k / 2)));
+  // rings on the same radii as the tree's arcs (below one device pixel a line
+  // is drawn faded rather than thinner)
+  const rankWidth = settings.rankWidth;
+  if (settings.showRanks) {
+    ctx.strokeStyle = RED;
+    ctx.lineWidth = rankWidth / view.k;
     ctx.beginPath();
-    for (let k = 0; k <= steps; k++) {
-      const a = (k / steps) * 2 * Math.PI;
-      ctx.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
+    for (const r of radii) {
+      if (r === 0) continue;
+      ctx.moveTo(cx + r * R, cy);
+      ctx.arc(cx, cy, r * R, 0, 2 * Math.PI);
     }
     ctx.stroke();
-    ctx.setLineDash([]);
-  });
+  }
 
   drawTree(ctx, treeLayout(structure, ranks, R), cx, cy, R, radii);
-  if (!settings.showLabels) return;
 
-  // leaders first, from where each ring crosses the horizontal radius down to
-  // its label's row …
-  ctx.strokeStyle = BLACK;
-  ctx.lineWidth = 0.5 / view.k;
+  captionHits = [];
+  if (!settings.showRanks) return;
+
+  // The caption stays put on screen, whatever the zoom. Each label opens
+  // with a box, filled for a main rank and empty for a secondary one;
+  // clicking the label switches it (see labelAt).
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // on a white backing, for when the tree is zoomed under it
+  ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.fillRect(w - margin - captionW - 10, margin - 8, captionW + 20, ranks.length * lineH + 12);
+  const x = w - margin - captionW, rowY = (i) => margin + i * lineH;
+  // a leader from where each ring crosses the horizontal radius on the right
+  // (wherever the zoom puts it) up to its label's row and across to the label:
+  // with the outer rings further right and their labels lower, none crosses
+  ctx.strokeStyle = RED;
+  ctx.lineWidth = rankWidth;
   ranks.forEach((rank, i) => {
+    const sx = view.k * (cx + radii[i] * R) + view.x, sy = view.k * cy + view.y;
+    const y = rowY(i) + labels[i].height / 2;
     ctx.beginPath();
-    ctx.moveTo(xs[i], cy);
-    ctx.lineTo(xs[i], rowTop(row[i]) + labels[i].height / 2);
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx, y);
+    ctx.lineTo(x - LABEL_PAD, y);
     ctx.stroke();
   });
-
-  // … then the labels, on the centre side of their leader: right-aligned on
-  // the right, left-aligned on the left; on a white backing so a leader
-  // passing behind one does not run through its text
   ctx.textBaseline = "top";
+  ctx.textAlign = "left";
+  ctx.fillStyle = ctx.strokeStyle = BLACK;
+  ctx.lineWidth = 0.75;
   labels.forEach((lab, i) => {
-    const right = side[i] > 0;
-    const x = right ? xs[i] - LABEL_PAD : xs[i] + LABEL_PAD, y = rowTop(row[i]);
-    ctx.textAlign = right ? "right" : "left";
-    ctx.fillStyle = "#fff";
-    ctx.fillRect((right ? x - lab.width : x) - 1, y - 1, lab.width + 2, lab.height + 1);
-    ctx.font = `${lab.size}px ${FONT_FAMILY}`;
-    ctx.fillStyle = BLACK;
-    ctx.fillText(lab.text, x, y);
+    const y = rowY(i);
+    const by = y + (lab.height - LABEL_BOX) / 2;
+    if (ranks[i].main) ctx.fillRect(x, by, LABEL_BOX, LABEL_BOX);
+    else ctx.strokeRect(x + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
+    ctx.font = lab.font;
+    ctx.fillText(lab.text, x + LABEL_BOX + BOX_PAD, y);
+    captionHits.push({ name: ranks[i].name, x0: x - 1, y0: y - 1, x1: x + lab.width + 1, y1: y + lab.height });
   });
 }
 
-// The control panel: one row per entry in CONTROLS, then a checkbox per rank
-// present in the data for which ranks count as main.
-function buildControls(panel, allRanks, onChange) {
+// The control panel, a strip along the bottom of the page: one group per
+// entry in CONTROLS. (Which ranks are main is set in the caption, by clicking
+// their labels.)
+function buildControls(panel, onChange) {
   const add = (labelText, input, output) => {
+    const group = document.createElement("span");
+    group.className = "control";
     const label = document.createElement("label");
     label.textContent = labelText;
     label.htmlFor = input.id;
-    panel.append(label, input, output ?? document.createElement("span"));
+    group.append(label, input);
+    if (output) group.append(output);
+    panel.append(group);
   };
   for (const c of CONTROLS) {
     let input, output;
@@ -468,23 +450,6 @@ function buildControls(panel, allRanks, onChange) {
     input.id = c.key;
     add(c.label, input, output);
   }
-
-  const details = document.createElement("details");
-  details.innerHTML = "<summary>main ranks</summary>";
-  for (const rank of allRanks) {
-    const label = document.createElement("label");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = settings.mainRanks.has(rank.name);
-    box.addEventListener("change", () => {
-      if (box.checked) settings.mainRanks.add(rank.name);
-      else settings.mainRanks.delete(rank.name);
-      onChange();
-    });
-    label.append(box, ` ${rank.name} ${rank.count.toLocaleString("en")}`);
-    details.append(label);
-  }
-  panel.append(details);
 
   const save = document.createElement("button");
   save.textContent = "save settings";
@@ -544,12 +509,13 @@ const update = () => {
     draw(canvas, ranks, ringRadii(ranks), structure);
   });
 };
-buildControls(document.getElementById("controls"), presentRanks(data), update);
+buildControls(document.getElementById("controls"), update);
 update();
 window.addEventListener("resize", update);
 
 // Two-finger scroll or pinch zooms around the pointer, dragging pans,
-// double-click resets. Chrome and Firefox report a pinch as a wheel event with
+// double-click resets; clicking a caption label makes its rank main or
+// secondary. Chrome and Firefox report a pinch as a wheel event with
 // ctrlKey set; Safari sends its own gesture events, so while one is under way
 // its wheel events are ignored to keep from zooming twice.
 function zoomAt(px, py, factor) {
@@ -574,11 +540,36 @@ canvas.addEventListener("gesturechange", (e) => {
   gesture = e.scale;
 });
 canvas.addEventListener("gestureend", (e) => { e.preventDefault(); gesture = null; });
+let dragged = false;   // the last press panned, so it is no click
 canvas.addEventListener("pointerdown", (e) => {
+  dragged = false;
   if (view.k === 1) return;
   canvas.setPointerCapture(e.pointerId);
-  const move = (m) => { view.x += m.movementX; view.y += m.movementY; update(); };
+  let moved = 0;
+  const move = (m) => {
+    view.x += m.movementX;
+    view.y += m.movementY;
+    moved += Math.abs(m.movementX) + Math.abs(m.movementY);
+    dragged = moved > 3;
+    update();
+  };
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", () => canvas.removeEventListener("pointermove", move), { once: true });
 });
-canvas.addEventListener("dblclick", () => { view.k = 1; view.x = view.y = 0; update(); });
+// the caption label under the pointer, if any (the canvas fills the window)
+const labelAt = (e) =>
+  captionHits.find((h) => e.clientX >= h.x0 && e.clientX <= h.x1 && e.clientY >= h.y0 && e.clientY <= h.y1);
+canvas.addEventListener("click", (e) => {
+  const hit = dragged ? null : labelAt(e);
+  if (!hit) return;
+  if (settings.mainRanks.has(hit.name)) settings.mainRanks.delete(hit.name);
+  else settings.mainRanks.add(hit.name);
+  update();
+});
+canvas.addEventListener("pointermove", (e) => (canvas.style.cursor = labelAt(e) ? "pointer" : ""));
+canvas.addEventListener("dblclick", (e) => {
+  if (labelAt(e)) return;
+  view.k = 1;
+  view.x = view.y = 0;
+  update();
+});
