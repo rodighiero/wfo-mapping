@@ -10,6 +10,10 @@
 
 const DATA = "../data/";
 
+// The main ranks of botanical nomenclature: the default main ranks, and the
+// ones set in bold in the caption whichever are chosen.
+const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
+
 const settings = {
   lineWidth: 0.3,       // px, every tree line
   rankWidth: 0.5,       // px, every ring and leader
@@ -20,7 +24,7 @@ const settings = {
   gap: 0,               // gap between major groups, in merge widths
   gapSpread: 0.5,       // gap ratio from one main-rank level to the next
   showRanks: true,      // the ranks layer: rings, leaders and caption
-  mainRanks: new Set(["kingdom", "phylum", "class", "order", "family", "genus", "species"]),
+  mainRanks: new Set(MAIN_RANKS),
 };
 
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
@@ -50,9 +54,20 @@ const LABEL_PAD = 4;        // px between a leader and its label
 const LABEL_BOX = 7;        // px, side of the main-rank box that opens a label
 const BOX_PAD = 3;          // px between the box and the label's text
 
+// The tree's columns. The two files are written one after the other, so a
+// page loaded in between, or from a stale cache, could pair a new binary with
+// an old index and misread every column: refuse a binary of the wrong size.
 async function load() {
-  const inf = await (await fetch(DATA + "web_inf.json")).json();
-  const buf = await (await fetch(DATA + "web_int.bin")).arrayBuffer();
+  const get = (file) => fetch(DATA + file, { cache: "no-store" });
+  const inf = await (await get("web_inf.json")).json();
+  const buf = await (await get("web_int.bin")).arrayBuffer();
+  const bytes = { int8: 1, uint8: 1, int16: 2, uint16: 2, int32: 4, uint32: 4 };
+  const size = Math.max(...Object.values(inf.columns).map((c) => c.offset + inf.count * bytes[c.type]));
+  if (buf.byteLength !== size) {
+    const message = `data/web_int.bin is ${buf.byteLength} bytes, web_inf.json expects ${size}: reload the page`;
+    document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
+    throw new Error(message);
+  }
   const col = (name, Type) => new Type(buf, inf.columns[name].offset, inf.count);
   return {
     inf,
@@ -299,12 +314,12 @@ function drawTree(ctx, { lines, arcs }, cx, cy, R, radii) {
 }
 
 // Measure each label (its main-rank box, then "rank count" on one line, in
-// bold for a main rank).
+// bold for one of MAIN_RANKS).
 function measureLabels(ctx, ranks) {
   return ranks.map((rank) => {
     const text = `${rank.name} ${rank.count.toLocaleString("en")}`;
     const size = LABEL_SIZE;
-    const font = `${rank.main ? "bold " : ""}${size}px ${FONT_FAMILY}`;
+    const font = `${MAIN_RANKS.includes(rank.name) ? "bold " : ""}${size}px ${FONT_FAMILY}`;
     ctx.font = font;
     const width = LABEL_BOX + BOX_PAD + ctx.measureText(text).width;
     return { text, font, width, height: size * LINE_HEIGHT };
