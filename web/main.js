@@ -12,6 +12,7 @@ const DATA = "../data/";
 const settings = {
   lineWidth: 0.3,       // px, every tree line
   mainWeight: 3,        // radial space of a main rank, × a secondary one
+  equalGaps: false,     // main-rank rings evenly spaced
   mergePx: 4,           // px of the rim a clade needs for its own branch
   lineClear: 0.5,       // least space between neighbouring lines, in merge widths
   gap: 0,               // gap between major groups, in merge widths
@@ -26,6 +27,7 @@ const settings = {
 const CONTROLS = [
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
   { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5 },
+  { key: "equalGaps", label: "equal main gaps" },
   { key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
   { key: "lineClear", label: "line clearance", min: 0, max: 0.6, step: 0.05 },
   { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
@@ -70,9 +72,21 @@ function presentRanks({ inf, level }) {
 }
 
 // Radius of each ring as a fraction of the outer radius (kingdom = 0, last = 1).
+// Each secondary rank adds one step and each main rank settings.mainWeight
+// steps, so main rings with more secondary ranks between them lie further
+// apart. With settings.equalGaps the main rings are evenly spaced instead,
+// every gap as wide as the most crowded one needs: the steps stay the same
+// everywhere, and the jump into the next main ring takes up the rest (at
+// least settings.mainWeight steps).
 function ringRadii(ranks) {
   const r = [0];
-  for (let i = 1; i < ranks.length; i++) r.push(r[i - 1] + (ranks[i].main ? settings.mainWeight : 1));
+  if (settings.equalGaps) {
+    const groups = groupsOf(ranks);   // a main rank and the secondary ones after it
+    const gap = Math.max(0, ...groups.slice(0, -1).map((g) => g.length - 1)) + settings.mainWeight;
+    groups.forEach((g, k) => g.forEach((i, j) => (r[i] = k * gap + j)));
+  } else {
+    for (let i = 1; i < ranks.length; i++) r.push(r[i - 1] + (ranks[i].main ? settings.mainWeight : 1));
+  }
   const total = r[r.length - 1];
   return r.map((x) => x / total);
 }
