@@ -13,6 +13,7 @@ const settings = {
   lineWidth: 0.3,       // px, every tree line
   mainWeight: 3,        // radial space of a main rank, × a secondary one
   mergePx: 4,           // px of the rim a clade needs for its own branch
+  lineClear: 0.5,       // least space between neighbouring lines, in merge widths
   gap: 0,               // gap between major groups, in merge widths
   gapSpread: 0.5,       // gap ratio from one main-rank level to the next
   showRings: false,     // rank rings behind the tree
@@ -26,6 +27,7 @@ const CONTROLS = [
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
   { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5 },
   { key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
+  { key: "lineClear", label: "line clearance", min: 0, max: 0.6, step: 0.05 },
   { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
   { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
   { key: "showRings", label: "rings" },
@@ -33,7 +35,6 @@ const CONTROLS = [
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 const MAX_GAP_SHARE = 0.5;  // gaps take at most this share of the circle
-const LINE_CLEAR = 0.5;     // least space between neighbouring lines, in merge widths
 
 const BLACK = "#000";       // every line and label
 const RING_DASH = 12;       // px, the long segment of a ring's dash–dot pattern
@@ -122,10 +123,13 @@ function treeStructure({ inf, parent, level, nLeaves }, ranks) {
 //    MAX_GAP_SHARE of the circle; beyond it they all shrink alike.
 //  - Clearance: lines of different clades can fall side by side (a small
 //    bundle at the end of one clade, another at the start of the next), so
-//    each bundle's line is kept at least LINE_CLEAR merge widths of the rim
-//    from the one before it, and the last from the first across the top. The
-//    room this takes comes out of the tips' share (a few percent of the
-//    circle).
+//    each bundle's line is kept at least settings.lineClear merge widths of
+//    the rim from the one before it, and the last from the first across the
+//    top. The room this takes comes out of the tips' share: 2–3% of the
+//    circle at 0.25, 5–12% at 0.5. It stops at 0.6: bundles are themselves
+//    about one merge width wide, and the room taken narrows them, so further
+//    on every bundle needs room and the clearance runs away (spacing lines a
+//    merge width apart is the merge width's job).
 function treeLayout(t, ranks, R) {
   R = Math.max(R, 1);
   let main = -1;
@@ -188,7 +192,7 @@ function treeLayout(t, ranks, R) {
   const share = shareOf(gapTotal);
   const room = (1 - share) * 2 * Math.PI;   // the tips' share, clearance included
   const gapAngle = (share * 2 * Math.PI) / gapTotal;
-  const clear = (LINE_CLEAR * settings.mergePx) / R;
+  const clear = (settings.lineClear * settings.mergePx) / R;
 
   // Angles for a given angle per tip; `pad` is the clearance it added.
   const lay = (tipAngle) => {
@@ -205,10 +209,16 @@ function treeLayout(t, ranks, R) {
     const top = (weight(0) * gapAngle) / 2;   // half the gap at the top
     let cursor = top, first = null, last = -Infinity, pad = 0;
     // move the cursor on until a line in the middle of the next `span` keeps
-    // clear of the last bundle's line
+    // clear of the last bundle's line; the room goes before the clades that
+    // start here, not inside them, or their lines would no longer meet their
+    // children
     const keepClear = (span) => {
       const shift = last + clear - (cursor + span / 2);
-      if (shift > 0) { cursor += shift; pad += shift; }
+      if (shift > 0) {
+        for (let k = open.length - 1; k >= 0 && open[k].start === cursor; k--) open[k].start += shift;
+        cursor += shift;
+        pad += shift;
+      }
       last = cursor + span / 2;
       first ??= last;
     };
