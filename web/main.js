@@ -12,7 +12,6 @@ const settings = {
   lineWidth: 0.3,       // px, every tree line
   mergePx: 4,           // px of the rim whose radial lines merge into one
   mainWeight: 3,        // radial space of a main rank, × a secondary one
-  rotation: 0,          // degrees clockwise; 0 = the circle starts at the top
   groupGap: 0,          // degrees of empty wedge between major groups
   sizeBy: "tips",       // share of the circle: "tips" or "species"
   connection: "elbow",  // "elbow" (arc + radial line) or "straight"
@@ -25,7 +24,6 @@ const CONTROLS = [
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
   { key: "mergePx", label: "merge width", min: 0.25, max: 60, step: 0.25 },
   { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5 },
-  { key: "rotation", label: "rotation degree", min: 0, max: 359, step: 1 },
   { key: "groupGap", label: "gap degree", min: 0, max: 10, step: 0.25 },
   { key: "sizeBy", label: "slice by", options: ["tips", "species"] },
   { key: "connection", label: "connections", options: ["elbow", "straight"] },
@@ -144,7 +142,7 @@ function drawTree(ctx, t, cx, cy, R, radii) {
   ctx.lineWidth = settings.lineWidth;
   ctx.strokeStyle = BLACK;
   const nRings = radii.length;
-  const turn = -Math.PI / 2 + (settings.rotation * Math.PI) / 180;
+  const turn = -Math.PI / 2;   // the circle starts at the top
   const at = (r, a) => [cx + r * Math.cos(a + turn), cy + r * Math.sin(a + turn)];
   const elbow = settings.connection === "elbow";
 
