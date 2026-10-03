@@ -230,7 +230,7 @@ function treeLayout(t, ranks, R) {
 function drawTree(ctx, { lines, arcs }, cx, cy, R, radii) {
   const turn = -Math.PI / 2;   // the circle starts at the top
   const at = (r, a) => [cx + r * Math.cos(a + turn), cy + r * Math.sin(a + turn)];
-  ctx.lineWidth = settings.lineWidth;
+  ctx.lineWidth = settings.lineWidth / view.k;
   ctx.strokeStyle = BLACK;
   ctx.beginPath();
   for (const [ring, from, to] of arcs) {
@@ -289,6 +289,10 @@ function labelRows(ranks, spans) {
   return row;
 }
 
+// Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
+// at any zoom, so zooming in separates them instead of thickening them.
+const view = { k: 1, x: 0, y: 0 };
+
 function draw(canvas, ranks, radii, structure) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -297,6 +301,7 @@ function draw(canvas, ranks, radii, structure) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
+  ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
 
   // The circle on top, the label rows below it.
   const margin = 24;
@@ -324,11 +329,14 @@ function draw(canvas, ranks, radii, structure) {
   if (settings.showRings) ranks.forEach((rank, i) => {
     const r = radii[i] * R;
     ctx.strokeStyle = BLACK;
-    ctx.lineWidth = rank.main ? 1 : 0.5;
+    ctx.lineWidth = (rank.main ? 1 : 0.5) / view.k;
     // segment, gap, square dot (as long as the line is wide), gap
-    ctx.setLineDash([RING_DASH, RING_GAP, ctx.lineWidth, RING_GAP]);
+    ctx.setLineDash([RING_DASH / view.k, RING_GAP / view.k, ctx.lineWidth, RING_GAP / view.k]);
     // a polygon, not ctx.arc: Safari Technology Preview ignores the dash on arcs
-    const rr = r === 0 ? 2 : r, steps = Math.max(32, Math.ceil(2 * Math.PI * rr / 2));
+    // a side every 2px, and when zoomed in enough sides that the polygon stays
+    // within a quarter pixel of the circle on screen
+    const rr = r === 0 ? 2 : r;
+    const steps = Math.max(32, Math.ceil(Math.PI * rr), Math.ceil(2 * Math.PI * Math.sqrt(rr * view.k / 2)));
     ctx.beginPath();
     for (let k = 0; k <= steps; k++) {
       const a = (k / steps) * 2 * Math.PI;
@@ -344,7 +352,7 @@ function draw(canvas, ranks, radii, structure) {
   // leaders first, from where each ring crosses the horizontal radius down to
   // its label's row …
   ctx.strokeStyle = BLACK;
-  ctx.lineWidth = 0.5;
+  ctx.lineWidth = 0.5 / view.k;
   ranks.forEach((rank, i) => {
     ctx.beginPath();
     ctx.moveTo(xs[i], cy);
@@ -486,3 +494,38 @@ const update = () => {
 buildControls(document.getElementById("controls"), presentRanks(data), update);
 update();
 window.addEventListener("resize", update);
+
+// Two-finger scroll or pinch zooms around the pointer, dragging pans,
+// double-click resets. Chrome and Firefox report a pinch as a wheel event with
+// ctrlKey set; Safari sends its own gesture events, so while one is under way
+// its wheel events are ignored to keep from zooming twice.
+function zoomAt(px, py, factor) {
+  const k = Math.min(200, Math.max(1, view.k * factor));
+  view.x = px - (px - view.x) * (k / view.k);
+  view.y = py - (py - view.y) * (k / view.k);
+  view.k = k;
+  if (k === 1) view.x = view.y = 0;
+  update();
+}
+let gesture = null;
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (gesture !== null) return;
+  // a pinch moves in small steps, a scroll in large ones
+  zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY / (e.ctrlKey ? 100 : 400)));
+}, { passive: false });
+canvas.addEventListener("gesturestart", (e) => { e.preventDefault(); gesture = 1; });
+canvas.addEventListener("gesturechange", (e) => {
+  e.preventDefault();
+  zoomAt(e.clientX, e.clientY, e.scale / gesture);
+  gesture = e.scale;
+});
+canvas.addEventListener("gestureend", (e) => { e.preventDefault(); gesture = null; });
+canvas.addEventListener("pointerdown", (e) => {
+  if (view.k === 1) return;
+  canvas.setPointerCapture(e.pointerId);
+  const move = (m) => { view.x += m.movementX; view.y += m.movementY; update(); };
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", () => canvas.removeEventListener("pointermove", move), { once: true });
+});
+canvas.addEventListener("dblclick", () => { view.k = 1; view.x = view.y = 0; update(); });
