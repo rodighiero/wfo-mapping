@@ -1,9 +1,9 @@
 {
   "lineWidth": 0.3,
-  "rankWidth": 0.2,
+  "rankWidth": 0.5,
   "mainWeight": 1,
   "equalGaps": true,
-  "mergePx": 6,
+  "mergePx": 7.1,
   "lineClear": 0.6,
   "gap": 0,
   "gapSpread": 1,

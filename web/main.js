@@ -40,7 +40,7 @@ const LOG_STEPS = 1000;     // slider positions of a log control
 const MAX_GAP_SHARE = 0.5;  // gaps take at most this share of the circle
 
 const BLACK = "#000";       // the tree and the caption
-const RED = "#f00";         // rings and leaders
+const RANK_COLOR = "#ccc";  // rings and leaders, light grey
 const LABEL_GAP = 16;       // px between the circle and the caption
 const ROW_GAP = 2;          // px between label rows
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
@@ -353,7 +353,7 @@ function draw(canvas, ranks, radii, structure) {
   // is drawn faded rather than thinner)
   const rankWidth = settings.rankWidth;
   if (settings.showRanks) {
-    ctx.strokeStyle = RED;
+    ctx.strokeStyle = RANK_COLOR;
     ctx.lineWidth = rankWidth / view.k;
     ctx.beginPath();
     for (const r of radii) {
@@ -380,7 +380,7 @@ function draw(canvas, ranks, radii, structure) {
   // a leader from where each ring crosses the horizontal radius on the right
   // (wherever the zoom puts it) up to its label's row and across to the label:
   // with the outer rings further right and their labels lower, none crosses
-  ctx.strokeStyle = RED;
+  ctx.strokeStyle = RANK_COLOR;
   ctx.lineWidth = rankWidth;
   ranks.forEach((rank, i) => {
     const sx = view.k * (cx + radii[i] * R) + view.x, sy = view.k * cy + view.y;
