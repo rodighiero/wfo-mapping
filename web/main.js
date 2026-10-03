@@ -1,35 +1,38 @@
 // WFO radial tree — a radial dendrogram on rank rings.
 // One ring per rank present in the data, kingdom at the centre; main ranks get
 // more radial space than secondary ones. Every taxon sits on its rank's ring;
-// the circle is shared out by tips (or species), so a clade's slice is
-// proportional to its size. Tips end on their own ring. Every parameter in
-// `settings` can be changed from the control panel and redraws the page;
+// the circle is shared out by tips, so a clade's slice is proportional to its
+// size. Clades too narrow to show are merged into bundles inside their parent,
+// and gaps between clades mark the hierarchy (see treeLayout). Every parameter
+// in `settings` can be changed from the control panel and redraws the page;
 // "save settings" makes the current ones the defaults (web/settings.json).
 
 const DATA = "../data/";
 
 const settings = {
   lineWidth: 0.3,       // px, every tree line
-  mergePx: 4,           // px of the rim whose radial lines merge into one
   mainWeight: 3,        // radial space of a main rank, × a secondary one
-  groupGap: 0,          // degrees of empty wedge between major groups
-  sizeBy: "tips",       // share of the circle: "tips" or "species"
-  connection: "elbow",  // "elbow" (arc + radial line) or "straight"
+  mergePx: 4,           // px of the rim a clade needs for its own branch
+  gap: 0,               // gap between major groups, in merge widths
+  gapSpread: 0.5,       // gap ratio from one main-rank level to the next
   showRings: false,     // rank rings behind the tree
   showLabels: false,    // rank labels below the circle
   mainRanks: new Set(["kingdom", "phylum", "class", "order", "family", "genus", "species"]),
 };
 
+// Sliders with `log` move in equal ratios, not equal steps, and round to two
+// significant digits: as fine at 0.1 as at 100.
 const CONTROLS = [
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
-  { key: "mergePx", label: "merge width", min: 0.25, max: 60, step: 0.25 },
   { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5 },
-  { key: "groupGap", label: "gap degree", min: 0, max: 10, step: 0.25 },
-  { key: "sizeBy", label: "slice by", options: ["tips", "species"] },
-  { key: "connection", label: "connections", options: ["elbow", "straight"] },
+  { key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
+  { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
+  { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
   { key: "showRings", label: "rings" },
   { key: "showLabels", label: "labels" },
 ];
+const LOG_STEPS = 1000;     // slider positions of a log control
+const MAX_GAP_SHARE = 0.5;  // gaps take at most this share of the circle
 
 const BLACK = "#000";       // every line and label
 const RING_DASH = 12;       // px, the long segment of a ring's dash–dot pattern
@@ -51,9 +54,7 @@ async function load() {
     inf,
     parent: col("parent", Int32Array),
     level: col("level", Uint8Array),
-    group: col("group", Uint8Array),
     nLeaves: col("n_leaves", Uint32Array),
-    nSpecies: col("n_species", Uint32Array),
   };
 }
 
@@ -74,113 +75,174 @@ function ringRadii(ranks) {
   return r.map((x) => x / total);
 }
 
-// Tree layout, independent of screen size: per node its angle (radians,
-// clockwise from the circle's start, in [0, 2π)) and its ring index; per
-// parent the angular span of its children. Rows are in tree order (parents
-// first, each clade contiguous).
-//  - Each child gets a share of its parent's slice proportional to its weight
-//    (tips or species); children that all weigh 0 share equally.
-//  - With a group gap, each major group's slice is shifted to leave an empty
-//    wedge between groups; nodes above the groups (Plantae, subkingdoms) sit
-//    midway over their children.
-function treeLayout({ inf, parent, level, group, nLeaves, nSpecies }, ranks) {
+// The tree's fixed structure, computed once: per node its ring and the
+// deepest ring in its subtree, its tips, and its children in order. Rows are
+// in tree order (parents first, each clade contiguous); row 0 is the root.
+function treeStructure({ inf, parent, level, nLeaves }, ranks) {
   const n = inf.count;
   const ringOf = new Int16Array(inf.ranks.length + 1).fill(-1);
   ranks.forEach((rank, i) => (ringOf[rank.level] = i));
-  const weight = settings.sizeBy === "species" ? nSpecies : nLeaves;
-
-  const kids = new Uint32Array(n), sumW = new Float64Array(n);
-  const groupOrd = new Int16Array(n).fill(-1), ordOf = new Map();
+  const ring = new Int16Array(n), maxRing = new Int16Array(n);
+  const first = new Uint32Array(n + 1);   // children of i: kids[first[i]] … kids[first[i + 1] - 1]
   for (let i = 0; i < n; i++) {
-    const p = parent[i];
-    if (p >= 0) { kids[p]++; sumW[p] += weight[i]; }
-    if (group[i] !== inf.no_group) {
-      if (!ordOf.has(group[i])) ordOf.set(group[i], ordOf.size);
-      groupOrd[i] = ordOf.get(group[i]);
-    }
+    ring[i] = maxRing[i] = ringOf[level[i]];
+    if (parent[i] >= 0) first[parent[i] + 1]++;
   }
-  const gap = (settings.groupGap * Math.PI) / 180;
-  const usable = Math.max(0, 2 * Math.PI - gap * ordOf.size);
-
-  const start = new Float64Array(n), span = new Float64Array(n), next = new Float64Array(n);
-  const theta = new Float64Array(n), ring = new Int16Array(n);
-  span[0] = usable;
-  for (let i = 0; i < n; i++) {
-    const p = parent[i];
-    if (p >= 0) {
-      span[i] = span[p] * (sumW[p] > 0 ? weight[i] / sumW[p] : 1 / kids[p]);
-      start[i] = next[p];
-      next[p] += span[i];
-    }
-    next[i] = start[i];
-    ring[i] = ringOf[level[i]];
-    if (groupOrd[i] >= 0) theta[i] = start[i] + span[i] / 2 + gap * (groupOrd[i] + 0.5);
-  }
-
+  for (let i = 0; i < n; i++) first[i + 1] += first[i];
+  const kids = new Uint32Array(first[n]), fill = first.slice(0, n);
+  for (let i = 0; i < n; i++) if (parent[i] >= 0) kids[fill[parent[i]]++] = i;
   // children come after their parent, so walking backwards completes each
-  // node's children before the node itself
-  const childMin = new Float64Array(n).fill(Infinity);
-  const childMax = new Float64Array(n).fill(-Infinity);
+  // subtree before its root
   for (let i = n - 1; i >= 0; i--) {
-    if (groupOrd[i] < 0 && kids[i]) theta[i] = (childMin[i] + childMax[i]) / 2;
     const p = parent[i];
-    if (p >= 0) {
-      if (theta[i] < childMin[p]) childMin[p] = theta[i];
-      if (theta[i] > childMax[p]) childMax[p] = theta[i];
-    }
+    if (p >= 0 && maxRing[i] > maxRing[p]) maxRing[p] = maxRing[i];
   }
-  return { n, parent, theta, ring, childMin, childMax, kids };
+  return { ring, maxRing, tips: nLeaves, first, kids };
 }
 
-// The dendrogram. Elbow: for each parent an arc on its ring spanning its
-// children, and for each child a radial line from the parent's ring out to its
-// own. Straight: a line from the parent's point to each child's point.
-// Lines that fall in the same stretch of the rim (settings.mergePx wide) and
-// join the same rings (elbow) or leave the same parent (straight) are merged
-// into one.
-function drawTree(ctx, t, cx, cy, R, radii) {
-  ctx.lineWidth = settings.lineWidth;
-  ctx.strokeStyle = BLACK;
-  const nRings = radii.length;
+// Tree layout for an outer radius of R px: the lines and arcs to draw, with
+// angles in radians clockwise from the top.
+//  - Merging: a clade gets its own branch (a line out to its ring, an arc
+//    over its children) when its tips cover at least settings.mergePx of the
+//    rim. A parent's narrower children are merged, in order, into bundles
+//    about that wide, each drawn as one line from the parent's ring out to
+//    the deepest ring it reaches. Merging never crosses a clade's edge, so
+//    the hierarchy stays readable however much is merged. Every line is then
+//    snapped to the middle of its stretch of a grid that wide on the rim, and
+//    lines in the same stretch are joined where they overlap: lines at the
+//    edges of neighbouring clades draw as one instead of two almost touching
+//    (or, exactly on top of each other, one darker line). The width is in
+//    screen px: a bigger screen shows more detail at the same density.
+//  - Gaps: neighbouring clades are kept apart by empty space (never two
+//    bundles), as wide as where they split: settings.gap merge widths where
+//    they split above the second main rank (between the major groups, with
+//    the default main ranks), and settings.gapSpread times as much at each
+//    main rank further out (0: only between major groups; 1: all equal). A
+//    gap narrower than one merge width hardly shows. Gaps take at most
+//    MAX_GAP_SHARE of the circle; beyond it they all shrink alike.
+function treeLayout(t, ranks, R) {
+  R = Math.max(R, 1);
+  let main = -1;
+  const depth = ranks.map((rank) => Math.max(0, rank.main ? ++main : main));
+  const weight = (node) => settings.gapSpread ** depth[t.ring[node]];
+  const circle = 2 * Math.PI * R;
+  // gaps' share of the circle, from the sum of their weights
+  const shareOf = (total) => Math.min(MAX_GAP_SHARE, (total * settings.gap * settings.mergePx) / circle);
+
+  // Walk the clades wide enough for a branch, depth first, writing the order
+  // of clades, bundles and gaps; angles follow once all gaps are known.
+  // Which clades are wide enough depends on the room the gaps leave, which
+  // depends on how many gaps there are: a first walk on the whole circle
+  // finds the gaps, a second one walks the room they leave (it has no more
+  // gaps than the first, so its clades stay at least settings.mergePx wide).
+  let ops, gapTotal;   // ops: { open: node } | { close: node } | { gap: node } | bundle
+  const walk = (minTips) => {
+    ops = [];
+    gapTotal = weight(0);   // the gap at the top, half each side of it
+    visit(0, minTips);
+  };
+  const visit = (x, minTips) => {
+    ops.push({ open: x });
+    let placed = false;              // something already placed under x
+    let filling = null, full = null; // bundle being filled, last full one of this run
+    const place = (op) => {
+      if (placed) { ops.push({ gap: x }); gapTotal += weight(x); }
+      placed = true;
+      if (op) ops.push(op);
+    };
+    const endRun = () => {
+      if (filling && full) { full.tips += filling.tips; full.to = Math.max(full.to, filling.to); }
+      else if (filling) place(filling);
+      filling = full = null;
+    };
+    for (let k = t.first[x]; k < t.first[x + 1]; k++) {
+      const c = t.kids[k];
+      if (t.tips[c] >= minTips) {
+        endRun();
+        place(null);
+        visit(c, minTips);
+        continue;
+      }
+      filling ??= { tips: 0, from: t.ring[x], to: 0 };
+      filling.tips += t.tips[c];
+      filling.to = Math.max(filling.to, t.maxRing[c]);
+      if (filling.tips >= minTips) {
+        if (full) ops.push(filling); else place(filling);
+        full = filling;
+        filling = null;
+      }
+    }
+    endRun();
+    ops.push({ close: x });
+  };
+  const minTipsFor = (share) => (settings.mergePx * t.tips[0]) / ((1 - share) * circle);
+  walk(minTipsFor(0));
+  walk(minTipsFor(shareOf(gapTotal)));
+  const share = shareOf(gapTotal);
+  const tipAngle = ((1 - share) * 2 * Math.PI) / t.tips[0];
+  const gapAngle = (share * 2 * Math.PI) / gapTotal;
+  const step = (2 * Math.PI) / Math.ceil(circle / settings.mergePx);
+  const byStretch = new Map();   // stretch of the rim → [from ring, to ring] of its lines
+  const arcs = [];               // [ring, from angle, to angle]
+  const open = [];               // enclosing clades: { node, start, first, last }
+  const line = (a, from, to) => {  // a child line, also reaching its parent's arc
+    const k = Math.floor(a / step);
+    if (!byStretch.has(k)) byStretch.set(k, []);
+    byStretch.get(k).push([from, to]);
+    a = (k + 0.5) * step;
+    const p = open[open.length - 1];
+    if (!p) return;
+    p.first ??= a;
+    p.last = a;
+  };
+  let cursor = (weight(0) * gapAngle) / 2;
+  for (const op of ops) {
+    if (op.open !== undefined) {
+      open.push({ node: op.open, start: cursor, first: null, last: null });
+      if (t.first[op.open] === t.first[op.open + 1]) cursor += t.tips[op.open] * tipAngle;
+    } else if (op.close !== undefined) {
+      const c = open.pop();
+      if (c.last > c.first) arcs.push([t.ring[c.node], c.first, c.last]);
+      if (open.length) line((c.start + cursor) / 2, t.ring[open[open.length - 1].node], t.ring[c.node]);
+    } else if (op.gap !== undefined) {
+      cursor += weight(op.gap) * gapAngle;
+    } else {
+      const span = op.tips * tipAngle;
+      line(cursor + span / 2, op.from, op.to);
+      cursor += span;
+    }
+  }
+
+  const lines = [];   // [angle, from ring, to ring]
+  for (const [k, spans] of byStretch) {
+    spans.sort((p, q) => p[0] - q[0]);
+    let [from, to] = spans[0];
+    for (const [f, t2] of spans) {
+      if (f > to) { lines.push([(k + 0.5) * step, from, to]); from = f; }
+      to = Math.max(to, t2);
+    }
+    lines.push([(k + 0.5) * step, from, to]);
+  }
+  return { lines, arcs };
+}
+
+// The dendrogram: every line and arc of the layout, in one stroke.
+function drawTree(ctx, { lines, arcs }, cx, cy, R, radii) {
   const turn = -Math.PI / 2;   // the circle starts at the top
   const at = (r, a) => [cx + r * Math.cos(a + turn), cy + r * Math.sin(a + turn)];
-  const elbow = settings.connection === "elbow";
-
-  // one key per merged line: elbow (parent ring, child ring, bin);
-  // straight (parent, child ring, bin)
-  const bins = Math.ceil((2 * Math.PI * R) / settings.mergePx);
-  const keys = new Set();
-  for (let i = 0; i < t.n; i++) {
-    const p = t.parent[i];
-    if (p < 0) continue;
-    const b = Math.min(bins - 1, Math.floor((t.theta[i] / (2 * Math.PI)) * bins));
-    keys.add(((elbow ? t.ring[p] : p) * nRings + t.ring[i]) * bins + b);
+  ctx.lineWidth = settings.lineWidth;
+  ctx.strokeStyle = BLACK;
+  ctx.beginPath();
+  for (const [ring, from, to] of arcs) {
+    const r = radii[ring] * R;
+    ctx.moveTo(...at(r, from));
+    ctx.arc(cx, cy, r, from + turn, to + turn);
   }
-
-  // arcs
-  if (elbow) {
-    ctx.beginPath();
-    for (let i = 0; i < t.n; i++) {
-      if (!t.kids[i] || t.childMax[i] <= t.childMin[i]) continue;
-      const r = radii[t.ring[i]] * R;
-      ctx.moveTo(...at(r, t.childMin[i]));
-      ctx.arc(cx, cy, r, t.childMin[i] + turn, t.childMax[i] + turn);
-    }
-    ctx.stroke();
+  for (const [a, from, to] of lines) {
+    ctx.moveTo(...at(radii[from] * R, a));
+    ctx.lineTo(...at(radii[to] * R, a));
   }
-
-  // merged lines
-  const path = new Path2D();
-  for (const key of keys) {
-    const b = key % bins, rest = (key - b) / bins;
-    const childRing = rest % nRings, first = (rest - childRing) / nRings;
-    const a = ((b + 0.5) / bins) * 2 * Math.PI;
-    const r1 = radii[childRing] * R;
-    const from = elbow ? at(radii[first] * R, a) : at(radii[t.ring[first]] * R, t.theta[first]);
-    path.moveTo(...from);
-    path.lineTo(...at(r1, a));
-  }
-  ctx.stroke(path);
+  ctx.stroke();
 }
 
 // Measure each label ("rank count", one line) at full size.
@@ -227,7 +289,7 @@ function labelRows(ranks, spans) {
   return row;
 }
 
-function draw(canvas, ranks, radii, tree) {
+function draw(canvas, ranks, radii, structure) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = w * dpr;
@@ -276,7 +338,7 @@ function draw(canvas, ranks, radii, tree) {
     ctx.setLineDash([]);
   });
 
-  drawTree(ctx, tree, cx, cy, R, radii);
+  drawTree(ctx, treeLayout(structure, ranks, R), cx, cy, R, radii);
   if (!settings.showLabels) return;
 
   // leaders first, from where each ring crosses the horizontal radius down to
@@ -317,11 +379,7 @@ function buildControls(panel, allRanks, onChange) {
   };
   for (const c of CONTROLS) {
     let input, output;
-    if (c.options) {
-      input = document.createElement("select");
-      for (const o of c.options) input.add(new Option(o, o, false, settings[c.key] === o));
-      input.addEventListener("change", () => { settings[c.key] = input.value; onChange(); });
-    } else if (c.min === undefined) {
+    if (c.min === undefined) {
       input = document.createElement("input");
       input.type = "checkbox";
       input.checked = settings[c.key];
@@ -329,12 +387,20 @@ function buildControls(panel, allRanks, onChange) {
     } else {
       input = document.createElement("input");
       input.type = "range";
-      Object.assign(input, { min: c.min, max: c.max, step: c.step, value: settings[c.key] });
+      let toValue = (s) => s;
+      if (c.log) {
+        const ratio = Math.log(c.max / c.min);
+        toValue = (s) => Number((c.min * Math.exp((s / LOG_STEPS) * ratio)).toPrecision(2));
+        const s = Math.round((Math.log(settings[c.key] / c.min) / ratio) * LOG_STEPS);
+        Object.assign(input, { min: 0, max: LOG_STEPS, step: 1, value: s });
+      } else {
+        Object.assign(input, { min: c.min, max: c.max, step: c.step, value: settings[c.key] });
+      }
       output = document.createElement("output");
       output.value = settings[c.key];
       input.addEventListener("input", () => {
-        settings[c.key] = Number(input.value);
-        output.value = input.value;
+        settings[c.key] = toValue(Number(input.value));
+        output.value = settings[c.key];
         onChange();
       });
     }
@@ -406,17 +472,15 @@ async function saveSettings() {
 await loadSettings();
 const data = await load();
 const canvas = document.getElementById("tree");
-let ranks, radii, tree;
+const structure = treeStructure(data, presentRanks(data));
 let pending = false;
 const update = () => {
   if (pending) return;
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
-    ranks = presentRanks(data);
-    radii = ringRadii(ranks);
-    tree = treeLayout(data, ranks);
-    draw(canvas, ranks, radii, tree);
+    const ranks = presentRanks(data);
+    draw(canvas, ranks, ringRadii(ranks), structure);
   });
 };
 buildControls(document.getElementById("controls"), presentRanks(data), update);
