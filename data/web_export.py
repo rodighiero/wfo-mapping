@@ -5,7 +5,9 @@ The browser does not read parquet: it gets only the columns the radial tree
 needs, as plain binary arrays, in the dataset's tree order (row i = node i).
 
     data/web_inf.json   information: node count, each column's type and byte
-                        offset, and the names behind the coded columns
+                        offset, the names behind the coded columns, and the
+                        binary's version (the start of its SHA-256), which the
+                        page checks so it never pairs files of two exports
     data/web_int.bin    integers: the columns below, one after another,
                         little-endian
     data/web_txt.txt    text: one scientific name per line, row i = node i
@@ -19,13 +21,18 @@ Columns:
     n_species   uint32  species in the subtree
     n_synonyms  uint16  synonyms pointing to the node
 
+Each file is written whole under a temporary name and then renamed into
+place, so a page never reads one half-written.
+
 Reads:  data/tree_dataset.parquet   (from data/tree_build.py)
 Writes: data/web_int.bin, data/web_inf.json, data/web_txt.txt
 
 Usage: uv run data/web_export.py
 """
 
+import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +47,13 @@ JSON_OUT = DATA / "web_inf.json"
 NAMES_OUT = DATA / "web_txt.txt"
 
 NO_GROUP = 255
+
+
+def write_whole(path: Path, data: bytes) -> None:
+    """Write under a temporary name, then rename: readers see old or new, never half."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
 
 
 def main() -> None:
@@ -64,20 +78,21 @@ def main() -> None:
     for name, arr in sorted(columns.items(), key=lambda kv: -kv[1].itemsize):
         layout[name] = {"type": arr.dtype.name, "offset": offset}
         offset += arr.nbytes
-    with open(BIN_OUT, "wb") as f:
-        for name in layout:
-            f.write(columns[name].astype(columns[name].dtype.newbyteorder("<")).tobytes())
+    binary = b"".join(columns[name].astype(columns[name].dtype.newbyteorder("<")).tobytes() for name in layout)
 
     manifest = {
         "count": len(nodes),
+        "version": hashlib.sha256(binary).hexdigest()[:16],
         "columns": layout,
         "ranks": RANK_ORDER,
         "groups": groups,
         "no_group": NO_GROUP,
         "source": "WFO Plant List June 2026, doi:10.5281/zenodo.20782718",
     }
-    JSON_OUT.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    NAMES_OUT.write_text("\n".join(nodes["label"]) + "\n", encoding="utf-8")
+    # the binary first: a page that reads the old index with it is caught by the version
+    write_whole(BIN_OUT, binary)
+    write_whole(JSON_OUT, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+    write_whole(NAMES_OUT, ("\n".join(nodes["label"]) + "\n").encode("utf-8"))
 
     for p in (BIN_OUT, JSON_OUT, NAMES_OUT):
         print(f"Wrote {p}  ({p.stat().st_size / 1e6:.1f} MB)")

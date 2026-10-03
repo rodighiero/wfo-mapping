@@ -16,13 +16,13 @@ const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "s
 
 // The kinds of rank, [label, test on the rank's name]: the principal ranks;
 // the secondary ones between them; those made from another with "sub" or
-// "super"; and the historical ones the Code no longer lists.
+// "super"; and the historical ones the Code no longer lists (any other).
 const SECONDARY_RANKS = ["tribe", "section", "series", "variety", "form"];
 const RANK_TYPES = [
   ["principal", (name) => MAIN_RANKS.includes(name)],
   ["secondary", (name) => SECONDARY_RANKS.includes(name)],
   ["sub/super", (name) => /^(sub|super)/.test(name)],
-  ["historical", (name) => !MAIN_RANKS.includes(name) && !SECONDARY_RANKS.includes(name) && !/^(sub|super)/.test(name)],
+  ["historical", (name) => !RANK_TYPES.slice(0, -1).some(([, test]) => test(name))],
 ];
 
 const settings = {
@@ -105,19 +105,27 @@ const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
 const BOX_PAD = 3;          // px between the box and the label's text
 
-// The tree's columns. The two files are written one after the other, so a
-// page loaded in between, or from a stale cache, could pair a new binary with
-// an old index and misread every column: refuse a binary of the wrong size.
+// The tree's columns. A page loaded while web_export.py replaces the two
+// files, or from a stale cache, could pair a binary with another export's
+// index and misread every column: refuse a binary of the wrong size, or whose
+// SHA-256 does not start with the index's `version` (checked where the
+// browser offers hashing: on localhost or https).
 async function load() {
   const get = (file) => fetch(DATA + file, { cache: "no-store" });
   const inf = await (await get("web_inf.json")).json();
   const buf = await (await get("web_int.bin")).arrayBuffer();
-  const bytes = { int8: 1, uint8: 1, int16: 2, uint16: 2, int32: 4, uint32: 4 };
-  const size = Math.max(...Object.values(inf.columns).map((c) => c.offset + inf.count * bytes[c.type]));
-  if (buf.byteLength !== size) {
-    const message = `data/web_int.bin is ${buf.byteLength} bytes, web_inf.json expects ${size}: reload the page`;
+  const refuse = (why) => {
+    const message = `data/web_int.bin ${why}: reload the page, or export the data again`;
     document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
     throw new Error(message);
+  };
+  const bytes = { int8: 1, uint8: 1, int16: 2, uint16: 2, int32: 4, uint32: 4 };
+  const size = Math.max(...Object.values(inf.columns).map((c) => c.offset + inf.count * bytes[c.type]));
+  if (buf.byteLength !== size) refuse(`is ${buf.byteLength} bytes, web_inf.json expects ${size}`);
+  if (inf.version && crypto.subtle) {
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+    const hex = [...digest].map((x) => x.toString(16).padStart(2, "0")).join("");
+    if (!hex.startsWith(inf.version)) refuse(`is not the one web_inf.json describes (version ${inf.version})`);
   }
   const col = (name, Type) => new Type(buf, inf.columns[name].offset, inf.count);
   return {
@@ -130,10 +138,15 @@ async function load() {
 
 // Ranks present in the data, coarse → fine, with how many taxa each holds,
 // whether it is a main rank (one of MAIN_RANKS), and whether it is hidden
-// (never the first, the root's).
+// (never the first, the root's). The taxa are counted once per data.
+const rankCounts = new WeakMap();   // level column → taxa per rank
 function presentRanks({ inf, level }) {
-  const counts = new Uint32Array(inf.ranks.length + 1);
-  for (const l of level) counts[l]++;
+  if (!rankCounts.has(level)) {
+    const counts = new Uint32Array(inf.ranks.length + 1);
+    for (const l of level) counts[l]++;
+    rankCounts.set(level, counts);
+  }
+  const counts = rankCounts.get(level);
   return inf.ranks
     .map((name, l) => ({ name, level: l, count: counts[l], main: MAIN_RANKS.includes(name),
       hidden: settings.hiddenRanks.has(name) }))
@@ -206,22 +219,30 @@ function ringRadii(ranks) {
 // ancestor, taking its place among their new siblings, and the tips are
 // counted again (a shown node with no shown children is one). A node in a
 // group of settings.hiddenGroups is left out with its subtree (a group is a
-// whole subtree), and so is a node above the groups with nothing left below.
+// whole subtree); a node of no group is kept when something below it is, or
+// when nothing below it belongs to a group; nothing is kept below a node left
+// out, and the root is always kept.
 function treeStructure({ inf, parent, level, group }, ranks) {
   const n = inf.count;
   const ringOf = new Int16Array(inf.ranks.length + 1).fill(-1);   // -1: hidden
   ranks.forEach((rank, i) => (ringOf[rank.level] = i));
   const groupShown = inf.groups.map((name) => !settings.hiddenGroups.has(name));
-  const keep = new Uint8Array(n);
+  const keep = new Uint8Array(n), grouped = new Uint8Array(n);   // grouped: it or a descendant has a group
   for (let i = n - 1; i >= 0; i--) {
-    if (group[i] !== inf.no_group) keep[i] = groupShown[group[i]] ? 1 : 0;
-    if (keep[i] && parent[i] >= 0) keep[parent[i]] = 1;
+    if (group[i] !== inf.no_group) [keep[i], grouped[i]] = [groupShown[group[i]] ? 1 : 0, 1];
+    else if (!grouped[i]) keep[i] = 1;
+    const p = parent[i];
+    if (p < 0) continue;
+    if (keep[i]) keep[p] = 1;
+    if (grouped[i]) grouped[p] = 1;
   }
+  keep[0] = 1;
   const ring = new Int16Array(n), maxRing = new Int16Array(n);
   const shown = new Int32Array(n);   // nearest shown ancestor-or-self
   const up = new Int32Array(n);      // parent among the shown nodes (-1: none)
   const first = new Uint32Array(n + 1);   // children of i: kids[first[i]] … kids[first[i + 1] - 1]
   for (let i = 0; i < n; i++) {
+    if (parent[i] >= 0 && !keep[parent[i]]) keep[i] = 0;
     ring[i] = maxRing[i] = keep[i] ? ringOf[level[i]] : -1;
     if (!keep[i]) { shown[i] = up[i] = -1; continue; }   // nor anything below
     const p = parent[i] >= 0 ? shown[parent[i]] : -1;
@@ -466,6 +487,18 @@ function groupsOf(ranks) {
   return groups;
 }
 
+// The tree's layout, kept while nothing it depends on changes (the tree, the
+// circle's size, the merge width, the gaps), so zooming and panning only
+// redraw it.
+let layoutKept = {};
+function layoutOf(structure, ranks, R) {
+  const key = [R, settings.mergePx, settings.gap, settings.gapSpread].join();
+  if (layoutKept.structure !== structure || layoutKept.key !== key) {
+    layoutKept = { structure, key, layout: treeLayout(structure, ranks, R) };
+  }
+  return layoutKept.layout;
+}
+
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
 // at any zoom, so zooming in separates them instead of thickening them.
 const view = { k: 1, x: 0, y: 0 };
@@ -492,7 +525,9 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   const captionW = Math.max(...labels.map((lab) => lab.width));
   // width left for the circle
   const room = settings.showRanks ? w - captionW - LABEL_GAP : w;
-  const R = Math.min(h / 2 - margin, room / 2 - margin);
+  // (at least a pixel: a window too small for the circle must not make it
+  // negative, which the canvas refuses to draw)
+  const R = Math.max(1, Math.min(h / 2 - margin, room / 2 - margin));
   const cx = room / 2, cy = h / 2;
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
@@ -511,7 +546,7 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   }
 
   const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
-  if (settings.showTree) drawTree(ctx, treeLayout(structure, ranks, R), cx, cy, R, radii, colorOf);
+  if (settings.showTree) drawTree(ctx, layoutOf(structure, ranks, R), cx, cy, R, radii, colorOf);
 
   captionHits = [];
   if (!settings.showRanks) return;
@@ -628,7 +663,8 @@ function buildControls(panel, onChange, lists) {
         const box = Object.assign(document.createElement("input"), { type: "checkbox" });
         box.checked = !settings[c.key].has(name);
         box.addEventListener("change", () => {
-          if (!box.checked && settings[c.key].size === lists[c.hides].length - 1) { box.checked = true; return; }
+          const others = lists[c.hides].filter((other) => other !== name);
+          if (!box.checked && others.every((other) => settings[c.key].has(other))) { box.checked = true; return; }
           if (box.checked) settings[c.key].delete(name);
           else settings[c.key].add(name);
           changed();
@@ -686,7 +722,8 @@ function buildControls(panel, onChange, lists) {
 
 // Defaults saved from the panel, if any: web/settings.json overrides the
 // values in `settings`; keys it lacks keep theirs, keys `settings` lacks are
-// ignored.
+// ignored, and so is a value of the wrong kind (a slider's is kept in its
+// range, a choice's must be one of its options).
 async function loadSettings() {
   let saved;
   try {
@@ -696,9 +733,18 @@ async function loadSettings() {
   } catch {
     return;
   }
-  for (const [key, value] of Object.entries(saved)) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
+  for (let [key, value] of Object.entries(saved)) {
     if (!(key in settings)) continue;
-    settings[key] = settings[key] instanceof Set ? new Set(value) : value;
+    const current = settings[key], control = CONTROLS.find((c) => c.key === key);
+    if (current instanceof Set) {
+      if (Array.isArray(value)) settings[key] = new Set(value.filter((v) => typeof v === "string"));
+      continue;
+    }
+    if (typeof value !== typeof current || (typeof value === "number" && !Number.isFinite(value))) continue;
+    if (control?.options && !control.options.some(([option]) => option === value)) continue;
+    if (control?.min !== undefined) value = Math.min(control.max, Math.max(control.min, value));
+    settings[key] = value;
   }
 }
 
@@ -709,7 +755,7 @@ async function saveSettings() {
   // the Sets as arrays
   const json = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
   try {
-    const response = await fetch("/settings", { method: "POST", body: json });
+    const response = await fetch("/settings", { method: "POST", body: json, headers: { "Content-Type": "application/json" } });
     if (response.ok) return true;
   } catch {}
   const a = document.createElement("a");
@@ -723,9 +769,15 @@ async function saveSettings() {
 await loadSettings();
 const data = await load();
 const canvas = document.getElementById("tree");
+// Saved settings may name ranks or groups this data lacks, or hide every
+// group: keep only the names it has, and at least one group shown.
+settings.hiddenRanks = new Set([...settings.hiddenRanks].filter((name) => data.inf.ranks.includes(name)));
+settings.hiddenGroups = new Set([...settings.hiddenGroups].filter((name) => data.inf.groups.includes(name)));
+if (settings.hiddenGroups.size === data.inf.groups.length) settings.hiddenGroups.clear();
 // Each major group's color (see GROUP_PALETTE): the groups in the order they
-// come round the circle, starting from the largest; past the eighth largest,
-// grey. Indexed by group, as in the data.
+// come round the circle, starting from the largest; past the ninth largest
+// (as many as GROUP_PALETTE has colors), grey. Indexed by group, as in the
+// data.
 function assignGroupColors({ inf, group }) {
   const size = new Array(inf.groups.length).fill(0), order = [];
   for (const g of group) {

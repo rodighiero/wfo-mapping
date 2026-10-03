@@ -103,11 +103,24 @@ def build(df: pd.DataFrame):
             children[pid].append(tid)
         else:
             roots.append(tid)
-    if len(roots) != 1:
-        print(f"  ! expected 1 root, found {len(roots)}: {roots[:5]}")
-    root = roots[0]
     for kids in children.values():
         kids.sort(key=lambda k: (sort_key(label[k]), k))
+
+    # One root is expected (Plantae). A taxon whose parent is missing or not
+    # accepted is a root too: keep the largest tree and leave the others out.
+    if not roots:
+        raise SystemExit("  ! no root: every accepted taxon has an accepted parent (a cycle?)")
+    def size(r):
+        n, stack = 0, [r]
+        while stack:
+            n += 1
+            stack.extend(children.get(stack.pop(), ()))
+        return n
+    sizes = {r: size(r) for r in roots}
+    root = max(roots, key=sizes.get)
+    if len(roots) > 1:
+        print(f"  ! {len(roots)} roots: keeping {label[root]} ({sizes[root]:,} taxa), leaving out "
+              f"{sum(sizes.values()) - sizes[root]:,} taxa under the others: {[label[r] for r in roots if r != root][:5]}")
 
     # depth and tree order — one depth-first walk, siblings in sorted order
     depth, walk = {root: 0}, []
@@ -137,6 +150,10 @@ def main() -> None:
     print(f"  root: {df.set_index('taxonID').loc[root, 'scientificName']}  "
           f"[{df.set_index('taxonID').loc[root, 'taxonRank']}]")
     print(f"  max depth: {max(depth.values())}")
+    # only the taxa under the root: others (other roots' trees, cycles) are left out
+    if len(walk) < len(df):
+        print(f"  ! leaving out {len(df) - len(walk):,} taxa not under the root")
+        df = df[df["taxonID"].isin(set(walk))]
 
     ids = set(df["taxonID"])
     # Valid parent = an accepted taxon other than self; otherwise <NA> (the root).
