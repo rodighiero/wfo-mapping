@@ -52,6 +52,7 @@ const FONT_FAMILY = "system-ui, sans-serif";
 const LABEL_SIZE = 9;       // px, every label
 const LABEL_PAD = 4;        // px between a leader and its label
 const LABEL_BOX = 7;        // px, side of the main-rank box that opens a label
+const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
 const BOX_PAD = 3;          // px between the box and the label's text
 
 // The tree's columns. The two files are written one after the other, so a
@@ -313,16 +314,19 @@ function drawTree(ctx, { lines, arcs }, cx, cy, R, radii) {
   ctx.stroke();
 }
 
-// Measure each label (its main-rank box, then "rank count" on one line, in
-// bold for one of MAIN_RANKS).
+// Measure each label: its main-rank box, then "rank count" on one line; one
+// of MAIN_RANKS in bold, any other rank indented under the one before it.
+// `width` runs from the caption's left edge, indent included.
 function measureLabels(ctx, ranks) {
   return ranks.map((rank) => {
     const text = `${rank.name} ${rank.count.toLocaleString("en")}`;
     const size = LABEL_SIZE;
-    const font = `${MAIN_RANKS.includes(rank.name) ? "bold " : ""}${size}px ${FONT_FAMILY}`;
+    const principal = MAIN_RANKS.includes(rank.name);
+    const font = `${principal ? "bold " : ""}${size}px ${FONT_FAMILY}`;
+    const indent = principal ? 0 : LABEL_INDENT;
     ctx.font = font;
-    const width = LABEL_BOX + BOX_PAD + ctx.measureText(text).width;
-    return { text, font, width, height: size * LINE_HEIGHT };
+    const width = indent + LABEL_BOX + BOX_PAD + ctx.measureText(text).width;
+    return { text, font, indent, width, height: size * LINE_HEIGHT };
   });
 }
 
@@ -403,7 +407,7 @@ function draw(canvas, ranks, radii, structure) {
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(sx, y);
-    ctx.lineTo(x - LABEL_PAD, y);
+    ctx.lineTo(x + labels[i].indent - LABEL_PAD, y);
     ctx.stroke();
   });
   ctx.textBaseline = "top";
@@ -411,13 +415,13 @@ function draw(canvas, ranks, radii, structure) {
   ctx.fillStyle = ctx.strokeStyle = BLACK;
   ctx.lineWidth = 0.75;
   labels.forEach((lab, i) => {
-    const y = rowY(i);
+    const lx = x + lab.indent, y = rowY(i);
     const by = y + (lab.height - LABEL_BOX) / 2;
-    if (ranks[i].main) ctx.fillRect(x, by, LABEL_BOX, LABEL_BOX);
-    else ctx.strokeRect(x + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
+    if (ranks[i].main) ctx.fillRect(lx, by, LABEL_BOX, LABEL_BOX);
+    else ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
     ctx.font = lab.font;
-    ctx.fillText(lab.text, x + LABEL_BOX + BOX_PAD, y);
-    captionHits.push({ name: ranks[i].name, x0: x - 1, y0: y - 1, x1: x + lab.width + 1, y1: y + lab.height });
+    ctx.fillText(lab.text, lx + LABEL_BOX + BOX_PAD, y);
+    captionHits.push({ name: ranks[i].name, x0: lx - 1, y0: y - 1, x1: x + lab.width + 1, y1: y + lab.height });
   });
 }
 
