@@ -1,6 +1,6 @@
 // WFO radial tree — a radial dendrogram on rank rings.
-// One ring per rank present in the data, kingdom at the centre; main ranks get
-// more radial space than secondary ones. Every taxon sits on its rank's ring;
+// One ring per rank present in the data, kingdom at the centre, spaced in one
+// of several ways (see ringRadii). Every taxon sits on its rank's ring;
 // the circle is shared out by tips, so a clade's slice is proportional to its
 // size. Clades too narrow to show are merged into bundles inside their parent,
 // and gaps between clades mark the hierarchy (see treeLayout). Every parameter
@@ -18,26 +18,47 @@ const settings = {
   lineWidth: 0.3,       // px, every tree line
   rankWidth: 0.5,       // px, every ring and leader
   mainWeight: 3,        // radial space of a main rank, × a secondary one
-  equalGaps: false,     // main-rank rings evenly spaced
+  ringSpacing: "rank",  // how the rings are spaced: one of RING_SPACINGS
+  gapGrowth: 1.25,      // "growing": each main gap × this, going out
+  secondaryShare: 0.2,  // "main": share of each main gap the secondary ranks take
   mergePx: 4,           // px of the rim a clade needs for its own branch
   lineClear: 0.5,       // least space between neighbouring lines, in merge widths
   gap: 0,               // gap between major groups, in merge widths
   gapSpread: 0.5,       // gap ratio from one main-rank level to the next
+  showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: rings, leaders and caption
   mainRanks: new Set(MAIN_RANKS),
 };
 
+// The ways to space the rings, [value, label] (see ringRadii).
+const RING_SPACINGS = [
+  ["rank", "by rank"],
+  ["equal", "equal main gaps"],
+  ["growing", "growing main gaps"],
+  ["main", "main ranks only"],
+  ["usage", "by usage"],
+  ["area", "equal area"],
+];
+
+// A control with `options` is a row of radio buttons, with `min` a slider,
+// else a checkbox.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
-// significant digits: as fine at 0.1 as at 100.
+// significant digits: as fine at 0.1 as at 100. A control with `when` is
+// greyed out while the current settings make no use of it.
+const spacing = (...ways) => () => ways.includes(settings.ringSpacing);
 const CONTROLS = [
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
   { key: "rankWidth", label: "rank line width", min: 0.01, max: 0.5, log: true },
-  { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5 },
-  { key: "equalGaps", label: "equal main gaps" },
+  { key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
+  { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5,
+    when: spacing("rank", "equal", "growing", "usage", "area") },
+  { key: "gapGrowth", label: "gap growth", min: 0.5, max: 2, log: true, when: spacing("growing") },
+  { key: "secondaryShare", label: "secondary share", min: 0.05, max: 0.9, step: 0.05, when: spacing("main") },
   { key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
   { key: "lineClear", label: "line clearance", min: 0, max: 0.6, step: 0.05 },
   { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
   { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
+  { key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
@@ -87,24 +108,62 @@ function presentRanks({ inf, level }) {
     .filter((r) => r.count > 0);
 }
 
-// Radius of each ring as a fraction of the outer radius (kingdom = 0, last = 1).
-// Each secondary rank adds one step and each main rank settings.mainWeight
-// steps, so main rings with more secondary ranks between them lie further
-// apart. With settings.equalGaps the main rings are evenly spaced instead,
-// every gap as wide as the most crowded one needs: the steps stay the same
-// everywhere, and the jump into the next main ring takes up the rest (at
-// least settings.mainWeight steps).
+// Radius of each ring as a fraction of the outer radius (kingdom = 0, last = 1),
+// by settings.ringSpacing. A group is a main rank and the secondary ranks
+// after it (see groupsOf); a step is the space of one secondary rank.
+//  - "rank": each secondary rank adds one step and each main rank
+//    settings.mainWeight steps, so main rings with more secondary ranks
+//    between them lie further apart.
+//  - "equal": main rings evenly spaced, every gap as wide as the most crowded
+//    one needs; the steps stay the same everywhere, and the jump into the
+//    next main ring takes up the rest (at least settings.mainWeight steps).
+//  - "growing": as "equal", but each gap, steps included, is
+//    settings.gapGrowth times the one before it (> 1: wider going out).
+//  - "main": main rings evenly spaced; the secondary rings share the first
+//    settings.secondaryShare of the gap after their main ring, evenly.
+//  - "usage": as "rank", but a secondary rank's step grows with how many
+//    taxa it holds, on a log scale (the most used one: one full step), so
+//    rarely used ranks nearly merge with their neighbours.
+//  - "area": as "rank", then each radius is the square root of its place, so
+//    every step covers the same area of the disc, not the same distance.
 function ringRadii(ranks) {
-  const r = [0];
-  if (settings.equalGaps) {
-    const groups = groupsOf(ranks);   // a main rank and the secondary ones after it
-    const gap = Math.max(0, ...groups.slice(0, -1).map((g) => g.length - 1)) + settings.mainWeight;
-    groups.forEach((g, k) => g.forEach((i, j) => (r[i] = k * gap + j)));
-  } else {
-    for (let i = 1; i < ranks.length; i++) r.push(r[i - 1] + (ranks[i].main ? settings.mainWeight : 1));
+  const groups = groupsOf(ranks);
+  const w = settings.mainWeight;
+  const additive = (step) => {
+    const r = [0];
+    for (let i = 1; i < ranks.length; i++) r.push(r[i - 1] + (ranks[i].main ? w : step(i)));
+    return r;
+  };
+  let r;
+  switch (settings.ringSpacing) {
+    case "equal":
+    case "growing": {
+      const q = settings.ringSpacing === "growing" ? settings.gapGrowth : 1;
+      const steps = Math.max(0, ...groups.slice(0, -1).map((g) => g.length - 1)) + w;   // a gap
+      r = [];
+      let start = 0;
+      groups.forEach((g, k) => {
+        const unit = q ** k;
+        g.forEach((i, j) => (r[i] = start + j * unit));
+        start += steps * unit;
+      });
+      break;
+    }
+    case "main":
+      r = [];
+      groups.forEach((g, k) => g.forEach((i, j) => (r[i] = k + (j / Math.max(1, g.length - 1)) * settings.secondaryShare)));
+      break;
+    case "usage": {
+      const top = Math.log1p(Math.max(1, ...ranks.filter((rank) => !rank.main).map((rank) => rank.count)));
+      r = additive((i) => Math.log1p(ranks[i].count) / top);
+      break;
+    }
+    default:   // "rank", "area"
+      r = additive(() => 1);
   }
   const total = r[r.length - 1];
-  return r.map((x) => x / total);
+  r = r.map((x) => x / total);
+  return settings.ringSpacing === "area" ? r.map(Math.sqrt) : r;
 }
 
 // The tree's fixed structure, computed once: per node its ring and the
@@ -383,7 +442,7 @@ function draw(canvas, ranks, radii, structure) {
     ctx.stroke();
   }
 
-  drawTree(ctx, treeLayout(structure, ranks, R), cx, cy, R, radii);
+  if (settings.showTree) drawTree(ctx, treeLayout(structure, ranks, R), cx, cy, R, radii);
 
   captionHits = [];
   if (!settings.showRanks) return;
@@ -439,13 +498,33 @@ function buildControls(panel, onChange) {
     if (output) group.append(output);
     panel.append(group);
   };
+  const conditional = [];   // [control, its group], greyed out when unused
+  const refresh = () => {
+    for (const [c, group] of conditional) {
+      group.querySelector("input, select").disabled = !c.when();
+      group.style.opacity = c.when() ? "" : "0.35";
+    }
+  };
+  const changed = () => { refresh(); onChange(); };
   for (const c of CONTROLS) {
     let input, output;
-    if (c.min === undefined) {
+    if (c.options) {
+      // all the choices in view, one radio button each
+      input = document.createElement("span");
+      input.className = "choices";
+      for (const [value, text] of c.options) {
+        const choice = document.createElement("label");
+        const radio = Object.assign(document.createElement("input"), { type: "radio", name: c.key, value });
+        radio.checked = settings[c.key] === value;
+        radio.addEventListener("change", () => { settings[c.key] = value; changed(); });
+        choice.append(radio, text);
+        input.append(choice);
+      }
+    } else if (c.min === undefined) {
       input = document.createElement("input");
       input.type = "checkbox";
       input.checked = settings[c.key];
-      input.addEventListener("change", () => { settings[c.key] = input.checked; onChange(); });
+      input.addEventListener("change", () => { settings[c.key] = input.checked; changed(); });
     } else {
       input = document.createElement("input");
       input.type = "range";
@@ -463,12 +542,14 @@ function buildControls(panel, onChange) {
       input.addEventListener("input", () => {
         settings[c.key] = toValue(Number(input.value));
         output.value = settings[c.key];
-        onChange();
+        changed();
       });
     }
     input.id = c.key;
     add(c.label, input, output);
+    if (c.when) conditional.push([c, panel.lastElementChild]);
   }
+  refresh();
 
   const save = document.createElement("button");
   save.textContent = "save settings";
