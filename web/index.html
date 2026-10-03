@@ -16,11 +16,19 @@
     #controls output { text-align: right; font-variant-numeric: tabular-nums; }
     #controls details { grid-column: 1 / -1; }
     #controls details label { display: block; }
+    #controls button { grid-column: 1 / -1; justify-self: start; font: inherit; }
   </style>
 </head>
 <body>
   <canvas id="tree"></canvas>
   <div id="controls"></div>
   <script type="module" src="main.js"></script>
+  <script>
+    // live reload when served by serve.py; elsewhere /reload is missing and
+    // the stream gives up quietly
+    const reload = new EventSource("/reload");
+    reload.onmessage = () => location.reload();
+    reload.onerror = () => { if (reload.readyState === EventSource.CLOSED) reload.close(); };
+  </script>
 </body>
 </html>

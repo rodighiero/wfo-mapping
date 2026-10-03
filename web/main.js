@@ -3,7 +3,8 @@
 // more radial space than secondary ones. Every taxon sits on its rank's ring;
 // the circle is shared out by tips (or species), so a clade's slice is
 // proportional to its size. Tips end on their own ring. Every parameter in
-// `settings` can be changed from the control panel and redraws the page.
+// `settings` can be changed from the control panel and redraws the page;
+// "save settings" makes the current ones the defaults (web/settings.json).
 
 const DATA = "../data/";
 
@@ -15,9 +16,6 @@ const settings = {
   groupGap: 0,          // degrees of empty wedge between major groups
   sizeBy: "tips",       // share of the circle: "tips" or "species"
   connection: "elbow",  // "elbow" (arc + radial line) or "straight"
-  greyLight: 0,         // grey (0–255) of a merged line standing for one taxon
-  greyDark: 0,          // grey of the densest merged lines
-  greyLevels: 16,       // shades between them
   showRings: false,     // rank rings behind the tree
   showLabels: false,    // rank labels below the circle
   mainRanks: new Set(["kingdom", "phylum", "class", "order", "family", "genus", "species"]),
@@ -26,23 +24,18 @@ const settings = {
 const CONTROLS = [
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
   { key: "mergePx", label: "merge width", min: 0.25, max: 60, step: 0.25 },
-  { key: "mainWeight", label: "main-rank spacing", min: 1, max: 10, step: 0.5 },
-  { key: "rotation", label: "rotation °", min: 0, max: 359, step: 1 },
-  { key: "groupGap", label: "group gap °", min: 0, max: 10, step: 0.25 },
-  { key: "greyLight", label: "grey, sparse", min: 0, max: 255, step: 1 },
-  { key: "greyDark", label: "grey, dense", min: 0, max: 255, step: 1 },
-  { key: "greyLevels", label: "grey steps", min: 2, max: 64, step: 1 },
+  { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5 },
+  { key: "rotation", label: "rotation degree", min: 0, max: 359, step: 1 },
+  { key: "groupGap", label: "gap degree", min: 0, max: 10, step: 0.25 },
   { key: "sizeBy", label: "slice by", options: ["tips", "species"] },
   { key: "connection", label: "connections", options: ["elbow", "straight"] },
   { key: "showRings", label: "rings" },
   { key: "showLabels", label: "labels" },
 ];
 
-const BLACK = "#000";
-const GREY = "#999";
-const LEADER = "#ddd";
-const RING_MAIN = "#bbb";   // rings step back behind the tree
-const RING_MINOR = "#e4e4e4";
+const BLACK = "#000";       // every line and label
+const RING_DASH = 12;       // px, the long segment of a ring's dash–dot pattern
+const RING_GAP = 4;         // px between a segment and a dot
 const LABEL_GAP = 16;       // px between the circle and the first label row
 const ROW_GAP = 2;          // px between label rows
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
@@ -146,37 +139,28 @@ function treeLayout({ inf, parent, level, group, nLeaves, nSpecies }, ranks) {
 // own. Straight: a line from the parent's point to each child's point.
 // Lines that fall in the same stretch of the rim (settings.mergePx wide) and
 // join the same rings (elbow) or leave the same parent (straight) are merged
-// into one, whose grey darkens with the log of how many lines it stands for.
+// into one.
 function drawTree(ctx, t, cx, cy, R, radii) {
   ctx.lineWidth = settings.lineWidth;
+  ctx.strokeStyle = BLACK;
   const nRings = radii.length;
-  const grey = (v) => `rgb(${v},${v},${v})`;
   const turn = -Math.PI / 2 + (settings.rotation * Math.PI) / 180;
   const at = (r, a) => [cx + r * Math.cos(a + turn), cy + r * Math.sin(a + turn)];
   const elbow = settings.connection === "elbow";
 
-  // count lines per merge key: elbow (parent ring, child ring, bin);
+  // one key per merged line: elbow (parent ring, child ring, bin);
   // straight (parent, child ring, bin)
   const bins = Math.ceil((2 * Math.PI * R) / settings.mergePx);
-  const counts = new Map();
+  const keys = new Set();
   for (let i = 0; i < t.n; i++) {
     const p = t.parent[i];
     if (p < 0) continue;
     const b = Math.min(bins - 1, Math.floor((t.theta[i] / (2 * Math.PI)) * bins));
-    const key = ((elbow ? t.ring[p] : p) * nRings + t.ring[i]) * bins + b;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    keys.add(((elbow ? t.ring[p] : p) * nRings + t.ring[i]) * bins + b);
   }
-  let max = 1;
-  for (const c of counts.values()) if (c > max) max = c;
-  const shade = (c) => {
-    const levels = settings.greyLevels;
-    const level = Math.min(levels - 1, Math.floor((Math.log1p(c) / Math.log1p(max)) * levels));
-    return Math.round(settings.greyLight + (settings.greyDark - settings.greyLight) * level / (levels - 1));
-  };
 
-  // arcs, in the sparse grey, underneath
+  // arcs
   if (elbow) {
-    ctx.strokeStyle = grey(settings.greyLight);
     ctx.beginPath();
     for (let i = 0; i < t.n; i++) {
       if (!t.kids[i] || t.childMax[i] <= t.childMin[i]) continue;
@@ -187,24 +171,18 @@ function drawTree(ctx, t, cx, cy, R, radii) {
     ctx.stroke();
   }
 
-  // merged lines, batched by shade; lightest first so denser lines sit on top
-  const batches = new Map();
-  for (const [key, c] of counts) {
+  // merged lines
+  const path = new Path2D();
+  for (const key of keys) {
     const b = key % bins, rest = (key - b) / bins;
     const childRing = rest % nRings, first = (rest - childRing) / nRings;
     const a = ((b + 0.5) / bins) * 2 * Math.PI;
     const r1 = radii[childRing] * R;
     const from = elbow ? at(radii[first] * R, a) : at(radii[t.ring[first]] * R, t.theta[first]);
-    const v = shade(c);
-    if (!batches.has(v)) batches.set(v, new Path2D());
-    const path = batches.get(v);
     path.moveTo(...from);
     path.lineTo(...at(r1, a));
   }
-  [...batches.keys()].sort((x, y) => y - x).forEach((v) => {
-    ctx.strokeStyle = grey(v);
-    ctx.stroke(batches.get(v));
-  });
+  ctx.stroke(path);
 }
 
 // Measure each label ("rank count", one line) at full size.
@@ -285,11 +263,19 @@ function draw(canvas, ranks, radii, tree) {
 
   if (settings.showRings) ranks.forEach((rank, i) => {
     const r = radii[i] * R;
-    ctx.strokeStyle = rank.main ? RING_MAIN : RING_MINOR;
+    ctx.strokeStyle = BLACK;
     ctx.lineWidth = rank.main ? 1 : 0.5;
+    // segment, gap, square dot (as long as the line is wide), gap
+    ctx.setLineDash([RING_DASH, RING_GAP, ctx.lineWidth, RING_GAP]);
+    // a polygon, not ctx.arc: Safari Technology Preview ignores the dash on arcs
+    const rr = r === 0 ? 2 : r, steps = Math.max(32, Math.ceil(2 * Math.PI * rr / 2));
     ctx.beginPath();
-    ctx.arc(cx, cy, r === 0 ? 2 : r, 0, 2 * Math.PI);
+    for (let k = 0; k <= steps; k++) {
+      const a = (k / steps) * 2 * Math.PI;
+      ctx.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
+    }
     ctx.stroke();
+    ctx.setLineDash([]);
   });
 
   drawTree(ctx, tree, cx, cy, R, radii);
@@ -297,7 +283,7 @@ function draw(canvas, ranks, radii, tree) {
 
   // leaders first, from where each ring crosses the horizontal radius down to
   // its label's row …
-  ctx.strokeStyle = LEADER;
+  ctx.strokeStyle = BLACK;
   ctx.lineWidth = 0.5;
   ranks.forEach((rank, i) => {
     ctx.beginPath();
@@ -317,7 +303,7 @@ function draw(canvas, ranks, radii, tree) {
     ctx.fillStyle = "#fff";
     ctx.fillRect((right ? x - lab.width : x) - 1, y - 1, lab.width + 2, lab.height + 1);
     ctx.font = `${lab.size}px ${FONT_FAMILY}`;
-    ctx.fillStyle = ranks[i].main ? BLACK : GREY;
+    ctx.fillStyle = BLACK;
     ctx.fillText(lab.text, x, y);
   });
 }
@@ -374,8 +360,52 @@ function buildControls(panel, allRanks, onChange) {
     details.append(label);
   }
   panel.append(details);
+
+  const save = document.createElement("button");
+  save.textContent = "save settings";
+  save.addEventListener("click", async () => {
+    save.textContent = (await saveSettings()) ? "saved as default" : "downloaded";
+    setTimeout(() => (save.textContent = "save settings"), 1500);
+  });
+  panel.append(save);
 }
 
+// Defaults saved from the panel, if any: web/settings.json overrides the
+// values in `settings`; keys it lacks keep theirs, keys `settings` lacks are
+// ignored.
+async function loadSettings() {
+  let saved;
+  try {
+    const response = await fetch("settings.json");
+    if (!response.ok) return;
+    saved = await response.json();
+  } catch {
+    return;
+  }
+  for (const [key, value] of Object.entries(saved)) {
+    if (!(key in settings)) continue;
+    settings[key] = key === "mainRanks" ? new Set(value) : value;
+  }
+}
+
+// Save the current settings as the page's defaults, through serve.py. Without
+// it (a plain static server), download them as JSON instead, named with the
+// time they were saved. Returns whether they became the defaults.
+async function saveSettings() {
+  const json = JSON.stringify({ ...settings, mainRanks: [...settings.mainRanks] }, null, 2);
+  try {
+    const response = await fetch("/settings", { method: "POST", body: json });
+    if (response.ok) return true;
+  } catch {}
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json + "\n"], { type: "application/json" }));
+  a.download = `wfo-settings-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return false;
+}
+
+await loadSettings();
 const data = await load();
 const canvas = document.getElementById("tree");
 let ranks, radii, tree;

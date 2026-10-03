@@ -1,0 +1,20 @@
+{
+  "lineWidth": 0.3,
+  "mergePx": 4,
+  "mainWeight": 3,
+  "rotation": 0,
+  "groupGap": 0,
+  "sizeBy": "tips",
+  "connection": "elbow",
+  "showRings": true,
+  "showLabels": false,
+  "mainRanks": [
+    "kingdom",
+    "phylum",
+    "class",
+    "order",
+    "family",
+    "genus",
+    "species"
+  ]
+}

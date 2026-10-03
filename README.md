@@ -49,6 +49,13 @@ uv run data/web_export.py                     # → web_inf.json, web_int.bin, w
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the
 scripts find their data files next to themselves.
 
+To view the page, serve the repo and open http://localhost:8000/web/; the page reloads
+itself whenever a file in `web/` changes:
+
+```
+uv run web/serve.py                           # [port], default 8000
+```
+
 Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`. Ignored (regenerable): the
 raw CSV, the download zip, `.venv/`.
 
