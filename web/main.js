@@ -14,7 +14,7 @@
 const DATA = "../data/";
 
 // The principal ranks of botanical nomenclature: the main ranks (they set the
-// ring spacings and the gaps), bold and flush in the caption.
+// ring spacings), bold and flush in the caption.
 const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
 
 // The kinds of rank, [label, test on the rank's name]: the principal ranks;
@@ -35,8 +35,7 @@ const settings = {
   ringSpacing: "rank",  // how the rings are spaced: one of RING_SPACINGS
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   mergePx: 4,           // px of the rim a clade needs for its own branch
-  gapShare: 0,          // share of the circle the gaps take (0: no gaps)
-  gapSpread: 0.5,       // gap ratio from one main-rank level to the next
+  gapShare: 0,          // share of the circle the gaps between major groups take (0: none)
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: rings, leaders and caption
   hiddenRanks: new Set(),   // ranks left out of the tree
@@ -71,10 +70,9 @@ const CONTROLS = [
   { key: "rankWidth", label: "rank line width", min: 0.01, max: 0.5, log: true },
   { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
   { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
-  { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.5 },
-  { section: "Branches", key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
-  { key: "gapShare", label: "gap share", min: 0, max: 0.5, step: 0.01 },
-  { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
+  { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.5 },
+  { section: "Branches", key: "mergePx", label: "branch spacing", min: 0.1, max: 100, log: true },
+  { section: "Gaps", key: "gapShare", label: "space", min: 0, max: 0.5, step: 0.01 },
   { section: "Filter", key: "hiddenRanks", label: "rank types", types: RANK_TYPES },
   { section: "Groups", key: "hiddenGroups", label: "major groups", hides: "groups" },
 ];
@@ -289,14 +287,14 @@ function treeStructure({ inf, parent, level, group, n_leaves }, ranks) {
 //    every arc spans only its own children, so the drawing stays a tree when
 //    zoomed in. The width is in screen px: a bigger screen shows more detail
 //    at the same density, and so does zooming in (see treeBranches).
-//  - Gaps: neighbouring clades are kept apart by empty space (never two
-//    bundles), as wide as where they split. The gaps take settings.gapShare
-//    of the circle, shared out by weight: 1 where clades split above the
-//    second main rank (between the major groups, with the default main
-//    ranks), and settings.gapSpread times as much at each main rank further
-//    out (0: only between major groups; 1: all equal). The gap at the top,
-//    between the last clade and the first, splits at the root. A gap
-//    narrower than one merge width hardly shows.
+//  - Gaps: the major groups (flowering plants, ferns, mosses…) are kept
+//    apart by empty space, settings.gapShare of the circle shared out
+//    equally among their gaps and the one at the top (between the last
+//    clade and the first). A gap goes between neighbours under a node above
+//    the groups (of no group), unless the tips on both sides are of one
+//    group, as they can be with ranks hidden; never inside a bundle. Gaps
+//    below the groups would be too many to be wider than a merge width, the
+//    least a gap needs to show, at the whole view.
 //  - Clearance: lines of different clades can fall side by side (a small
 //    bundle at the end of one clade, another at the start of the next), so
 //    each bundle's line is kept at least half a merge width of the rim from
@@ -307,11 +305,8 @@ function treeStructure({ inf, parent, level, group, n_leaves }, ranks) {
 // Returns `place`, the [start, end] of each clade with a branch and of each
 // child in a bundle; `tipAngle`, the angle of one tip; and `minTips`, the
 // tips a branch needs.
-function treeLayout(t, ranks, R) {
+function treeLayout(t, R) {
   R = Math.max(R, 1);
-  let main = -1;
-  const depth = ranks.map((rank) => Math.max(0, rank.main ? ++main : main));
-  const weight = (node) => settings.gapSpread ** depth[t.ring[node]];
   const share = settings.gapShare;
   // a branch's tips, in the room the gaps leave
   const minTips = (settings.mergePx * t.tips[0]) / ((1 - share) * 2 * Math.PI * R);
@@ -319,15 +314,17 @@ function treeLayout(t, ranks, R) {
   // Walk the clades wide enough for a branch, depth first, writing the order
   // of clades, bundles and gaps; angles follow once all gaps are known. A
   // bundle holds the children kids[k0] … kids[k1 - 1] of its clade.
-  const ops = [];   // { open: node } | { close: node } | { gap: node } | bundle
-  let gapTotal = weight(0);   // the gaps' weights; first the top one, half each side of it
+  const ops = [];   // { open: node } | { close: node } | { gap: true } | bundle
+  let gaps = 1;     // the one at the top, half each side of it
   const visit = (x) => {
     ops.push({ open: x });
-    let placed = false;              // something already placed under x
+    let before = null;               // the group of the tips last placed under x
     let filling = null, full = null; // bundle being filled, last full one of this run
-    const place = (op) => {
-      if (placed) { ops.push({ gap: x }); gapTotal += weight(x); }
-      placed = true;
+    // place what starts with tips of group `group`, after a gap if it is
+    // another group's than the tips before it, under a node of no group
+    const place = (op, group) => {
+      const same = group === before && group !== t.noGroup;
+      if (before !== null && t.group[x] === t.noGroup && !same) { ops.push({ gap: true }); gaps++; }
       if (op) ops.push(op);
     };
     const endRun = () => {
@@ -335,22 +332,24 @@ function treeLayout(t, ranks, R) {
         full.tips += filling.tips;
         full.k1 = filling.k1;
       }
-      else if (filling) place(filling);
+      else if (filling) place(filling, t.group[t.kids[filling.k0]]);
+      if (filling || full) before = t.group[t.kids[(filling ?? full).k1 - 1]];
       filling = full = null;
     };
     for (let k = t.first[x]; k < t.first[x + 1]; k++) {
       const c = t.kids[k];
       if (t.tips[c] >= minTips) {
         endRun();
-        place(null);
+        place(null, t.group[c]);
         visit(c);
+        before = t.group[c];
         continue;
       }
       filling ??= { tips: 0, k0: k };
       filling.tips += t.tips[c];
       filling.k1 = k + 1;
       if (filling.tips >= minTips) {
-        if (full) ops.push(filling); else place(filling);
+        if (full) ops.push(filling); else place(filling, t.group[t.kids[filling.k0]]);
         full = filling;
         filling = null;
       }
@@ -360,14 +359,14 @@ function treeLayout(t, ranks, R) {
   };
   visit(0);
   const room = (1 - share) * 2 * Math.PI;   // the tips' share, clearance included
-  const gapAngle = (share * 2 * Math.PI) / gapTotal;
+  const gapAngle = (share * 2 * Math.PI) / gaps;
   const clear = settings.mergePx / 2 / R;   // half a merge width, as an angle
 
   // Angles for a given angle per tip, put in `place` if given; returns the
   // clearance they took.
   const lay = (tipAngle, place) => {
     const open = [];    // enclosing clades: { node, start }
-    const top = (weight(0) * gapAngle) / 2;   // half the gap at the top
+    const top = gapAngle / 2;   // half the gap at the top
     let cursor = top, first = null, last = -Infinity, pad = 0;
     // move the cursor on until a line in the middle of the next `span` keeps
     // clear of the last bundle's line; the room goes before the clades that
@@ -393,7 +392,7 @@ function treeLayout(t, ranks, R) {
         const c = open.pop();
         place?.set(c.node, [c.start, cursor]);
       } else if (op.gap !== undefined) {
-        cursor += weight(op.gap) * gapAngle;
+        cursor += gapAngle;
       } else {
         keepClear(op.tips * tipAngle);
         for (let k = op.k0; k < op.k1; k++) {
@@ -566,10 +565,10 @@ function measureLabels(ctx, ranks) {
 // circle's size, the merge width, the gaps), so zooming and panning only
 // walk it again (see treeBranches).
 let layoutKept = {};
-function layoutOf(structure, ranks, R) {
-  const key = [R, settings.mergePx, settings.gapShare, settings.gapSpread].join();
+function layoutOf(structure, R) {
+  const key = [R, settings.mergePx, settings.gapShare].join();
   if (layoutKept.structure !== structure || layoutKept.key !== key) {
-    layoutKept = { structure, key, layout: treeLayout(structure, ranks, R) };
+    layoutKept = { structure, key, layout: treeLayout(structure, R) };
   }
   return layoutKept.layout;
 }
@@ -696,7 +695,7 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
   if (settings.showTree) {
     // the branches at this zoom, walked only where some of a clade may show
-    const layout = layoutOf(structure, ranks, R);
+    const layout = layoutOf(structure, R);
     const seen = (node, start, end) => radii[structure.ring[node]] * R <= win.rMax &&
       radii[structure.maxRing[node]] * R >= win.rMin && win.spans(start, end);
     const branches = treeBranches(structure, layout, layout.minTips / view.k, seen);
