@@ -5,7 +5,7 @@
   "ringSpacing": "usageArea",
   "innerRadius": 0.2,
   "mergePx": 7.7,
-  "gap": 0,
+  "gapShare": 0,
   "gapSpread": 1,
   "showTree": true,
   "showRanks": true,

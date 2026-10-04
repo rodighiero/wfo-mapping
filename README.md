@@ -57,7 +57,8 @@ uv run web/serve.py                           # [port], default 8000
 ```
 
 On the page, scroll with two fingers (or pinch) to zoom around the pointer, drag to
-pan, and double-click to return to the whole tree.
+pan, and double-click to return to the whole tree. Zooming in opens the merged branches
+into finer ones, without moving anything already drawn, down to a branch for every taxon.
 
 Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`. Ignored (regenerable): the
 raw CSV, the download zip, `.venv/`.
