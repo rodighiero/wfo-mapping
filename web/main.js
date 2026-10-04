@@ -1,11 +1,13 @@
 // WFO radial tree — a radial dendrogram on rank rings.
-// One ring per rank present in the data, kingdom at the centre, spaced in one
-// of several ways (see ringRadii). Every taxon sits on its rank's ring;
-// the circle is shared out by tips, so a clade's slice is proportional to its
-// size. Clades too narrow to show are merged into bundles inside their parent,
-// and gaps between clades mark the hierarchy (see treeLayout). Every parameter
-// in `settings` can be changed from the control panel, and which ranks are
-// shown by clicking their labels in the caption; each change redraws the page.
+// One ring per rank present in the data but the first: kingdom is the centre,
+// left empty, and the tree starts at the inner ring, the rings out to the rim
+// spaced in one of several ways (see ringRadii). Every taxon sits on its
+// rank's ring; the circle is shared out by tips, so a clade's slice is
+// proportional to its size. Clades too narrow to show are merged into
+// bundles inside their parent, and gaps between clades mark the hierarchy
+// (see treeLayout). Every parameter in `settings` can be changed from the
+// control panel, and which ranks are shown by clicking their labels in the
+// caption; each change redraws the page.
 // "save settings" makes the current ones the defaults (web/settings.json).
 
 const DATA = "../data/";
@@ -30,6 +32,7 @@ const settings = {
   rankWidth: 0.5,       // px, every ring and leader
   mainWeight: 3,        // radial space of a main rank, × a secondary one
   ringSpacing: "rank",  // how the rings are spaced: one of RING_SPACINGS
+  innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   gapGrowth: 1.25,      // "growing": each main gap × this, going out
   secondaryShare: 0.2,  // "main": share of each main gap the secondary ranks take
   mergePx: 4,           // px of the rim a clade needs for its own branch
@@ -72,6 +75,7 @@ const CONTROLS = [
   { section: "Lines", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
   { key: "rankWidth", label: "rank line width", min: 0.01, max: 0.5, log: true },
   { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
+  { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
   { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5,
     when: spacing("rank", "equal", "growing", "usage", "area") },
   { key: "gapGrowth", label: "gap growth", min: 0.5, max: 2, log: true, when: spacing("growing") },
@@ -156,62 +160,77 @@ function presentRanks({ inf, level }) {
     .map((r, i) => (i === 0 ? { ...r, hidden: false } : r));
 }
 
-// Radius of each ring as a fraction of the outer radius (kingdom = 0, last = 1),
-// by settings.ringSpacing. A group is a main rank and the secondary ranks
-// after it (see groupsOf); a step is the space of one secondary rank.
+// Radius of each ring as a fraction of the outer radius: kingdom at the
+// centre (0), the first ring round it at settings.innerRadius and the last on
+// the rim (1), whatever the spacing. settings.ringSpacing shares out the band
+// between the first ring and the rim. A group is a main rank and the
+// secondary ranks after it (see groupsOf), the first ring opening the first
+// one even when secondary; a step is the space of one secondary rank.
 //  - "rank": each secondary rank adds one step and each main rank
 //    settings.mainWeight steps, so main rings with more secondary ranks
 //    between them lie further apart.
-//  - "equal": main rings evenly spaced, every gap as wide as the most crowded
-//    one needs; the steps stay the same everywhere, and the jump into the
-//    next main ring takes up the rest (at least settings.mainWeight steps).
+//  - "equal": the first ring and the main rings evenly spaced, every gap as
+//    wide as the most crowded one needs; the steps stay the same everywhere,
+//    and the jump into the next main ring takes up the rest (at least
+//    settings.mainWeight steps).
 //  - "growing": as "equal", but each gap, steps included, is
 //    settings.gapGrowth times the one before it (> 1: wider going out).
-//  - "main": main rings evenly spaced; the secondary rings share the first
-//    settings.secondaryShare of the gap after their main ring, evenly.
+//  - "main": the first ring and the main rings evenly spaced; the secondary
+//    rings share the first settings.secondaryShare of the gap after theirs,
+//    evenly.
 //  - "usage": as "rank", but a secondary rank's step grows with how many
 //    taxa it holds, on a log scale (the most used one: one full step), so
 //    rarely used ranks nearly merge with their neighbours.
-//  - "area": as "rank", then each radius is the square root of its place, so
-//    every step covers the same area of the disc, not the same distance.
+//  - "area": as "rank", but every step covers the same area of the band, not
+//    the same distance.
 function ringRadii(ranks) {
-  const groups = groupsOf(ranks);
+  const rings = ranks.slice(1);   // the centre aside
+  if (!rings.length) return [0];
+  const groups = groupsOf(rings);
   const w = settings.mainWeight;
+  // each ring's place in the band, the first at 0
   const additive = (step) => {
-    const r = [0];
-    for (let i = 1; i < ranks.length; i++) r.push(r[i - 1] + (ranks[i].main ? w : step(i)));
-    return r;
+    const p = [0];
+    for (let i = 1; i < rings.length; i++) p.push(p[i - 1] + (rings[i].main ? w : step(i)));
+    return p;
   };
-  let r;
+  let p;
   switch (settings.ringSpacing) {
     case "equal":
     case "growing": {
       const q = settings.ringSpacing === "growing" ? settings.gapGrowth : 1;
       const steps = Math.max(0, ...groups.slice(0, -1).map((g) => g.length - 1)) + w;   // a gap
-      r = [];
+      p = [];
       let start = 0;
       groups.forEach((g, k) => {
         const unit = q ** k;
-        g.forEach((i, j) => (r[i] = start + j * unit));
+        g.forEach((i, j) => (p[i] = start + j * unit));
         start += steps * unit;
       });
       break;
     }
     case "main":
-      r = [];
-      groups.forEach((g, k) => g.forEach((i, j) => (r[i] = k + (j / Math.max(1, g.length - 1)) * settings.secondaryShare)));
+      p = [];
+      groups.forEach((g, k) => g.forEach((i, j) => (p[i] = k + (j / Math.max(1, g.length - 1)) * settings.secondaryShare)));
       break;
     case "usage": {
-      const top = Math.log1p(Math.max(1, ...ranks.filter((rank) => !rank.main).map((rank) => rank.count)));
-      r = additive((i) => Math.log1p(ranks[i].count) / top);
+      const top = Math.log1p(Math.max(1, ...rings.filter((rank) => !rank.main).map((rank) => rank.count)));
+      p = additive((i) => Math.log1p(rings[i].count) / top);
       break;
     }
     default:   // "rank", "area"
-      r = additive(() => 1);
+      p = additive(() => 1);
   }
-  const total = r[r.length - 1] || 1;   // 0 when only the centre is left
-  r = r.map((x) => x / total);
-  return settings.ringSpacing === "area" ? r.map(Math.sqrt) : r;
+  // from the share of the band inside each ring (first ring 0, rim 1) to its
+  // radius; a lone ring goes on the rim
+  const span = p[p.length - 1];
+  const inner = rings.length > 1 ? settings.innerRadius : 1;
+  return [0, ...p.map((x) => {
+    const t = span > 0 ? x / span : 1;
+    return settings.ringSpacing === "area"
+      ? Math.sqrt(inner ** 2 + t * (1 - inner ** 2))
+      : inner + t * (1 - inner);
+  })];
 }
 
 // The tree over the shown ranks: per node its ring and the deepest ring in
@@ -450,9 +469,12 @@ function drawTree(ctx, { lines, arcs }, cx, cy, R, radii, colorOf) {
     p.moveTo(...at(r, from));
     p.arc(cx, cy, r, from + turn, to + turn);
   }
+  // the root, at the centre, is left out: its lines start at the first ring,
+  // leaving the middle empty (the caption still lists its rank)
   for (const [a, from, to, group] of lines) {
+    if (to <= 1) continue;
     const p = path(group);
-    p.moveTo(...at(radii[from] * R, a));
+    p.moveTo(...at(radii[Math.max(from, 1)] * R, a));
     p.lineTo(...at(radii[to] * R, a));
   }
   ctx.lineWidth = settings.lineWidth / view.k;
@@ -555,8 +577,9 @@ function draw(canvas, allRanks, ranks, radii, structure) {
 
   // The caption stays put on screen, whatever the zoom. Each label opens
   // with a box, filled for a shown rank and empty for a hidden one (its text
-  // grey); clicking the label shows or hides the rank (see labelAt), all but
-  // the first, the root's.
+  // grey); clicking the label shows or hides the rank (see labelAt). The
+  // first, the root's, is never drawn nor hidden: no box, no leader, its text
+  // in line with the others'.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // on a white backing, for when the tree is zoomed under it
   ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
@@ -569,7 +592,8 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   ctx.lineWidth = rankWidth;
   const ringOf = new Map(ranks.map((rank, j) => [rank.level, j]));
   allRanks.forEach((rank, i) => {
-    if (rank.hidden) return;   // no ring to lead from
+    // no ring to lead from: a hidden rank, or the root's at the empty centre
+    if (rank.hidden || i === 0) return;
     const sx = view.k * (cx + radii[ringOf.get(rank.level)] * R) + view.x, sy = view.k * cy + view.y;
     const y = rowY(i) + labels[i].height / 2;
     ctx.beginPath();
@@ -585,8 +609,8 @@ function draw(canvas, allRanks, ranks, radii, structure) {
     const rank = allRanks[i], lx = x + lab.indent, y = rowY(i);
     const by = y + (lab.height - LABEL_BOX) / 2;
     ctx.fillStyle = ctx.strokeStyle = rank.hidden ? HIDDEN_GREY : BLACK;
-    if (!rank.hidden) ctx.fillRect(lx, by, LABEL_BOX, LABEL_BOX);
-    else ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
+    if (i > 0 && !rank.hidden) ctx.fillRect(lx, by, LABEL_BOX, LABEL_BOX);
+    else if (i > 0) ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
     ctx.font = lab.font;
     ctx.fillText(lab.text, lx + LABEL_BOX + BOX_PAD, y);
     if (i > 0) captionHits.push({ name: rank.name, x0: lx - 1, y0: y - 1, x1: x + lab.width + 1, y1: y + lab.height });
