@@ -1,6 +1,7 @@
 // WFO radial tree — a radial dendrogram on rank rings.
 // One ring per rank present in the data but the first: kingdom is the centre,
-// left empty, and the tree starts at the inner ring, the rings out to the rim
+// left empty unless shown (its lines then reach in to it), and the tree
+// starts at the inner ring, the rings out to the rim
 // spaced in one of several ways (see ringRadii). Every taxon sits on its
 // rank's ring; the circle is shared out by tips, so a clade's slice is
 // proportional to its size, and each clade's children go largest first (see
@@ -15,7 +16,7 @@
 const DATA = "../data/";
 
 // The principal ranks of botanical nomenclature: the main ranks (they set the
-// ring spacings), bold and flush in the caption.
+// ring spacings), semibold and flush in the caption.
 const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
 
 // The kinds of rank, [label, test on the rank's name]: the principal ranks;
@@ -39,6 +40,7 @@ const settings = {
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: rings, leaders and caption
   hiddenRanks: new Set(),   // ranks left out of the tree
+  showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
   colorGroups: false,   // each major group's lines in its color
 };
@@ -65,17 +67,17 @@ const RING_SPACINGS = [
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
 // significant digits: as fine at 0.1 as at 100.
 const CONTROLS = [
-  { section: "Show", key: "showTree", label: "tree" },
-  { key: "showRanks", label: "ranks" },
-  { section: "Rank types", below: true, key: "hiddenRanks", types: RANK_TYPES },
-  { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
-  { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
-  { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.5 },
   { section: "Tree", key: "mergePx", label: "branch spacing", min: 0.1, max: 100, log: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
-  { section: "Groups", key: "colorGroups", label: "color groups" },
-  { key: "hiddenGroups", hides: "groups" },
+  { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
+  { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
+  { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.5 },
+  { section: "Show", key: "showTree", label: "tree" },
+  { key: "showRanks", label: "ranks" },
+  { key: "colorGroups", label: "colors" },
+  { section: "Rank types", below: true, key: "hiddenRanks", types: RANK_TYPES },
+  { section: "Groups", key: "hiddenGroups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
@@ -93,14 +95,17 @@ const RANK_COLOR = "#ccc";  // rings and leaders, light grey
 const RANK_WIDTH = 0.4;     // px, every ring and leader
 const LABEL_GAP = 16;       // px between the circle and the caption
 const ROW_GAP = 2;          // px between label rows
+const MAIN_ROW_GAP = 6;     // px more above a label of MAIN_RANKS (not the first)
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
-const FONT_FAMILY = "system-ui, sans-serif";
-const LABEL_SIZE = 9;       // px, every label
+const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
+const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
+const LABEL_SIZE = 11;      // px, every label (as the panel's text)
 const LABEL_PAD = 4;        // px between a leader and its label
-const LABEL_BOX = 7;        // px, side of the show/hide box that opens a label
+const LABEL_BOX = 6;        // px, side of the show/hide box that opens a label
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
 const BOX_PAD = 3;          // px between the box and the label's text
+const COUNT_GAP = 8;        // px between the longest name and the counts' column
 
 // The tree's columns. A page loaded while web_export.py replaces the two
 // files, or from a stale cache, could pair a binary with another export's
@@ -169,7 +174,9 @@ function ladderOrder({ inf, parent, n_leaves }) {
 
 // Ranks present in the data, coarse → fine, with how many taxa each holds,
 // whether it is a main rank (one of MAIN_RANKS), and whether it is hidden
-// (never the first, the root's). The taxa are counted once per data.
+// (the first, the root's, unless settings.showRoot: its lines from the
+// centre are then left out, the root kept). The taxa are counted once per
+// data.
 const rankCounts = new WeakMap();   // level column → taxa per rank
 function presentRanks({ inf, level }) {
   if (!rankCounts.has(level)) {
@@ -182,7 +189,7 @@ function presentRanks({ inf, level }) {
     .map((name, l) => ({ name, level: l, count: counts[l], main: MAIN_RANKS.includes(name),
       hidden: settings.hiddenRanks.has(name) }))
     .filter((r) => r.count > 0)
-    .map((r, i) => (i === 0 ? { ...r, hidden: false } : r));
+    .map((r, i) => (i === 0 ? { ...r, hidden: !settings.showRoot } : r));
 }
 
 // Radius of each ring as a fraction of the outer radius: kingdom at the
@@ -514,11 +521,12 @@ function drawTree(ctx, { lines, arcs }, R, radii, colorOf, win) {
     const r = radii[ring] * R;   // (the root's, at the centre, is none)
     if (r > 0 && r >= win.rMin && r <= win.rMax) addArc(path(group), win, r, from, to);
   }
-  // the root, at the centre, is left out: its lines start at the first ring,
-  // leaving the middle empty (the caption still lists its rank)
+  // the root, at the centre, is left out unless shown (settings.showRoot):
+  // its lines start at the first ring, leaving the middle empty
+  const inner = settings.showRoot ? 0 : 1;
   for (const [a, from, to, group] of lines) {
-    if (to <= 1 || !win.spans(a, a)) continue;
-    const r0 = Math.max(radii[Math.max(from, 1)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
+    if (to <= inner || !win.spans(a, a)) continue;
+    const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
     const p = path(group);
     p.moveTo(...win.point(r0, a));
@@ -547,19 +555,31 @@ function addArc(path, win, r, from, to) {
   }
 }
 
-// Measure each label: its show/hide box, then "rank count" on one line; one
-// of MAIN_RANKS in bold, any other rank indented under the one before it.
-// `width` runs from the caption's left edge, indent included.
+// Measure each label: its show/hide box and the rank's name, one of
+// MAIN_RANKS in semibold, any other rank indented under the one before it; then
+// its count, in mono, right-aligned in a column of its own.
+// `nameWidth` runs from the caption's left edge, indent included.
 function measureLabels(ctx, ranks) {
+  const size = LABEL_SIZE;
+  const countFont = `${size}px ${MONO_FAMILY}`;
+  // the baseline below the row's top: a glyph's height over the baseline
+  // less its height over the top
+  ctx.font = `${size}px ${FONT_FAMILY}`;
+  ctx.textBaseline = "alphabetic";
+  const overBaseline = ctx.measureText("H").actualBoundingBoxAscent;
+  ctx.textBaseline = "top";
+  const baseline = overBaseline - ctx.measureText("H").actualBoundingBoxAscent;
   return ranks.map((rank) => {
-    const text = `${rank.name} ${rank.count.toLocaleString("en")}`;
-    const size = LABEL_SIZE;
     const principal = MAIN_RANKS.includes(rank.name);
-    const font = `${principal ? "bold " : ""}${size}px ${FONT_FAMILY}`;
+    const font = `${principal ? "600 " : ""}${size}px ${FONT_FAMILY}`;
     const indent = principal ? 0 : LABEL_INDENT;
     ctx.font = font;
-    const width = indent + LABEL_BOX + BOX_PAD + ctx.measureText(text).width;
-    return { text, font, indent, width, height: size * LINE_HEIGHT };
+    const nameWidth = indent + LABEL_BOX + BOX_PAD + ctx.measureText(rank.name).width;
+    const count = rank.count.toLocaleString("en");
+    ctx.font = countFont;
+    const countWidth = ctx.measureText(count).width;
+    return { name: rank.name, count, font, countFont, indent, nameWidth, countWidth, baseline,
+      height: size * LINE_HEIGHT };
   });
 }
 
@@ -645,7 +665,8 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   const margin = 24;
   const labels = measureLabels(ctx, allRanks);
   const lineH = LABEL_SIZE * LINE_HEIGHT + ROW_GAP;
-  const captionW = Math.max(...labels.map((lab) => lab.width));
+  const captionW = Math.max(...labels.map((lab) => lab.nameWidth)) + COUNT_GAP +
+    Math.max(...labels.map((lab) => lab.countWidth));
   // width left for the circle
   const room = settings.showRanks ? w - captionW - LABEL_GAP : w;
   // (at least a pixel: a window too small for the circle must not make it
@@ -668,8 +689,16 @@ function draw(canvas, allRanks, ranks, radii, structure) {
 
   // The caption's place on screen, and its white backing, for when the tree
   // is zoomed under it.
-  const x = w - margin - captionW, rowY = (i) => margin + i * lineH;
-  const backing = [x - 10, margin - 8, captionW + 20, allRanks.length * lineH + 12];
+  // each row's top, with more room above the main ranks
+  const rowTops = [];
+  allRanks.reduce((top, rank, i) => {
+    const t = top + (i > 0 && MAIN_RANKS.includes(rank.name) ? MAIN_ROW_GAP : 0);
+    rowTops.push(t);
+    return t + lineH;
+  }, margin);
+  const x = w - margin - captionW, rowY = (i) => rowTops[i];
+  const captionH = rowTops[allRanks.length - 1] + lineH - margin;
+  const backing = [x - 10, margin - 8, captionW + 20, captionH + 12];
   // a leader from where each ring crosses the horizontal radius on the right
   // (wherever the zoom puts it) up to its label's row and across to the label:
   // with the outer rings further right and their labels lower, none crosses.
@@ -679,8 +708,8 @@ function draw(canvas, allRanks, ranks, radii, structure) {
     ctx.strokeStyle = RANK_COLOR;
     ctx.lineWidth = RANK_WIDTH;
     allRanks.forEach((rank, i) => {
-      // no ring to lead from: a hidden rank, or the root's at the empty centre
-      if (rank.hidden || i === 0) return;
+      // no ring to lead from: a hidden rank (the root's leads from the centre)
+      if (rank.hidden) return;
       const sx = view.k * (cx + radii[ringOf.get(rank.level)] * R) + view.x, sy = view.k * cy + view.y;
       const y = rowY(i) + labels[i].height / 2;
       ctx.beginPath();
@@ -707,10 +736,9 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   if (!settings.showRanks) return;
 
   // The caption stays put on screen, whatever the zoom. Each label opens
-  // with a box, filled for a shown rank and empty for a hidden one (its text
-  // grey); clicking the label shows or hides the rank (see labelAt). The
-  // first, the root's, is never drawn nor hidden: no box, no leader, its text
-  // in line with the others'.
+  // with an empty box, black for a shown rank and grey for a hidden one (its
+  // text grey too); clicking the label shows or hides the rank (see labelAt). The
+  // first, the root's, shows or hides its lines from the centre.
   ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
   ctx.fillRect(...backing);
   // the leaders' ends again, on the backing
@@ -720,18 +748,21 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   ctx.clip();
   drawLeaders();
   ctx.restore();
-  ctx.textBaseline = "top";
-  ctx.textAlign = "left";
+  // names and counts on one baseline, whatever their fonts
+  ctx.textBaseline = "alphabetic";
   ctx.lineWidth = 0.75;
   labels.forEach((lab, i) => {
     const rank = allRanks[i], lx = x + lab.indent, y = rowY(i);
-    const by = y + (lab.height - LABEL_BOX) / 2;
+    const by = y + lab.baseline - LABEL_BOX;   // sitting on the baseline
     ctx.fillStyle = ctx.strokeStyle = rank.hidden ? HIDDEN_GREY : BLACK;
-    if (i > 0 && !rank.hidden) ctx.fillRect(lx, by, LABEL_BOX, LABEL_BOX);
-    else if (i > 0) ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
+    ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
     ctx.font = lab.font;
-    ctx.fillText(lab.text, lx + LABEL_BOX + BOX_PAD, y);
-    if (i > 0) captionHits.push({ name: rank.name, x0: lx - 1, y0: y - 1, x1: x + lab.width + 1, y1: y + lab.height });
+    ctx.textAlign = "left";
+    ctx.fillText(lab.name, lx + LABEL_BOX + BOX_PAD, y + lab.baseline);
+    ctx.font = lab.countFont;
+    ctx.textAlign = "right";
+    ctx.fillText(lab.count, x + captionW, y + lab.baseline);
+    captionHits.push({ name: rank.name, root: i === 0, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + lab.height });
   });
 }
 
@@ -845,11 +876,10 @@ function buildControls(panel, onChange, lists) {
         });
         choice.append(box, name);
         if (lists.colors?.[c.hides]) {
-          // the group's color, beside its name while the groups are colored
-          const swatch = Object.assign(document.createElement("span"), { className: "swatch" });
-          swatch.style.background = lists.colors[c.hides][lists[c.hides].indexOf(name)];
-          syncs.push(() => (swatch.style.display = settings.colorGroups ? "" : "none"));
-          choice.append(swatch);
+          // the name in the group's color while the groups are colored (grey
+          // when unticked, as any)
+          const color = lists.colors[c.hides][lists[c.hides].indexOf(name)];
+          syncs.push(() => (choice.style.color = settings.colorGroups && box.checked ? color : ""));
         }
         input.append(choice);
       }
@@ -974,7 +1004,7 @@ const update = () => {
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
-    const allRanks = presentRanks(data), ranks = allRanks.filter((rank) => !rank.hidden);
+    const allRanks = presentRanks(data), ranks = allRanks.filter((rank, i) => i === 0 || !rank.hidden);
     const key = ranks.map((rank) => rank.level).join() + "|" + [...settings.hiddenGroups].sort().join();
     if (key !== structureOf) [structure, structureOf] = [treeStructure(data, ranks), key];
     draw(canvas, allRanks, ranks, ringRadii(ranks), structure);
@@ -984,6 +1014,11 @@ const refreshControls = buildControls(document.getElementById("controls"), updat
   { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
 update();
 window.addEventListener("resize", update);
+// the canvas draws in the fallback font until its own faces have loaded,
+// which nothing else asks for: ask, then draw (and measure) again
+Promise.all([`${LABEL_SIZE}px ${FONT_FAMILY}`, `600 ${LABEL_SIZE}px ${FONT_FAMILY}`,
+  `${LABEL_SIZE}px ${MONO_FAMILY}`].map((font) => document.fonts.load(font)))
+  .then(update, () => {});
 
 // Two-finger scroll or pinch zooms around the pointer, dragging pans,
 // double-click resets; clicking a caption label shows or hides its rank. Chrome and Firefox report a pinch as a wheel event with
@@ -1040,7 +1075,8 @@ const labelAt = (e) =>
 canvas.addEventListener("click", (e) => {
   const hit = dragged ? null : labelAt(e);
   if (!hit) return;
-  if (settings.hiddenRanks.has(hit.name)) settings.hiddenRanks.delete(hit.name);
+  if (hit.root) settings.showRoot = !settings.showRoot;
+  else if (settings.hiddenRanks.has(hit.name)) settings.hiddenRanks.delete(hit.name);
   else settings.hiddenRanks.add(hit.name);
   refreshControls();   // the rank types follow
   update();

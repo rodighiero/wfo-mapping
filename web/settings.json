@@ -8,6 +8,7 @@
   "showTree": true,
   "showRanks": true,
   "hiddenRanks": [],
+  "showRoot": false,
   "hiddenGroups": [],
   "colorGroups": false
 }

@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WFO Radial Tree</title>
+  <!-- IBM Plex Mono for the numbers, IBM Plex Sans for the rest (the
+       canvas's labels too, see FONT_FAMILY and MONO_FAMILY in main.js) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;600&display=swap">
   <style>
     html, body { margin: 0; height: 100%; background: #fff; }
     /* the drawing fills the window above the panel, so the canvas starts
@@ -18,37 +23,69 @@
       flex: none; max-height: 50vh; overflow-y: auto;
       column-width: 150px; column-gap: 0; column-rule: 1px solid #e6e6e6;
       padding: 10px 4px; border-top: 1px solid #e6e6e6; background: #fafafa;
-      font: 11px system-ui, sans-serif; color: #000;
+      font: 11px "IBM Plex Sans", system-ui, sans-serif; color: #000;
     }
     #controls section, #controls .stack { break-inside: avoid; }
     #controls section { padding: 0 12px 12px; }
     #controls h2 {
-      margin: 0 0 6px; font-size: 10px; font-weight: 600;
-      letter-spacing: 0.06em; text-transform: uppercase; color: #777;
+      margin: 0 0 6px; font: 600 11px "IBM Plex Sans", system-ui, sans-serif; color: #555;
     }
     #controls .control + .control { margin-top: 6px; }
     #controls input { margin: 0; }
     /* checkbox: the box, then its label */
-    #controls .check { display: flex; align-items: center; gap: 5px; }
+    #controls .check { display: flex; align-items: baseline; gap: 5px; }
+    /* every checkbox drawn as the caption's (see main.js): an empty square on
+       the baseline, black when ticked and grey when not, its text grey too;
+       grey with black text when only some of what it stands for are ticked */
+    #controls input[type="checkbox"] {
+      appearance: none; -webkit-appearance: none; flex: none;
+      width: 6px; height: 6px; border: 0.75px solid #999; border-radius: 0; background: none;
+      cursor: pointer;
+    }
+    #controls input[type="checkbox"]:checked { border-color: #000; }
+    /* radio buttons alike, as circles: black for the choice made, grey with
+       grey text for the others */
+    #controls input[type="radio"] {
+      appearance: none; -webkit-appearance: none; flex: none;
+      width: 6px; height: 6px; border: 0.75px solid #999; border-radius: 50%; background: none;
+      cursor: pointer;
+    }
+    #controls input[type="radio"]:checked { border-color: #000; }
+    #controls label:has(> input[type="radio"]:not(:checked)),
+    #controls label:has(> input[type="checkbox"]:not(:checked):not(:indeterminate)),
+    #controls .check:has(> input[type="checkbox"]:not(:checked)) { color: #999; }
     /* slider: label and value on one line, the slider full width below */
     #controls .slider {
       display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px;
     }
     #controls .slider input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
-    #controls output { font-variant-numeric: tabular-nums; color: #555; }
+    /* the slider as the boxes: a hairline track, an empty black square to
+       drag along it */
+    #controls input[type="range"] {
+      appearance: none; -webkit-appearance: none; height: 10px; background: none; cursor: pointer;
+    }
+    #controls input[type="range"]::-webkit-slider-runnable-track { height: 0.75px; background: #999; }
+    #controls input[type="range"]::-moz-range-track { height: 0.75px; background: #999; }
+    #controls input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; box-sizing: border-box; width: 7px; height: 7px; margin-top: -3.125px;
+      border: 0.75px solid #000; border-radius: 0; background: #fafafa;
+    }
+    #controls input[type="range"]::-moz-range-thumb {
+      box-sizing: border-box; width: 7px; height: 7px;
+      border: 0.75px solid #000; border-radius: 0; background: #fafafa;
+    }
+    #controls output { font-family: "IBM Plex Mono", ui-monospace, monospace; color: #555; }
     /* list: the label, then one choice per line */
     #controls .list > label { display: block; margin-bottom: 3px; color: #555; }
     #controls .choices { display: flex; flex-direction: column; gap: 2px; }
-    #controls .choices label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-    #controls .swatch { width: 9px; height: 9px; border-radius: 2px; }
+    #controls .choices label { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
     /* the panel's title at the head of the first column, the save icon
        beside it, kept with the section under it */
     #controls header {
       display: flex; align-items: center; gap: 6px; padding: 0 12px 10px; break-after: avoid;
     }
     #controls h1 {
-      margin: 0; font-size: 11px; font-weight: 600;
-      letter-spacing: 0.06em; text-transform: uppercase;
+      margin: 0; font: 600 11px "IBM Plex Sans", system-ui, sans-serif;
     }
     #controls header button {
       display: flex; padding: 2px; margin: -2px 0; border: 0; background: none; color: #777; cursor: pointer;
