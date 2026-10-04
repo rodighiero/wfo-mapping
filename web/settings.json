@@ -1,9 +1,9 @@
 {
-  "lineWidth": 0.3,
+  "lineWidth": 0.4,
   "mainGap": 2,
   "ringSpacing": "usageArea",
   "innerRadius": 0.2,
-  "mergePx": 7.7,
+  "mergePx": 8,
   "gapShare": 0,
   "showTree": true,
   "showRanks": true,
