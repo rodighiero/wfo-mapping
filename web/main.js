@@ -9,7 +9,8 @@
 // clades mark the hierarchy (see treeLayout). Every parameter in `settings`
 // can be changed from the control panel, and which ranks are shown by
 // clicking their labels in the caption; each change redraws the page.
-// "save settings" makes the current ones the defaults (web/settings.json).
+// The save icon beside the panel's title makes the current ones the defaults
+// (web/settings.json).
 
 const DATA = "../data/";
 
@@ -30,7 +31,6 @@ const RANK_TYPES = [
 
 const settings = {
   lineWidth: 0.3,       // px, every tree line
-  rankWidth: 0.5,       // px, every ring and leader
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   ringSpacing: "rank",  // how the rings are spaced: one of RING_SPACINGS
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
@@ -59,22 +59,23 @@ const RING_SPACINGS = [
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox.
 // A control with `section` starts a new titled section of the panel, which
-// the controls after it join.
+// the controls after it join; with `below` too, the section stays under the
+// one before it, in the same column. A control without `label` has none:
+// its section's title says what it is.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
 // significant digits: as fine at 0.1 as at 100.
 const CONTROLS = [
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
-  { key: "colorGroups", label: "color groups" },
-  { section: "Lines", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
-  { key: "rankWidth", label: "rank line width", min: 0.01, max: 0.5, log: true },
+  { section: "Rank types", below: true, key: "hiddenRanks", types: RANK_TYPES },
   { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
   { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
   { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.5 },
-  { section: "Branches", key: "mergePx", label: "branch spacing", min: 0.1, max: 100, log: true },
-  { section: "Gaps", key: "gapShare", label: "space", min: 0, max: 0.5, step: 0.01 },
-  { section: "Filter", key: "hiddenRanks", label: "rank types", types: RANK_TYPES },
-  { section: "Groups", key: "hiddenGroups", label: "major groups", hides: "groups" },
+  { section: "Tree", key: "mergePx", label: "branch spacing", min: 0.1, max: 100, log: true },
+  { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
+  { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
+  { section: "Major groups", key: "colorGroups", label: "color groups" },
+  { key: "hiddenGroups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
@@ -89,6 +90,7 @@ const BLACK = "#000";       // the tree and the caption
 const GROUP_PALETTE = ["#5382be", "#b06e3e", "#20947d", "#8573b8", "#648e4c", "#a76799", "#947f2b", "#068fa7", "#b6646c"];
 const OTHER_GREY = "#8c8b86";
 const RANK_COLOR = "#ccc";  // rings and leaders, light grey
+const RANK_WIDTH = 0.4;     // px, every ring and leader
 const LABEL_GAP = 16;       // px between the circle and the caption
 const ROW_GAP = 2;          // px between label rows
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
@@ -654,14 +656,13 @@ function draw(canvas, allRanks, ranks, radii, structure) {
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
-  const rankWidth = settings.rankWidth;
   if (settings.showRanks) {
     const rings = new Path2D();
     for (const r of radii) {
       if (r > 0 && r * R >= win.rMin && r * R <= win.rMax) addArc(rings, win, r * R, 0, 2 * Math.PI);
     }
     ctx.strokeStyle = RANK_COLOR;
-    ctx.lineWidth = rankWidth;
+    ctx.lineWidth = RANK_WIDTH;
     ctx.stroke(rings);
   }
 
@@ -676,7 +677,7 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   const ringOf = new Map(ranks.map((rank, j) => [rank.level, j]));
   const drawLeaders = () => {
     ctx.strokeStyle = RANK_COLOR;
-    ctx.lineWidth = rankWidth;
+    ctx.lineWidth = RANK_WIDTH;
     allRanks.forEach((rank, i) => {
       // no ring to lead from: a hidden rank, or the root's at the empty centre
       if (rank.hidden || i === 0) return;
@@ -734,12 +735,28 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   });
 }
 
-// The control panel, a strip along the bottom of the page: one row per entry
-// in CONTROLS, in titled sections flowing down columns, and the save button.
+// The control panel, a strip along the bottom of the page: its title, with
+// an icon beside it that saves the settings, then one row per entry in
+// CONTROLS, in titled sections flowing down columns.
 // (Which ranks are shown is also set in the caption, by clicking their
 // labels.)
 // lists: the names a `hides` control draws on, e.g. { groups: [...] }
 function buildControls(panel, onChange, lists) {
+  // the title and the save icon (a floppy disk); what a save did shows beside
+  // them for a moment
+  const save = Object.assign(document.createElement("button"), { type: "button", title: "save settings as the defaults" });
+  save.setAttribute("aria-label", "save settings");
+  save.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" ' +
+    'stroke="currentColor" stroke-linejoin="round"><path d="M1.5 1.5h10l3 3v10h-13z M4.5 1.5v4h6v-4 M3.5 14.5v-5h9v5"/></svg>';
+  const saved = document.createElement("span");
+  save.addEventListener("click", async () => {
+    saved.textContent = (await saveSettings()) ? "saved as default" : "downloaded";
+    setTimeout(() => (saved.textContent = ""), 1500);
+  });
+  const header = document.createElement("header");
+  header.append(Object.assign(document.createElement("h1"), { textContent: "Settings" }), save, saved);
+  panel.append(header);
+
   let section;   // where the next row goes
   // kind: "check" (the box before its label), "slider" or "list" (the label
   // above its choices)
@@ -750,7 +767,8 @@ function buildControls(panel, onChange, lists) {
     label.textContent = labelText;
     label.htmlFor = input.id;
     if (kind === "check") group.append(input, label);
-    else group.append(label, input);
+    else if (labelText) group.append(label, input);
+    else group.append(input);
     if (output) group.append(output);
     section.append(group);
   };
@@ -761,7 +779,17 @@ function buildControls(panel, onChange, lists) {
     if (c.section) {
       section = document.createElement("section");
       section.append(Object.assign(document.createElement("h2"), { textContent: c.section }));
-      panel.append(section);
+      if (c.below) {
+        // the section before and this one, in a stack the columns never split
+        let stack = panel.lastElementChild;
+        if (!stack.classList.contains("stack")) {
+          const before = stack;
+          stack = Object.assign(document.createElement("div"), { className: "stack" });
+          before.replaceWith(stack);
+          stack.append(before);
+        }
+        stack.append(section);
+      } else panel.append(section);
     }
     let input, output;
     if (c.options) {
@@ -855,13 +883,6 @@ function buildControls(panel, onChange, lists) {
   }
   refresh();
 
-  const save = document.createElement("button");
-  save.textContent = "save settings";
-  save.addEventListener("click", async () => {
-    save.textContent = (await saveSettings()) ? "saved as default" : "downloaded";
-    setTimeout(() => (save.textContent = "save settings"), 1500);
-  });
-  panel.append(save);
   return refresh;
 }
 
