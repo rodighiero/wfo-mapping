@@ -1,17 +1,15 @@
 {
   "lineWidth": 0.3,
   "rankWidth": 0.4,
-  "mainWeight": 1,
-  "ringSpacing": "main",
-  "innerRadius": 0.1,
-  "gapGrowth": 1.25,
-  "secondaryShare": 0.2,
+  "mainGap": 2,
+  "ringSpacing": "usageArea",
+  "innerRadius": 0.2,
   "mergePx": 7.7,
   "gap": 0,
   "gapSpread": 1,
   "showTree": true,
   "showRanks": true,
-  "hiddenRanks": ["subkingdom"],
+  "hiddenRanks": [],
   "hiddenGroups": [],
   "colorGroups": false
 }

@@ -30,11 +30,9 @@ const RANK_TYPES = [
 const settings = {
   lineWidth: 0.3,       // px, every tree line
   rankWidth: 0.5,       // px, every ring and leader
-  mainWeight: 3,        // radial space of a main rank, × a secondary one
+  mainGap: 2,           // extra space before each main ring, in steps (0: none)
   ringSpacing: "rank",  // how the rings are spaced: one of RING_SPACINGS
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
-  gapGrowth: 1.25,      // "growing": each main gap × this, going out
-  secondaryShare: 0.2,  // "main": share of each main gap the secondary ranks take
   mergePx: 4,           // px of the rim a clade needs for its own branch
   gap: 0,               // gap between major groups, in merge widths
   gapSpread: 0.5,       // gap ratio from one main-rank level to the next
@@ -47,12 +45,10 @@ const settings = {
 
 // The ways to space the rings, [value, label] (see ringRadii).
 const RING_SPACINGS = [
-  ["rank", "by rank"],
-  ["equal", "equal main gaps"],
-  ["growing", "growing main gaps"],
-  ["main", "main ranks only"],
-  ["usage", "by usage"],
+  ["rank", "equal width"],
   ["area", "equal area"],
+  ["usage", "weighted width"],
+  ["usageArea", "weighted area"],
 ];
 
 // A control with `types` is a row of checkboxes over the ranks present, one
@@ -65,9 +61,7 @@ const RING_SPACINGS = [
 // A control with `section` starts a new titled section of the panel, which
 // the controls after it join.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
-// significant digits: as fine at 0.1 as at 100. A control with `when` is
-// greyed out while the current settings make no use of it.
-const spacing = (...ways) => () => ways.includes(settings.ringSpacing);
+// significant digits: as fine at 0.1 as at 100.
 const CONTROLS = [
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
@@ -76,10 +70,7 @@ const CONTROLS = [
   { key: "rankWidth", label: "rank line width", min: 0.01, max: 0.5, log: true },
   { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
   { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
-  { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5,
-    when: spacing("rank", "equal", "growing", "usage", "area") },
-  { key: "gapGrowth", label: "gap growth", min: 0.5, max: 2, log: true, when: spacing("growing") },
-  { key: "secondaryShare", label: "secondary share", min: 0.05, max: 0.9, step: 0.05, when: spacing("main") },
+  { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.5 },
   { section: "Branches", key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
   { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
   { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
@@ -163,63 +154,27 @@ function presentRanks({ inf, level }) {
 // Radius of each ring as a fraction of the outer radius: kingdom at the
 // centre (0), the first ring round it at settings.innerRadius and the last on
 // the rim (1), whatever the spacing. settings.ringSpacing shares out the band
-// between the first ring and the rim. A group is a main rank and the
-// secondary ranks after it (see groupsOf), the first ring opening the first
-// one even when secondary; a step is the space of one secondary rank.
-//  - "rank": each secondary rank adds one step and each main rank
-//    settings.mainWeight steps, so main rings with more secondary ranks
-//    between them lie further apart.
-//  - "equal": the first ring and the main rings evenly spaced, every gap as
-//    wide as the most crowded one needs; the steps stay the same everywhere,
-//    and the jump into the next main ring takes up the rest (at least
-//    settings.mainWeight steps).
-//  - "growing": as "equal", but each gap, steps included, is
-//    settings.gapGrowth times the one before it (> 1: wider going out).
-//  - "main": the first ring and the main rings evenly spaced; the secondary
-//    rings share the first settings.secondaryShare of the gap after theirs,
-//    evenly.
-//  - "usage": as "rank", but a secondary rank's step grows with how many
-//    taxa it holds, on a log scale (the most used one: one full step), so
-//    rarely used ranks nearly merge with their neighbours.
-//  - "area": as "rank", but every step covers the same area of the band, not
-//    the same distance.
+// between the first ring and the rim, in steps: one per ring after the first,
+// and settings.mainGap more into a main rank. The spacings answer two
+// questions, how wide each step into a secondary rank is and whether the
+// steps are measured in distance or in area:
+//  - "rank": one wide, in distance.
+//  - "area": one wide, in area, so the steps narrow going out.
+//  - "usage": growing with how many taxa the rank holds, on a log scale (the
+//    most used secondary rank: one), in distance, so rarely used ranks nearly
+//    merge with their neighbours.
+//  - "usageArea": as "usage", in area.
 function ringRadii(ranks) {
   const rings = ranks.slice(1);   // the centre aside
   if (!rings.length) return [0];
-  const groups = groupsOf(rings);
-  const w = settings.mainWeight;
+  const weighted = settings.ringSpacing === "usage" || settings.ringSpacing === "usageArea";
+  const inArea = settings.ringSpacing === "area" || settings.ringSpacing === "usageArea";
+  const top = Math.log1p(Math.max(1, ...rings.filter((rank) => !rank.main).map((rank) => rank.count)));
   // each ring's place in the band, the first at 0
-  const additive = (step) => {
-    const p = [0];
-    for (let i = 1; i < rings.length; i++) p.push(p[i - 1] + (rings[i].main ? w : step(i)));
-    return p;
-  };
-  let p;
-  switch (settings.ringSpacing) {
-    case "equal":
-    case "growing": {
-      const q = settings.ringSpacing === "growing" ? settings.gapGrowth : 1;
-      const steps = Math.max(0, ...groups.slice(0, -1).map((g) => g.length - 1)) + w;   // a gap
-      p = [];
-      let start = 0;
-      groups.forEach((g, k) => {
-        const unit = q ** k;
-        g.forEach((i, j) => (p[i] = start + j * unit));
-        start += steps * unit;
-      });
-      break;
-    }
-    case "main":
-      p = [];
-      groups.forEach((g, k) => g.forEach((i, j) => (p[i] = k + (j / Math.max(1, g.length - 1)) * settings.secondaryShare)));
-      break;
-    case "usage": {
-      const top = Math.log1p(Math.max(1, ...rings.filter((rank) => !rank.main).map((rank) => rank.count)));
-      p = additive((i) => Math.log1p(rings[i].count) / top);
-      break;
-    }
-    default:   // "rank", "area"
-      p = additive(() => 1);
+  const p = [0];
+  for (let i = 1; i < rings.length; i++) {
+    const step = rings[i].main ? 1 + settings.mainGap : weighted ? Math.log1p(rings[i].count) / top : 1;
+    p.push(p[i - 1] + step);
   }
   // from the share of the band inside each ring (first ring 0, rim 1) to its
   // radius; a lone ring goes on the rim
@@ -227,9 +182,7 @@ function ringRadii(ranks) {
   const inner = rings.length > 1 ? settings.innerRadius : 1;
   return [0, ...p.map((x) => {
     const t = span > 0 ? x / span : 1;
-    return settings.ringSpacing === "area"
-      ? Math.sqrt(inner ** 2 + t * (1 - inner ** 2))
-      : inner + t * (1 - inner);
+    return inArea ? Math.sqrt(inner ** 2 + t * (1 - inner ** 2)) : inner + t * (1 - inner);
   })];
 }
 
@@ -500,17 +453,6 @@ function measureLabels(ctx, ranks) {
   });
 }
 
-// Each main rank opens a group: it and the secondary ranks after it (the
-// first rank opens one, main or not).
-function groupsOf(ranks) {
-  const groups = [];
-  ranks.forEach((rank, i) => {
-    if (rank.main || i === 0) groups.push([]);
-    groups[groups.length - 1].push(i);
-  });
-  return groups;
-}
-
 // The tree's layout, kept while nothing it depends on changes (the tree, the
 // circle's size, the merge width, the gaps), so zooming and panning only
 // redraw it.
@@ -569,6 +511,37 @@ function draw(canvas, allRanks, ranks, radii, structure) {
     ctx.stroke();
   }
 
+  // The caption's place on screen, and its white backing, for when the tree
+  // is zoomed under it.
+  const x = w - margin - captionW, rowY = (i) => margin + i * lineH;
+  const backing = [x - 10, margin - 8, captionW + 20, allRanks.length * lineH + 12];
+  // a leader from where each ring crosses the horizontal radius on the right
+  // (wherever the zoom puts it) up to its label's row and across to the label:
+  // with the outer rings further right and their labels lower, none crosses.
+  // In screen px, like the caption.
+  const ringOf = new Map(ranks.map((rank, j) => [rank.level, j]));
+  const drawLeaders = () => {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.strokeStyle = RANK_COLOR;
+    ctx.lineWidth = rankWidth;
+    allRanks.forEach((rank, i) => {
+      // no ring to lead from: a hidden rank, or the root's at the empty centre
+      if (rank.hidden || i === 0) return;
+      const sx = view.k * (cx + radii[ringOf.get(rank.level)] * R) + view.x, sy = view.k * cy + view.y;
+      const y = rowY(i) + labels[i].height / 2;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx, y);
+      ctx.lineTo(x + labels[i].indent - LABEL_PAD, y);
+      ctx.stroke();
+    });
+  };
+
+  // the leaders behind the tree, like the rings
+  if (settings.showRanks) {
+    drawLeaders();
+    ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
+  }
   const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
   if (settings.showTree) drawTree(ctx, layoutOf(structure, ranks, R), cx, cy, R, radii, colorOf);
 
@@ -581,27 +554,15 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   // first, the root's, is never drawn nor hidden: no box, no leader, its text
   // in line with the others'.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // on a white backing, for when the tree is zoomed under it
   ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
-  ctx.fillRect(w - margin - captionW - 10, margin - 8, captionW + 20, allRanks.length * lineH + 12);
-  const x = w - margin - captionW, rowY = (i) => margin + i * lineH;
-  // a leader from where each ring crosses the horizontal radius on the right
-  // (wherever the zoom puts it) up to its label's row and across to the label:
-  // with the outer rings further right and their labels lower, none crosses
-  ctx.strokeStyle = RANK_COLOR;
-  ctx.lineWidth = rankWidth;
-  const ringOf = new Map(ranks.map((rank, j) => [rank.level, j]));
-  allRanks.forEach((rank, i) => {
-    // no ring to lead from: a hidden rank, or the root's at the empty centre
-    if (rank.hidden || i === 0) return;
-    const sx = view.k * (cx + radii[ringOf.get(rank.level)] * R) + view.x, sy = view.k * cy + view.y;
-    const y = rowY(i) + labels[i].height / 2;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx, y);
-    ctx.lineTo(x + labels[i].indent - LABEL_PAD, y);
-    ctx.stroke();
-  });
+  ctx.fillRect(...backing);
+  // the leaders' ends again, on the backing
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(...backing);
+  ctx.clip();
+  drawLeaders();
+  ctx.restore();
   ctx.textBaseline = "top";
   ctx.textAlign = "left";
   ctx.lineWidth = 0.75;
@@ -637,15 +598,8 @@ function buildControls(panel, onChange, lists) {
     if (output) group.append(output);
     section.append(group);
   };
-  const conditional = [];   // [control, its group], greyed out when unused
   const syncs = [];         // checkboxes that follow settings changed elsewhere
-  const refresh = () => {
-    for (const [c, group] of conditional) {
-      group.querySelector("input, select").disabled = !c.when();
-      group.style.opacity = c.when() ? "" : "0.35";
-    }
-    for (const sync of syncs) sync();
-  };
+  const refresh = () => { for (const sync of syncs) sync(); };
   const changed = () => { refresh(); onChange(); };
   for (const c of CONTROLS) {
     if (c.section) {
@@ -742,7 +696,6 @@ function buildControls(panel, onChange, lists) {
     }
     input.id = c.key;
     add(c.options || c.types || c.hides ? "list" : c.min === undefined ? "check" : "slider", c.label, input, output);
-    if (c.when) conditional.push([c, section.lastElementChild]);
   }
   refresh();
 
