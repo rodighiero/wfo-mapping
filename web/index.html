@@ -41,16 +41,17 @@
     #controls .choices { display: flex; flex-direction: column; gap: 2px; }
     #controls .choices label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
     #controls .swatch { width: 9px; height: 9px; border-radius: 2px; }
-    /* the panel's title across all its columns, the save icon beside it */
+    /* the panel's title at the head of the first column, the save icon
+       beside it, kept with the section under it */
     #controls header {
-      column-span: all; display: flex; align-items: center; gap: 6px; padding: 0 12px 10px;
+      display: flex; align-items: center; gap: 6px; padding: 0 12px 10px; break-after: avoid;
     }
     #controls h1 {
       margin: 0; font-size: 11px; font-weight: 600;
       letter-spacing: 0.06em; text-transform: uppercase;
     }
     #controls header button {
-      display: flex; padding: 2px; border: 0; background: none; color: #777; cursor: pointer;
+      display: flex; padding: 2px; margin: -2px 0; border: 0; background: none; color: #777; cursor: pointer;
     }
     #controls header button:hover { color: #000; }
     #controls header span { color: #777; }

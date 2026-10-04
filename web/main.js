@@ -74,7 +74,7 @@ const CONTROLS = [
   { section: "Tree", key: "mergePx", label: "branch spacing", min: 0.1, max: 100, log: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
-  { section: "Major groups", key: "colorGroups", label: "color groups" },
+  { section: "Groups", key: "colorGroups", label: "color groups" },
   { key: "hiddenGroups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
