@@ -6,22 +6,41 @@
   <title>WFO Radial Tree</title>
   <style>
     html, body { margin: 0; height: 100%; background: #fff; }
-    /* the drawing fills the window above the panel strip */
+    /* the drawing fills the window above the panel, so the canvas starts
+       at the window's top-left corner (main.js relies on it) */
     body { display: flex; flex-direction: column; }
     canvas { display: block; width: 100%; flex: 1; min-height: 0; }
+    /* the panel: its sections flow down newspaper columns, short ones
+       stacked in one, the columns as many as fit and as tall as needed to
+       share the sections out evenly; scrolling when taller than half the
+       window */
     #controls {
+      flex: none; max-height: 50vh; overflow-y: auto;
+      column-width: 150px; column-gap: 0; column-rule: 1px solid #e6e6e6;
+      padding: 10px 4px; border-top: 1px solid #e6e6e6; background: #fafafa;
       font: 11px system-ui, sans-serif; color: #000;
-      padding: 8px 24px 12px;
-      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px;
     }
-    #controls .control { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-    #controls input[type=range] { width: 90px; margin: 0; }
-    #controls output { min-width: 2.5em; font-variant-numeric: tabular-nums; }
-    #controls button { font: inherit; }
-    #controls .choices { display: flex; gap: 10px; }
-    #controls .choices label { display: flex; align-items: center; gap: 3px; }
-    #controls input[type=radio] { margin: 0; }
-    #controls .swatch { width: 10px; height: 10px; border-radius: 2px; }
+    #controls section { break-inside: avoid; padding: 0 12px 12px; }
+    #controls h2 {
+      margin: 0 0 6px; font-size: 10px; font-weight: 600;
+      letter-spacing: 0.06em; text-transform: uppercase; color: #777;
+    }
+    #controls .control + .control { margin-top: 6px; }
+    #controls input { margin: 0; }
+    /* checkbox: the box, then its label */
+    #controls .check { display: flex; align-items: center; gap: 5px; }
+    /* slider: label and value on one line, the slider full width below */
+    #controls .slider {
+      display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px;
+    }
+    #controls .slider input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+    #controls output { font-variant-numeric: tabular-nums; color: #555; }
+    /* list: the label, then one choice per line */
+    #controls .list > label { display: block; margin-bottom: 3px; color: #555; }
+    #controls .choices { display: flex; flex-direction: column; gap: 2px; }
+    #controls .choices label { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+    #controls .swatch { width: 9px; height: 9px; border-radius: 2px; }
+    #controls > button { display: block; margin: 0 12px; font: inherit; padding: 3px 10px; }
   </style>
 </head>
 <body>

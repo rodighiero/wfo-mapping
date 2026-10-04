@@ -59,26 +59,28 @@ const RING_SPACINGS = [
 // checkboxes, one per name in that list of the data (ticked: shown; its
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox.
+// A control with `section` starts a new titled section of the panel, which
+// the controls after it join.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
 // significant digits: as fine at 0.1 as at 100. A control with `when` is
 // greyed out while the current settings make no use of it.
 const spacing = (...ways) => () => ways.includes(settings.ringSpacing);
 const CONTROLS = [
-  { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
+  { section: "Show", key: "showTree", label: "tree" },
+  { key: "showRanks", label: "ranks" },
+  { key: "colorGroups", label: "color groups" },
+  { section: "Lines", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
   { key: "rankWidth", label: "rank line width", min: 0.01, max: 0.5, log: true },
-  { key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
+  { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
   { key: "mainWeight", label: "rank spacing", min: 1, max: 10, step: 0.5,
     when: spacing("rank", "equal", "growing", "usage", "area") },
   { key: "gapGrowth", label: "gap growth", min: 0.5, max: 2, log: true, when: spacing("growing") },
   { key: "secondaryShare", label: "secondary share", min: 0.05, max: 0.9, step: 0.05, when: spacing("main") },
-  { key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
+  { section: "Branches", key: "mergePx", label: "merge width", min: 0.1, max: 100, log: true },
   { key: "gap", label: "gap width", min: 0, max: 10, step: 0.1 },
   { key: "gapSpread", label: "gap spread", min: 0, max: 1, step: 0.01 },
-  { key: "showTree", label: "tree" },
-  { key: "showRanks", label: "ranks" },
-  { key: "hiddenRanks", label: "rank types", types: RANK_TYPES },
-  { key: "hiddenGroups", label: "groups", hides: "groups" },
-  { key: "colorGroups", label: "color groups" },
+  { section: "Filter", key: "hiddenRanks", label: "rank types", types: RANK_TYPES },
+  { section: "Groups", key: "hiddenGroups", label: "major groups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 const MAX_GAP_SHARE = 0.5;  // gaps take at most this share of the circle
@@ -591,20 +593,25 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   });
 }
 
-// The control panel, a strip along the bottom of the page: one group per
-// entry in CONTROLS. (Which ranks are shown is set in the caption, by clicking
-// their labels.)
+// The control panel, a strip along the bottom of the page: one row per entry
+// in CONTROLS, in titled sections flowing down columns, and the save button.
+// (Which ranks are shown is also set in the caption, by clicking their
+// labels.)
 // lists: the names a `hides` control draws on, e.g. { groups: [...] }
 function buildControls(panel, onChange, lists) {
-  const add = (labelText, input, output) => {
-    const group = document.createElement("span");
-    group.className = "control";
+  let section;   // where the next row goes
+  // kind: "check" (the box before its label), "slider" or "list" (the label
+  // above its choices)
+  const add = (kind, labelText, input, output) => {
+    const group = document.createElement("div");
+    group.className = `control ${kind}`;
     const label = document.createElement("label");
     label.textContent = labelText;
     label.htmlFor = input.id;
-    group.append(label, input);
+    if (kind === "check") group.append(input, label);
+    else group.append(label, input);
     if (output) group.append(output);
-    panel.append(group);
+    section.append(group);
   };
   const conditional = [];   // [control, its group], greyed out when unused
   const syncs = [];         // checkboxes that follow settings changed elsewhere
@@ -617,6 +624,11 @@ function buildControls(panel, onChange, lists) {
   };
   const changed = () => { refresh(); onChange(); };
   for (const c of CONTROLS) {
+    if (c.section) {
+      section = document.createElement("section");
+      section.append(Object.assign(document.createElement("h2"), { textContent: c.section }));
+      panel.append(section);
+    }
     let input, output;
     if (c.options) {
       // all the choices in view, one radio button each
@@ -705,8 +717,8 @@ function buildControls(panel, onChange, lists) {
       });
     }
     input.id = c.key;
-    add(c.label, input, output);
-    if (c.when) conditional.push([c, panel.lastElementChild]);
+    add(c.options || c.types || c.hides ? "list" : c.min === undefined ? "check" : "slider", c.label, input, output);
+    if (c.when) conditional.push([c, section.lastElementChild]);
   }
   refresh();
 
@@ -859,7 +871,8 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", () => canvas.removeEventListener("pointermove", move), { once: true });
 });
-// the caption label under the pointer, if any (the canvas fills the window)
+// the caption label under the pointer, if any (the canvas starts at the
+// window's top-left corner)
 const labelAt = (e) =>
   captionHits.find((h) => e.clientX >= h.x0 && e.clientX <= h.x1 && e.clientY >= h.y0 && e.clientY <= h.y1);
 canvas.addEventListener("click", (e) => {
