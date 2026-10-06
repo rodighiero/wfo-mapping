@@ -3,7 +3,7 @@
   "mainGap": 2,
   "ringSpacing": "usageArea",
   "innerRadius": 0.2,
-  "mergePx": 8,
+  "lineGap": 2.6,
   "gapShare": 0,
   "showTree": true,
   "showRanks": true,
