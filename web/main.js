@@ -39,6 +39,9 @@ const settings = {
   gapShare: 0,          // share of the circle the gaps between major groups take (0: none)
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: rings, leaders and caption
+  rankWidth: 0.4,       // px, every ring and leader
+  ringOpacity: 0.2,     // of the rings, black (0: invisible)
+  leaderOpacity: 0.2,   // of the leaders from the rings to the caption, black
   hiddenRanks: new Set(),   // ranks left out of the tree
   showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
@@ -73,6 +76,9 @@ const CONTROLS = [
   { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
   { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
   { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.5 },
+  { key: "rankWidth", label: "ring width", min: 0.1, max: 3, step: 0.05 },
+  { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.05 },
+  { key: "leaderOpacity", label: "leader opacity", min: 0, max: 1, step: 0.05 },
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
   { key: "colorGroups", label: "colors" },
@@ -91,11 +97,8 @@ const BLACK = "#000";       // the tree and the caption
 // fold into grey.
 const GROUP_PALETTE = ["#5382be", "#b06e3e", "#20947d", "#8573b8", "#648e4c", "#a76799", "#947f2b", "#068fa7", "#b6646c"];
 const OTHER_GREY = "#8c8b86";
-const RANK_COLOR = "#ccc";  // rings and leaders, light grey
-const RANK_WIDTH = 0.4;     // px, every ring and leader
 const LABEL_GAP = 16;       // px between the circle and the caption
 const ROW_GAP = 2;          // px between label rows
-const MAIN_ROW_GAP = 6;     // px more above a label of MAIN_RANKS (not the first)
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
 const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
@@ -557,7 +560,10 @@ function addArc(path, win, r, from, to) {
 
 // Measure each label: its show/hide box and the rank's name, one of
 // MAIN_RANKS in semibold, any other rank indented under the one before it; then
-// its count, in mono, right-aligned in a column of its own.
+// its count, in mono, right-aligned in a column of its own: the taxa on
+// screen, then all of them in brackets (see countText). The column is as
+// wide as the widest count can get, every taxon on screen, so it never moves
+// as the zoom changes the counts.
 // `nameWidth` runs from the caption's left edge, indent included.
 function measureLabels(ctx, ranks) {
   const size = LABEL_SIZE;
@@ -575,12 +581,121 @@ function measureLabels(ctx, ranks) {
     const indent = principal ? 0 : LABEL_INDENT;
     ctx.font = font;
     const nameWidth = indent + LABEL_BOX + BOX_PAD + ctx.measureText(rank.name).width;
-    const count = rank.count.toLocaleString("en");
     ctx.font = countFont;
-    const countWidth = ctx.measureText(count).width;
-    return { name: rank.name, count, font, countFont, indent, nameWidth, countWidth, baseline,
+    const countWidth = ctx.measureText(countText(rank.count, rank.count)).width;
+    return { name: rank.name, font, countFont, indent, nameWidth, countWidth, baseline,
       height: size * LINE_HEIGHT };
   });
+}
+
+// A label's count: the taxa on screen (null: none can be, for a hidden rank)
+// and, in brackets, all the rank holds.
+const countText = (seen, total) =>
+  `${seen === null ? "–" : seen.toLocaleString("en")} (${total.toLocaleString("en")})`;
+
+// The angles, [start, end], of every node of the tree, as treeBranches
+// places them whether or not they have a branch of their own: by the layout
+// where it places them, else following one another from their parent's
+// start, each as wide as its tips. And, to count a clade's taxa without
+// walking it: the nodes numbered depth first (`pre`), so that a clade is
+// numbers pre[x] … end[x] - 1, and per ring the numbers of its nodes, in
+// order (`atRing`).
+function nodeSpans(t, { place, tipAngle }) {
+  const n = t.ring.length, a0 = new Float64Array(n), a1 = new Float64Array(n);
+  const pre = new Uint32Array(n), end = new Uint32Array(n), order = [];
+  const atRing = Array.from({ length: t.maxRing[0] + 1 }, () => []);
+  [a0[0], a1[0]] = place.get(0);
+  for (const stack = [0]; stack.length;) {
+    const x = stack.pop();
+    pre[x] = order.length;
+    order.push(x);
+    atRing[t.ring[x]].push(pre[x]);
+    let cursor = a0[x];
+    for (let k = t.first[x]; k < t.first[x + 1]; k++) {
+      const c = t.kids[k], p = place.get(c);
+      a0[c] = p ? p[0] : cursor;
+      a1[c] = cursor = p ? p[1] : cursor + t.tips[c] * tipAngle;
+      stack.push(c);
+    }
+  }
+  // a clade ends where the next node not in it starts: after its last child's
+  for (let j = order.length - 1; j >= 0; j--) {
+    const x = order[j];
+    end[x] = j + 1;
+    for (let k = t.first[x]; k < t.first[x + 1]; k++) end[x] = Math.max(end[x], end[t.kids[k]]);
+  }
+  return { a0, a1, pre, end, atRing: atRing.map((list) => Uint32Array.from(list)) };
+}
+
+// How many of the sorted `list` are below v.
+function below(list, v) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] < v) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+
+// The taxa on screen, per ring: those whose place on their ring, in the
+// middle of their angles, falls in the w × h window (see viewWindow) and
+// under none of `covers`, the boxes [x0, y0, x1, y1] the caption and the
+// panel hide. A clade's taxa lie in its sector, its angles from its ring out
+// to its deepest: a clade whose sector's bounding box misses the window, or
+// lies under a cover, is skipped; one whose box is in the window clear of
+// every cover is counted without walking it; with the whole circle so,
+// every taxon of the tree is.
+function onScreen(t, layout, R, radii, win, w, h, covers) {
+  const counts = new Uint32Array(radii.length);
+  // where a box [x0, y0, x1, y1] is: 1 in sight, -1 out of it, 0 both
+  const sight = (x0, y0, x1, y1) => {
+    if (x1 < 0 || x0 > w || y1 < 0 || y0 > h) return -1;
+    let clear = x0 >= 0 && x1 <= w && y0 >= 0 && y1 <= h;
+    for (const [cx0, cy0, cx1, cy1] of covers) {
+      if (x0 >= cx0 && x1 <= cx1 && y0 >= cy0 && y1 <= cy1) return -1;
+      if (x1 >= cx0 && x0 <= cx1 && y1 >= cy0 && y0 <= cy1) clear = false;
+    }
+    return clear ? 1 : 0;
+  };
+  const [X, Y] = win.point(0, 0), kR = view.k * R;
+  if (sight(X - kR, Y - kR, X + kR, Y + kR) > 0) {
+    for (let i = 0; i < t.ring.length; i++) if (t.ring[i] >= 0) counts[t.ring[i]]++;
+    return counts;
+  }
+  layout.spans ??= nodeSpans(t, layout);
+  const { a0, a1, pre, end, atRing } = layout.spans;
+  // the sector's box, from its corners and the outer arc's points furthest
+  // up, right, down and left: where it is (see sight)
+  const QUARTER = Math.PI / 2;
+  const boxIn = (x) => {
+    const r0 = radii[t.ring[x]] * R, r1 = radii[t.maxRing[x]] * R;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const add = ([px, py]) => {
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px);
+      y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    };
+    add(win.point(r0, a0[x])); add(win.point(r0, a1[x]));
+    add(win.point(r1, a0[x])); add(win.point(r1, a1[x]));
+    for (let a = Math.ceil(a0[x] / QUARTER) * QUARTER; a < a1[x]; a += QUARTER) add(win.point(r1, a));
+    return sight(x0, y0, x1, y1);
+  };
+  for (const stack = [0]; stack.length;) {
+    const x = stack.pop(), r = radii[t.ring[x]] * R;
+    // past the window, and so is everything below
+    if (r > win.rMax || radii[t.maxRing[x]] * R < win.rMin || !win.spans(a0[x], a1[x])) continue;
+    const box = t.first[x] < t.first[x + 1] ? boxIn(x) : 0;
+    if (box < 0) continue;
+    if (box > 0) {
+      for (let ring = t.ring[x]; ring <= t.maxRing[x]; ring++) {
+        counts[ring] += below(atRing[ring], end[x]) - below(atRing[ring], pre[x]);
+      }
+      continue;
+    }
+    const [px, py] = win.point(r, (a0[x] + a1[x]) / 2);
+    if (sight(px, py, px, py) > 0) counts[t.ring[x]]++;
+    for (let k = t.first[x]; k < t.first[x + 1]; k++) stack.push(t.kids[k]);
+  }
+  return counts;
 }
 
 // The tree's layout, kept while nothing it depends on changes (the tree, the
@@ -649,8 +764,10 @@ function viewWindow(w, h, cx, cy) {
 let captionHits = [];
 
 // allRanks: every rank present, for the caption; ranks: the shown ones, for
-// the rings and the tree (radii: theirs).
-function draw(canvas, allRanks, ranks, radii, structure) {
+// the rings and the tree (radii: theirs). The canvas fills the window, the
+// panel floating over it in `panelBox` (its bounding rectangle).
+function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
+  const bottom = panelBox.top;
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = w * dpr;
@@ -660,8 +777,9 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  // The circle on the left, the caption in the top-right corner: one label
-  // per row, in rank order from the top down (kingdom on the first row).
+  // The circle on the left, the caption on its right, both above the panel:
+  // one label per row, in rank order from the top down (kingdom on the first
+  // row).
   const margin = 24;
   const labels = measureLabels(ctx, allRanks);
   const lineH = LABEL_SIZE * LINE_HEIGHT + ROW_GAP;
@@ -671,8 +789,8 @@ function draw(canvas, allRanks, ranks, radii, structure) {
   const room = settings.showRanks ? w - captionW - LABEL_GAP : w;
   // (at least a pixel: a window too small for the circle must not make it
   // negative, which the canvas refuses to draw)
-  const R = Math.max(1, Math.min(h / 2 - margin, room / 2 - margin));
-  const cx = room / 2, cy = h / 2;
+  const R = Math.max(1, Math.min(bottom / 2 - margin, room / 2 - margin));
+  const cx = room / 2, cy = bottom / 2;
   const win = viewWindow(w, h, cx, cy);
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
@@ -682,31 +800,28 @@ function draw(canvas, allRanks, ranks, radii, structure) {
     for (const r of radii) {
       if (r > 0 && r * R >= win.rMin && r * R <= win.rMax) addArc(rings, win, r * R, 0, 2 * Math.PI);
     }
-    ctx.strokeStyle = RANK_COLOR;
-    ctx.lineWidth = RANK_WIDTH;
+    ctx.strokeStyle = `rgba(0, 0, 0, ${settings.ringOpacity})`;
+    ctx.lineWidth = settings.rankWidth;
     ctx.stroke(rings);
   }
 
   // The caption's place on screen, and its white backing, for when the tree
   // is zoomed under it.
-  // each row's top, with more room above the main ranks
-  const rowTops = [];
-  allRanks.reduce((top, rank, i) => {
-    const t = top + (i > 0 && MAIN_RANKS.includes(rank.name) ? MAIN_ROW_GAP : 0);
-    rowTops.push(t);
-    return t + lineH;
-  }, margin);
-  const x = w - margin - captionW, rowY = (i) => rowTops[i];
-  const captionH = rowTops[allRanks.length - 1] + lineH - margin;
-  const backing = [x - 10, margin - 8, captionW + 20, captionH + 12];
+  // the rows spread evenly down the circle's height, the first row's top on
+  // its top and the last row's bottom on its bottom (never closer than lineH)
+  const rowH = labels[0].height, n = allRanks.length;
+  const step = n > 1 ? Math.max(lineH, (2 * R - rowH) / (n - 1)) : 0;
+  const x = w - margin - captionW, rowY = (i) => cy - R + i * step;
+  const captionH = rowY(n - 1) + rowH - rowY(0);
+  const backing = [x - 10, rowY(0) - 8, captionW + 20, captionH + 16];
   // a leader from where each ring crosses the horizontal radius on the right
   // (wherever the zoom puts it) up to its label's row and across to the label:
   // with the outer rings further right and their labels lower, none crosses.
   // In screen px, like the caption.
   const ringOf = new Map(ranks.map((rank, j) => [rank.level, j]));
   const drawLeaders = () => {
-    ctx.strokeStyle = RANK_COLOR;
-    ctx.lineWidth = RANK_WIDTH;
+    ctx.strokeStyle = `rgba(0, 0, 0, ${settings.leaderOpacity})`;
+    ctx.lineWidth = settings.rankWidth;
     allRanks.forEach((rank, i) => {
       // no ring to lead from: a hidden rank (the root's leads from the centre)
       if (rank.hidden) return;
@@ -734,6 +849,11 @@ function draw(canvas, allRanks, ranks, radii, structure) {
 
   captionHits = [];
   if (!settings.showRanks) return;
+  // the taxa on screen, out from under the caption and the panel, per rank
+  // shown (ringOf: its ring)
+  const covers = [[backing[0], backing[1], backing[0] + backing[2], backing[1] + backing[3]],
+    [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom]];
+  const shownCounts = onScreen(structure, layoutOf(structure, R), R, radii, win, w, h, covers);
 
   // The caption stays put on screen, whatever the zoom. Each label opens
   // with an empty box, black for a shown rank and grey for a hidden one (its
@@ -761,12 +881,13 @@ function draw(canvas, allRanks, ranks, radii, structure) {
     ctx.fillText(lab.name, lx + LABEL_BOX + BOX_PAD, y + lab.baseline);
     ctx.font = lab.countFont;
     ctx.textAlign = "right";
-    ctx.fillText(lab.count, x + captionW, y + lab.baseline);
+    const ring = ringOf.get(rank.level);
+    ctx.fillText(countText(ring === undefined ? null : shownCounts[ring], rank.count), x + captionW, y + lab.baseline);
     captionHits.push({ name: rank.name, root: i === 0, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + lab.height });
   });
 }
 
-// The control panel, a strip along the bottom of the page: its title, with
+// The control panel, a strip floating over the bottom of the page: its title, with
 // an icon beside it that saves the settings, then one row per entry in
 // CONTROLS, in titled sections flowing down columns.
 // (Which ranks are shown is also set in the caption, by clicking their
@@ -1007,13 +1128,16 @@ const update = () => {
     const allRanks = presentRanks(data), ranks = allRanks.filter((rank, i) => i === 0 || !rank.hidden);
     const key = ranks.map((rank) => rank.level).join() + "|" + [...settings.hiddenGroups].sort().join();
     if (key !== structureOf) [structure, structureOf] = [treeStructure(data, ranks), key];
-    draw(canvas, allRanks, ranks, ringRadii(ranks), structure);
+    draw(canvas, allRanks, ranks, ringRadii(ranks), structure, panel.getBoundingClientRect());
   });
 };
-const refreshControls = buildControls(document.getElementById("controls"), update,
+const panel = document.getElementById("controls");
+const refreshControls = buildControls(panel, update,
   { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
 update();
 window.addEventListener("resize", update);
+// the panel can grow or shrink (its columns rewrap): keep the circle above it
+new ResizeObserver(update).observe(panel);
 // the canvas draws in the fallback font until its own faces have loaded,
 // which nothing else asks for: ask, then draw (and measure) again
 Promise.all([`${LABEL_SIZE}px ${FONT_FAMILY}`, `600 ${LABEL_SIZE}px ${FONT_FAMILY}`,
