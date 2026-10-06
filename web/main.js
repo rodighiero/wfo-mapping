@@ -65,8 +65,9 @@ const RING_SPACINGS = [
 // a checkbox.
 // A control with `section` starts a new titled section of the panel, which
 // the controls after it join; with `below` too, the section stays under the
-// one before it, in the same column. A control without `label` has none:
-// its section's title says what it is.
+// one before it, in the same column (the first goes under the panel's
+// title). A control without `label` has none: its section's title says what
+// it is.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
 // significant digits: as fine at 0.1 as at 100.
 const CONTROLS = [
@@ -97,7 +98,6 @@ const BLACK = "#000";       // the tree and the caption
 // fold into grey.
 const GROUP_PALETTE = ["#5382be", "#b06e3e", "#20947d", "#8573b8", "#648e4c", "#a76799", "#947f2b", "#068fa7", "#b6646c"];
 const OTHER_GREY = "#8c8b86";
-const LABEL_GAP = 16;       // px between the circle and the caption
 const ROW_GAP = 2;          // px between label rows
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
@@ -109,6 +109,7 @@ const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
 const BOX_PAD = 3;          // px between the box and the label's text
 const COUNT_GAP = 8;        // px between the longest name and the counts' column
+const CAPTION_MAX_H = 480;  // px, the caption's tallest
 
 // The tree's columns. A page loaded while web_export.py replaces the two
 // files, or from a stale cache, could pair a binary with another export's
@@ -139,6 +140,7 @@ async function load() {
     level: col("level", Uint8Array),
     group: col("group", Uint8Array),
     n_leaves: col("n_leaves", Uint32Array),
+    n_synonyms: col("n_synonyms", Uint16Array),
   };
 }
 
@@ -767,7 +769,6 @@ let captionHits = [];
 // the rings and the tree (radii: theirs). The canvas fills the window, the
 // panel floating over it in `panelBox` (its bounding rectangle).
 function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
-  const bottom = panelBox.top;
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   canvas.width = w * dpr;
@@ -777,20 +778,18 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  // The circle on the left, the caption on its right, both above the panel:
-  // one label per row, in rank order from the top down (kingdom on the first
-  // row).
+  // The circle fills the window, in its middle, behind the caption on the
+  // right and the panel on the left: the caption has one label per row, in
+  // rank order from the top down (kingdom on the first row).
   const margin = 24;
   const labels = measureLabels(ctx, allRanks);
   const lineH = LABEL_SIZE * LINE_HEIGHT + ROW_GAP;
   const captionW = Math.max(...labels.map((lab) => lab.nameWidth)) + COUNT_GAP +
     Math.max(...labels.map((lab) => lab.countWidth));
-  // width left for the circle
-  const room = settings.showRanks ? w - captionW - LABEL_GAP : w;
   // (at least a pixel: a window too small for the circle must not make it
   // negative, which the canvas refuses to draw)
-  const R = Math.max(1, Math.min(bottom / 2 - margin, room / 2 - margin));
-  const cx = room / 2, cy = bottom / 2;
+  const R = Math.max(1, Math.min(w, h) / 2 - margin);
+  const cx = w / 2, cy = h / 2;
   const win = viewWindow(w, h, cx, cy);
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
@@ -807,11 +806,17 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
 
   // The caption's place on screen, and its white backing, for when the tree
   // is zoomed under it.
-  // the rows spread evenly down the circle's height, the first row's top on
-  // its top and the last row's bottom on its bottom (never closer than lineH)
+  // the rows spread evenly down the circle's height, from its top to its
+  // bottom, or to above the panel when that comes first and reaches under
+  // the caption; at most CAPTION_MAX_H tall, centred on the circle's centre
+  // as far as that span allows (rows never closer than lineH)
   const rowH = labels[0].height, n = allRanks.length;
-  const step = n > 1 ? Math.max(lineH, (2 * R - rowH) / (n - 1)) : 0;
-  const x = w - margin - captionW, rowY = (i) => cy - R + i * step;
+  const x = w - margin - captionW;
+  const captionEnd = panelBox.right > x - 10 ? Math.min(cy + R, panelBox.top - margin) : cy + R;
+  const spanH = Math.min(captionEnd - (cy - R), CAPTION_MAX_H);
+  const step = n > 1 ? Math.max(lineH, (spanH - rowH) / (n - 1)) : 0;
+  const top = Math.max(cy - R, Math.min(cy - spanH / 2, captionEnd - spanH));
+  const rowY = (i) => top + i * step;
   const captionH = rowY(n - 1) + rowH - rowY(0);
   const backing = [x - 10, rowY(0) - 8, captionW + 20, captionH + 16];
   // a leader from where each ring crosses the horizontal radius on the right
@@ -847,13 +852,43 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
     drawTree(ctx, branches, R, radii, colorOf, win);
   }
 
+  // the taxa on screen, out from under the panel and the caption (when
+  // shown), per rank shown (ringOf: its ring)
+  const covers = [[panelBox.left, panelBox.top, panelBox.right, panelBox.bottom]];
+  if (settings.showRanks) covers.push([backing[0], backing[1], backing[0] + backing[2], backing[1] + backing[3]]);
+  const shownCounts = onScreen(structure, layoutOf(structure, R), R, radii, win, w, h, covers);
+
+  // The lines of context, centred over and under the circle (in the window),
+  // the figures they share in the same order: over it, the view (the taxa
+  // and species on screen, as the caption counts them, all accepted, the
+  // tree drawing no synonyms; the ranks and groups shown; the zoom), under
+  // it, WFO (all it holds, then the release and its DOI).
+  const num = (v) => v.toLocaleString("en");
+  const speciesRank = allRanks.find((rank) => rank.name === "species");
+  const speciesRing = ranks.findIndex((rank) => rank.name === "species");
+  const groupsShown = data.inf.groups.filter((name) => !settings.hiddenGroups.has(name)).length;
+  viewInfo.textContent = [
+    `${num(shownCounts.reduce((sum, c) => sum + c, 0))} taxa`,
+    ...(speciesRank ? [`${num(speciesRing < 0 ? 0 : shownCounts[speciesRing])} species`] : []),
+    "0 synonyms",
+    `${allRanks.filter((rank) => !rank.hidden).length} of ${allRanks.length} ranks`,
+    `${groupsShown} of ${data.inf.groups.length} groups`,
+    `zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`,
+  ].join(" · ");
+  viewInfo.style.top = `${Math.max(cy - R - 8 - viewInfo.offsetHeight, 8)}px`;
+  const [release, doi] = data.inf.source.split(/,\s*/);
+  wfoInfo.textContent = [
+    `${num(data.inf.count)} accepted taxa`,
+    ...(speciesRank ? [`${num(speciesRank.count)} species`] : []),
+    `${num(wfoSynonyms)} synonyms`,
+    `${allRanks.length} ranks`,
+    `${data.inf.groups.length} groups`,
+    release, doi,
+  ].join(" · ");
+  wfoInfo.style.top = `${Math.min(cy + R + 8, h - 8 - wfoInfo.offsetHeight)}px`;
+
   captionHits = [];
   if (!settings.showRanks) return;
-  // the taxa on screen, out from under the caption and the panel, per rank
-  // shown (ringOf: its ring)
-  const covers = [[backing[0], backing[1], backing[0] + backing[2], backing[1] + backing[3]],
-    [panelBox.left, panelBox.top, panelBox.right, panelBox.bottom]];
-  const shownCounts = onScreen(structure, layoutOf(structure, R), R, radii, win, w, h, covers);
 
   // The caption stays put on screen, whatever the zoom. Each label opens
   // with an empty box, black for a shown rank and grey for a hidden one (its
@@ -887,9 +922,9 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   });
 }
 
-// The control panel, a strip floating over the bottom of the page: its title, with
-// an icon beside it that saves the settings, then one row per entry in
-// CONTROLS, in titled sections flowing down columns.
+// The control panel, floating over the top left of the page: its title,
+// with an icon beside it that saves the settings, then one row per entry in
+// CONTROLS, in titled sections one under another.
 // (Which ranks are shown is also set in the caption, by clicking their
 // labels.)
 // lists: the names a `hides` control draws on, e.g. { groups: [...] }
@@ -931,8 +966,8 @@ function buildControls(panel, onChange, lists) {
     if (c.section) {
       section = document.createElement("section");
       section.append(Object.assign(document.createElement("h2"), { textContent: c.section }));
-      if (c.below) {
-        // the section before and this one, in a stack the columns never split
+      if (c.below || panel.lastElementChild === header) {
+        // the section (or title) before and this one, stacked in one column
         let stack = panel.lastElementChild;
         if (!stack.classList.contains("stack")) {
           const before = stack;
@@ -1132,11 +1167,14 @@ const update = () => {
   });
 };
 const panel = document.getElementById("controls");
+const viewInfo = document.getElementById("view-info"), wfoInfo = document.getElementById("wfo-info");
+// every synonym in the data, for the line about WFO
+const wfoSynonyms = data.n_synonyms.reduce((sum, v) => sum + v, 0);
 const refreshControls = buildControls(panel, update,
   { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
 update();
 window.addEventListener("resize", update);
-// the panel can grow or shrink (its columns rewrap): keep the circle above it
+// the panel can grow or shrink: keep the caption clear of it
 new ResizeObserver(update).observe(panel);
 // the canvas draws in the fallback font until its own faces have loaded,
 // which nothing else asks for: ask, then draw (and measure) again
