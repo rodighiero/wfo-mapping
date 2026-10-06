@@ -11,7 +11,9 @@ needs, as plain binary arrays, in the dataset's tree order (row i = node i).
                         how many names WFO lists per status (`names`)
     data/web_int.bin    integers: the columns below, one after another,
                         little-endian
-    data/web_txt.txt    text: one scientific name per line, row i = node i
+    data/web_txt.txt    text: one line per node, row i = node i, its fields
+                        tab-separated: scientific name, WFO ID (wfo-…),
+                        authorship, where it was published (empty if none)
 
 Columns:
     parent      int32   row of the parent node (-1 for the root, Plantae);
@@ -96,7 +98,10 @@ def main() -> None:
     # the binary first: a page that reads the old index with it is caught by the version
     write_whole(BIN_OUT, binary)
     write_whole(JSON_OUT, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
-    write_whole(NAMES_OUT, ("\n".join(nodes["label"]) + "\n").encode("utf-8"))
+    # (tabs and line breaks inside a field would split it: none survive)
+    fields = [nodes[c].fillna("").str.replace(r"[\t\r\n]+", " ", regex=True) for c in ("label", "taxonID", "author", "published")]
+    lines = fields[0].str.cat(fields[1:], sep="\t")
+    write_whole(NAMES_OUT, ("\n".join(lines) + "\n").encode("utf-8"))
 
     for p in (BIN_OUT, JSON_OUT, NAMES_OUT):
         print(f"Wrote {p}  ({p.stat().st_size / 1e6:.1f} MB)")

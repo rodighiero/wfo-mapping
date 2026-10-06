@@ -5,7 +5,7 @@ Keeps only the accepted names, links each to its parent, and measures every
 node. The result is the one file the radial tree is drawn from:
 
     data/tree_dataset.parquet   one row per accepted taxon, in tree order:
-        taxonID, label, rank, level, group, parent, depth,
+        taxonID, label, author, published, rank, level, group, parent, depth,
         n_descendants, n_leaves, n_species, n_synonyms
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
@@ -18,6 +18,8 @@ alphabetically by name. Parents come before their children and every clade is
 a contiguous run of rows, so the radial layout can read the rows top to bottom.
 `level`  = position of the rank in WFO's rank sequence (kingdom=0 … lusus=27;
            any rank WFO does not list = 28).
+`author` = the name's authorship (scientificNameAuthorship; empty if none).
+`published` = where the name was published (namePublishedIn; empty if none).
 `group`  = WFO's majorGroup (Angiosperms, Bryophyta, Polypodiophyta, …); empty
            for the few nodes above it (Plantae and its subkingdoms).
 `depth`  = actual distance from the root in this tree (root=0).
@@ -43,8 +45,8 @@ DATA       = Path(__file__).parent
 SRC        = DATA / "wfo_classification.csv"
 DATASET_OUT = DATA / "tree_dataset.parquet"
 
-USECOLS = ["taxonID", "scientificName", "taxonRank", "parentNameUsageID",
-           "taxonomicStatus", "acceptedNameUsageID", "majorGroup"]
+USECOLS = ["taxonID", "scientificName", "scientificNameAuthorship", "namePublishedIn",
+           "taxonRank", "parentNameUsageID", "taxonomicStatus", "acceptedNameUsageID", "majorGroup"]
 
 # The sequence of ranks, coarse → fine, exactly as WFO defines it: the order of
 # $ranks_table in worldflora/wfo-backbone-management config.php (less "code",
@@ -80,8 +82,9 @@ def load_accepted(path: Path) -> tuple[pd.DataFrame, dict[str, int]]:
     df = df[df["taxonomicStatus"] == "Accepted"].copy()
     df["taxonID"]           = df["taxonID"].str.strip()
     # Read with QUOTE_NONE (to survive HTML-laden fields like taxonRemarks),
-    # so scientificName keeps its surrounding double-quotes — strip them here.
-    df["scientificName"]    = df["scientificName"].str.strip().str.strip('"').str.strip().fillna("")
+    # so the text fields keep their surrounding double-quotes — strip them here.
+    for col in ("scientificName", "scientificNameAuthorship", "namePublishedIn"):
+        df[col] = df[col].str.strip().str.strip('"').str.strip().fillna("")
     df["taxonRank"]         = df["taxonRank"].str.strip().str.lower().fillna("unranked")
     df["parentNameUsageID"] = df["parentNameUsageID"].str.strip()
     df["majorGroup"]        = df["majorGroup"].str.strip().replace(GROUP_NAMES)
@@ -170,6 +173,8 @@ def main() -> None:
     nodes = pd.DataFrame({
         "taxonID": df["taxonID"].values,
         "label":   df["scientificName"].values,
+        "author":  df["scientificNameAuthorship"].values,
+        "published": df["namePublishedIn"].values,
         "rank":    df["taxonRank"].values,
         "group":   df["majorGroup"].values,
         "parent":  clean_parent.values,
@@ -181,7 +186,7 @@ def main() -> None:
     nodes["n_leaves"]      = nodes["taxonID"].map(n_leaf).astype("int32")
     nodes["n_species"]     = nodes["taxonID"].map(n_sp).astype("int32")
     nodes = nodes.set_index("taxonID").loc[walk].reset_index()[[
-        "taxonID", "label", "rank", "level", "group",
+        "taxonID", "label", "author", "published", "rank", "level", "group",
         "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms"]]
     nodes.attrs["wfo_names"] = names
 

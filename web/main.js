@@ -13,8 +13,8 @@
 // can be changed from the control panel, and which ranks are shown by
 // clicking their labels in the caption; each change redraws the page.
 // Pointing at a line or arc names its taxon (or bundle) and strokes its
-// clade and lineage over the rest, marking the ranks they have taxa on (see
-// pointAt).
+// clade and lineage over the rest, marking the rings and leaders of the
+// ranks they have taxa on (see pointAt).
 // The save icon beside the panel's title makes the current ones the defaults
 // (web/settings.json).
 
@@ -37,7 +37,7 @@ const RANK_TYPES = [
 
 const settings = {
   lineWidth: 0.3,       // px, every tree line
-  hoverWidth: 1.6,      // px, the lines of the clade pointed at (see pointAt)
+  hoverWidth: 1.6,      // px, the lines of the clade pointed at, and its ranks' rings and leaders (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   ringSpacing: "rank",  // how the rings are spaced: one of RING_SPACINGS
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
@@ -113,15 +113,14 @@ const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
 const LABEL_SIZE = 11;      // px, every label (as the panel's text)
 const NAME_FONT = `${LABEL_SIZE}px ${FONT_FAMILY}`, MAIN_FONT = `600 ${NAME_FONT}`;   // MAIN_RANKS semibold
 const COUNT_FONT = `${LABEL_SIZE}px ${MONO_FAMILY}`;
-const LABEL_PAD = 4;        // px between a leader and its label
+const UNDERLINE_GAP = 2;    // px from a label's baseline down to its leader
 const LABEL_BOX = 6;        // px, side of the show/hide box that opens a label
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
 const BOX_PAD = 3;          // px between the box and the label's text
 const COUNT_GAP = 8;        // px between the longest name and the counts' column
 const CAPTION_MAX_H = 480;  // px, the caption's tallest
-const HOVER_RANK_OPACITY = 0.8;   // at least, the rings and leaders of the ranks pointed at
-const HOVER_ROW = "rgba(0, 0, 0, 0.06)";   // the shade behind their caption rows
+const HOVER_RANK_GREY = "#c8c8c8";   // the rings and leaders of the ranks pointed at: light grey
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 
 // The tree's columns. A page loaded while web_export.py replaces the two
@@ -1046,21 +1045,23 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   const cx = w / 2, cy = h / 2;
   const win = viewWindow(w, h, cx, cy);
 
-  // the rings the item pointed at has taxa on (see ringsOf), whose rings,
-  // leaders and caption rows stand out
+  // the rings the item pointed at has taxa on (see ringsOf), whose rings
+  // and leaders stand out
   const marked = ringsOf(structure, hovered);
   const markedRank = (rank) => rank.ring !== undefined && marked[rank.ring] === 1;
-  // a ring's opacity, or a leader's, the more when marked
-  const opacity = (base, mark) => (mark ? Math.max(base, HOVER_RANK_OPACITY) : base);
+  // a ring's color, or a leader's, black at its opacity or, when marked,
+  // light grey; and its width, when marked the selection's
+  const rankColor = (opacity, mark) => (mark ? HOVER_RANK_GREY : `rgba(0, 0, 0, ${opacity})`);
+  const rankWidth = (mark) => (mark ? settings.hoverWidth : settings.rankWidth);
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
   if (settings.showRanks) {
-    ctx.lineWidth = settings.rankWidth;
     for (const mark of [0, 1]) {
       const rings = new Path2D();
+      ctx.lineWidth = rankWidth(mark);
       radii.forEach((r, ring) => { if (marked[ring] === mark) addArc(rings, win, r * R, 0, TURN); });
-      ctx.strokeStyle = `rgba(0, 0, 0, ${opacity(settings.ringOpacity, mark)})`;
+      ctx.strokeStyle = rankColor(settings.ringOpacity, mark);
       ctx.stroke(rings);
     }
   }
@@ -1081,20 +1082,20 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   const captionH = rowY(n - 1) + rowH - rowY(0);
   const backing = [x - 10, rowY(0) - 8, captionW + 20, captionH + 16];
   // a leader from where each ring crosses the horizontal radius on the right
-  // (wherever the zoom puts it) up to its label's row and across to the label:
-  // with the outer rings further right and their labels lower, none crosses.
+  // (wherever the zoom puts it) up or down to its label's row, then along the
+  // row under the label, as an underline, out to the caption's right edge.
   // In screen px, like the caption.
   const drawLeaders = () => {
-    ctx.lineWidth = settings.rankWidth;
     allRanks.forEach((rank, i) => {
       // no ring to lead from: a hidden rank (the root's leads from the centre)
       if (rank.hidden) return;
-      ctx.strokeStyle = `rgba(0, 0, 0, ${opacity(settings.leaderOpacity, markedRank(rank))})`;
-      const sx = win.X + win.k * radii[rank.ring] * R, y = rowY(i) + rowH / 2;
+      ctx.strokeStyle = rankColor(settings.leaderOpacity, markedRank(rank));
+      ctx.lineWidth = rankWidth(markedRank(rank));
+      const sx = win.X + win.k * radii[rank.ring] * R, y = rowY(i) + baseline + UNDERLINE_GAP;
       ctx.beginPath();
       ctx.moveTo(sx, win.Y);
       ctx.lineTo(sx, y);
-      ctx.lineTo(x + rows[i].indent - LABEL_PAD, y);
+      ctx.lineTo(x + captionW, y);
       ctx.stroke();
     });
   };
@@ -1146,11 +1147,6 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   // first, the root's, shows or hides its lines from the centre.
   ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
   ctx.fillRect(...backing);
-  // the marked ranks' rows, shaded
-  ctx.fillStyle = HOVER_ROW;
-  allRanks.forEach((rank, i) => {
-    if (markedRank(rank)) ctx.fillRect(backing[0], rowY(i) - ROW_GAP / 2, backing[2], rowH + ROW_GAP);
-  });
   // the leaders' ends again, on the backing
   ctx.save();
   ctx.beginPath();
@@ -1345,9 +1341,10 @@ async function saveSettings() {
 }
 
 const [, data] = await Promise.all([loadSettings(), load()]);
-// the taxa's names, one per row (see web_export.py), for pointing at the
-// tree: fetched after the rest, so as not to hold up the first drawing, and
-// until then left out
+// the taxa's names, one line per row with their WFO IDs, authorship and
+// publication (see web_export.py and field), for pointing at the tree:
+// fetched after the rest, so as not to hold up the first drawing, and until
+// then left out
 let names = null;
 fetch(DATA + "web_txt.txt", { cache: "no-store" }).then((r) => r.text())
   .then((text) => { names = text.split("\n"); pointAt(); }, () => {});
@@ -1479,14 +1476,26 @@ canvas.addEventListener("pointerdown", (e) => {
 // window's top-left corner)
 const labelAt = (e) =>
   captionHits.find((h) => e.clientX >= h.x0 && e.clientX <= h.x1 && e.clientY >= h.y0 && e.clientY <= h.y1);
+let opening;   // the WFO page a click is about to open (see below)
 canvas.addEventListener("click", (e) => {
-  const hit = dragged ? null : labelAt(e);
-  if (!hit) return;
+  if (dragged) return;
+  const hit = labelAt(e);
+  if (!hit) {
+    // a taxon of the tree: its page at WFO, in a new tab, unless a second
+    // click makes it a double-click (which resets the view)
+    clearTimeout(opening);
+    const id = wfoAt(treeAt(e.clientX, e.clientY));
+    if (id && e.detail === 1) {
+      opening = setTimeout(() => window.open(`https://www.worldfloraonline.org/taxon/${id}`, "_blank", "noopener"), 300);
+    }
+    return;
+  }
   hit.rank.toggle();
   refreshControls();   // the rank types follow
   update();
 });
-canvas.addEventListener("pointermove", (e) => (canvas.style.cursor = labelAt(e) ? "pointer" : ""));
+canvas.addEventListener("pointermove", (e) =>
+  (canvas.style.cursor = labelAt(e) || wfoAt(treeAt(e.clientX, e.clientY)) ? "pointer" : ""));
 
 // Pointing at the tree: the line or arc nearest the pointer (see treeAt)
 // stands for its item, whose clade the drawing strokes over the rest (see
@@ -1512,8 +1521,8 @@ function pointAt() {
   }
   hoverInfo.hidden = !hit;
   if (!hit) return;
-  hoverInfo.replaceChildren(...hoverLines(hit).map((text, i) =>
-    Object.assign(document.createElement("div"), { textContent: text, className: i ? "" : "name" })));
+  hoverInfo.replaceChildren(...hoverLines(hit).map(([text, className]) =>
+    Object.assign(document.createElement("div"), { textContent: text, className })));
   // below right of the pointer, or above left where the window ends
   const gap = 12, w = hoverInfo.offsetWidth, h2 = hoverInfo.offsetHeight;
   const x = pointer.x + gap + w > innerWidth - 8 ? pointer.x - gap - w : pointer.x + gap;
@@ -1546,24 +1555,41 @@ function treeAt(x, y) {
 }
 
 // What hoverInfo says of the item a hit stands for (see treeAt), one line
-// each: a taxon's name, then its rank and counts (the species and accepted
-// taxa in its clade, the synonyms of its own name); a run's, how many of its
-// node's children it holds, then their rank and species. A bundle, which
-// zooming in splits, says so.
+// each, [text, class]: a taxon's name and authorship; its rank and major
+// group; its lineage, the shown taxa it is in, from the centre out; its
+// counts (the species, tips and accepted taxa in its clade, its children
+// shown, the synonyms of its own name); where its name was published; its
+// WFO ID, which clicking opens (see wfoAt). A run's: how many of its node's
+// children it holds, their rank and species, and the node's lineage. A
+// bundle, which zooming in splits, says so. Without the names yet (see
+// `names`), only what the binary has.
 function hoverLines({ h, bundle }) {
-  const t = structure, n = t.ring.length, { inf, level, n_species, n_synonyms } = data;
-  const name = (x) => names?.[x] ?? "";
+  const t = structure, n = t.ring.length, { inf, level, group, n_leaves, n_species, n_synonyms } = data;
   const lines = [];
-  let details;
-  if (h < n) {
-    const below = t.end[h] - h - 1;
-    lines.push(name(h));
-    details = [inf.ranks[level[h]]];
-    if (below > 0) details.push(`${num(n_species[h])} species`, `${num(below)} ${below === 1 ? "taxon" : "taxa"} below`);
-    if (n_synonyms[h] > 0) details.push(`${num(n_synonyms[h])} synonym${n_synonyms[h] === 1 ? "" : "s"}`);
+  const plural = (count, one, many) => `${num(count)} ${count === 1 ? one : many}`;
+  // the shown taxa x is in, from the centre out, and x
+  const lineage = (x) => {
+    const path = [];
+    for (let g = x; g >= 0; g = t.outer[g]) if (g < n) path.push(field(g, 0));
+    return path.reverse().join(" › ");
+  };
+  const node = h < n ? h : null;
+  let p = h;
+  while (p >= n) p = t.outer[p];
+  if (node !== null) {
+    lines.push([[field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
+    lines.push([[inf.ranks[level[h]], inf.groups[group[h]]].filter(Boolean).join(" · "), ""]);
+    if (t.outer[h] >= 0) lines.push([lineage(t.outer[h]), "lineage"]);
+    const below = t.end[h] - h - 1, kids = t.first[h + 1] - t.first[h], counts = [];
+    if (below > 0) {
+      counts.push(`${num(n_species[h])} species`, plural(n_leaves[h], "tip", "tips"), plural(below, "taxon", "taxa") + " below");
+    }
+    if (kids > 0) counts.push(plural(kids, "child", "children") + " shown");
+    if (n_synonyms[h] > 0) counts.push(plural(n_synonyms[h], "synonym", "synonyms"));
+    if (counts.length) lines.push([counts.join(" · "), ""]);
+    if (field(h, 3)) lines.push([field(h, 3), "published"]);
+    if (field(h, 1)) lines.push([`${field(h, 1)} · click to open in WFO`, "id"]);
   } else {
-    let p = h;
-    while (p >= n) p = t.outer[p];
     const k0 = t.runFirst[h - n], k1 = t.runLast[h - n] + 1;
     const levels = new Set();
     let species = 0;
@@ -1571,12 +1597,26 @@ function hoverLines({ h, bundle }) {
       levels.add(level[t.kids[k]]);
       species += n_species[t.kids[k]];
     }
-    lines.push(`${num(k1 - k0)} of ${num(t.first[p + 1] - t.first[p])} in ${name(p)}`);
-    details = [[...levels].map((l) => inf.ranks[l]).join(", "), `${num(species)} species`];
+    lines.push([`${num(k1 - k0)} of ${num(t.first[p + 1] - t.first[p])} in ${field(p, 0)}`, "name"]);
+    lines.push([[[...levels].map((l) => inf.ranks[l]).join(", "), inf.groups[group[p]], `${num(species)} species`]
+      .filter(Boolean).join(" · "), ""]);
+    lines.push([lineage(p), "lineage"]);
   }
-  lines.push(details.join(" · "));
-  if (bundle) lines.push("one line for them all: zoom in to split it");
-  return lines;
+  if (bundle) lines.push(["one line for them all: zoom in to split it", "note"]);
+  return lines.filter(([text]) => text);
+}
+
+// Field i of node x's line in web_txt.txt (see web_export.py): 0 its name,
+// 1 its WFO ID, 2 its authorship, 3 where it was published ("" until the
+// names have loaded, or if none).
+function field(x, i) {
+  return names?.[x]?.split("\t")[i] ?? "";
+}
+
+// The WFO ID of the taxon a hit stands for, if it has one (null: a run, or
+// none loaded): clicking it opens WFO's page for it.
+function wfoAt(hit) {
+  return hit && hit.h < structure.ring.length ? field(hit.h, 1) || null : null;
 }
 canvas.addEventListener("dblclick", (e) => {
   if (labelAt(e)) return;

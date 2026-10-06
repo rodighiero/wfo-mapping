@@ -91,12 +91,18 @@
       text-transform: uppercase; color: #555; pointer-events: none;
     }
     /* what the pointer is on in the tree, beside it (main.js fills and
-       places it): the name, then the details in grey */
+       places it): the name and authorship, then the details in grey */
     #hover-info {
-      position: fixed; max-width: 260px; padding: 5px 8px; background: rgba(255, 255, 255, 0.9);
+      position: fixed; max-width: 340px; padding: 5px 8px; background: rgba(255, 255, 255, 0.9);
       font: 11px "IBM Plex Sans", system-ui, sans-serif; color: #555; pointer-events: none;
     }
     #hover-info .name { font-weight: 600; color: #000; }
+    /* the lineage, then the counts, the publication and the WFO ID, each
+       its own line; a bundle's note last */
+    #hover-info .lineage { color: #000; }
+    #hover-info .published { font-style: italic; }
+    #hover-info .id, #hover-info .note { color: #999; }
+    #hover-info > * + * { margin-top: 2px; }
   </style>
 </head>
 <body>
