@@ -9,7 +9,7 @@
   "showRanks": true,
   "rankWidth": 0.4,
   "ringOpacity": 0.2,
-  "leaderOpacity": 0.2,
+  "leaderOpacity": 0.5,
   "hiddenRanks": [],
   "showRoot": false,
   "hiddenGroups": [],

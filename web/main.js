@@ -66,8 +66,8 @@ const RING_SPACINGS = [
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox.
 // A control with `section` starts a new titled section of the panel, which
-// the controls after it join; with `below` too, the section stays under the
-// one before it, in the same column (the first goes under the panel's
+// the controls after it join; with `below` too, the section follows the one
+// before it without a rule between them (as the first follows the panel's
 // title). A control without `label` has none: its section's title says what
 // it is.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
@@ -90,6 +90,7 @@ const CONTROLS = [
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
+const TURN = 2 * Math.PI;   // a full turn, in radians
 const BLACK = "#000";       // the tree and the caption
 // The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
 // lightness 0.60 and chroma 0.105, so they differ in hue alone and none
@@ -105,6 +106,8 @@ const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
 const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
 const LABEL_SIZE = 11;      // px, every label (as the panel's text)
+const NAME_FONT = `${LABEL_SIZE}px ${FONT_FAMILY}`, MAIN_FONT = `600 ${NAME_FONT}`;   // MAIN_RANKS semibold
+const COUNT_FONT = `${LABEL_SIZE}px ${MONO_FAMILY}`;
 const LABEL_PAD = 4;        // px between a leader and its label
 const LABEL_BOX = 6;        // px, side of the show/hide box that opens a label
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
@@ -120,8 +123,8 @@ const CAPTION_MAX_H = 480;  // px, the caption's tallest
 // browser offers hashing: on localhost or https).
 async function load() {
   const get = (file) => fetch(DATA + file, { cache: "no-store" });
-  const inf = await (await get("web_inf.json")).json();
-  const buf = await (await get("web_int.bin")).arrayBuffer();
+  const [inf, buf] = await Promise.all([get("web_inf.json").then((r) => r.json()),
+    get("web_int.bin").then((r) => r.arrayBuffer())]);
   const refuse = (why) => {
     const message = `data/web_int.bin ${why}: reload the page, or export the data again`;
     document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
@@ -145,6 +148,21 @@ async function load() {
   };
 }
 
+// The children of each of m parents, given each row's parent (-1: none):
+// those of p are kids[first[p]] … kids[first[p + 1] - 1], in the order of
+// `rows` (row order without).
+function childLists(parent, m, rows = null) {
+  const first = new Uint32Array(m + 1);
+  for (let i = 0; i < parent.length; i++) if (parent[i] >= 0) first[parent[i] + 1]++;
+  for (let p = 0; p < m; p++) first[p + 1] += first[p];
+  const kids = new Uint32Array(first[m]), fill = first.slice(0, m);
+  for (let j = 0; j < parent.length; j++) {
+    const i = rows ? rows[j] : j;
+    if (parent[i] >= 0) kids[fill[parent[i]]++] = i;
+  }
+  return { first, kids };
+}
+
 // Every row in the order the tree is drawn: a depth-first walk of the whole
 // tree, each node's children largest first (by tips, n_leaves), equal ones
 // alphabetical (in row order). Alphabetical alone would scatter small
@@ -156,13 +174,7 @@ async function load() {
 const ladders = new WeakMap();   // parent column → rows in drawing order
 function ladderOrder({ inf, parent, n_leaves }) {
   if (!ladders.has(parent)) {
-    const n = inf.count;
-    // children of i: kids[first[i]] … kids[first[i + 1] - 1]
-    const first = new Uint32Array(n + 1);
-    for (let i = 0; i < n; i++) if (parent[i] >= 0) first[parent[i] + 1]++;
-    for (let i = 0; i < n; i++) first[i + 1] += first[i];
-    const kids = new Uint32Array(first[n]), fill = first.slice(0, n);
-    for (let i = 0; i < n; i++) if (parent[i] >= 0) kids[fill[parent[i]]++] = i;
+    const n = inf.count, { first, kids } = childLists(parent, n);
     for (let i = 0; i < n; i++) {
       if (first[i + 1] - first[i] > 1) kids.subarray(first[i], first[i + 1]).sort((a, b) => n_leaves[b] - n_leaves[a] || a - b);
     }
@@ -179,10 +191,12 @@ function ladderOrder({ inf, parent, n_leaves }) {
 }
 
 // Ranks present in the data, coarse → fine, with how many taxa each holds,
-// whether it is a main rank (one of MAIN_RANKS), and whether it is hidden
-// (the first, the root's, unless settings.showRoot: its lines from the
-// centre are then left out, the root kept). The taxa are counted once per
-// data.
+// whether it is a main rank (one of MAIN_RANKS), whether it is hidden, its
+// ring in the tree (undefined when it has none), and `toggle()`, which shows
+// or hides it. The first, the root's, is hidden unless settings.showRoot,
+// but keeps its ring, the centre: its lines from the centre are then left
+// out, the root kept. This is the one place that tells the first rank from
+// the others. The taxa are counted once per data.
 const rankCounts = new WeakMap();   // level column → taxa per rank
 function presentRanks({ inf, level }) {
   if (!rankCounts.has(level)) {
@@ -191,11 +205,18 @@ function presentRanks({ inf, level }) {
     rankCounts.set(level, counts);
   }
   const counts = rankCounts.get(level);
-  return inf.ranks
+  const ranks = inf.ranks
     .map((name, l) => ({ name, level: l, count: counts[l], main: MAIN_RANKS.includes(name),
       hidden: settings.hiddenRanks.has(name) }))
-    .filter((r) => r.count > 0)
-    .map((r, i) => (i === 0 ? { ...r, hidden: !settings.showRoot } : r));
+    .filter((r) => r.count > 0);
+  ranks[0].hidden = !settings.showRoot;
+  let ring = 0;
+  ranks.forEach((rank, i) => {
+    if (i === 0 || !rank.hidden) rank.ring = ring++;
+    rank.toggle = i === 0 ? () => (settings.showRoot = !settings.showRoot)
+      : () => settings.hiddenRanks[rank.hidden ? "delete" : "add"](rank.name);
+  });
+  return ranks;
 }
 
 // Radius of each ring as a fraction of the outer radius: kingdom at the
@@ -234,145 +255,142 @@ function ringRadii(ranks) {
 }
 
 // The tree over the shown ranks: per node its ring and the deepest ring in
-// its subtree, its tips, where its line meets its ring (`line`, in tips from
-// the start of its sector, its children following one another from there:
-// a leaf's in its middle, any other's halfway between its first and last
-// children's, in the middle of the arc over them), its children in drawing
-// order (see ladderOrder), and the bundles they make, halved and halved again
-// (see treeBranches). Rows are in tree order (parents first, each clade
-// contiguous); row 0 is the root. A node at a rank not in `ranks` is left
-// out: its children go to its nearest shown ancestor, taking its place
-// among their new siblings, and the tips are
+// its subtree, its tips, its children in drawing order (see ladderOrder),
+// and the bundles they make, halved and halved again (see treeBranches). Rows are in tree order (parents first, each clade
+// contiguous: rows x … end[x] - 1); row 0 is the root. A node at a rank not
+// in `ranks` is left out: its children go to its nearest shown ancestor,
+// taking its place among their new siblings, and the tips are
 // counted again (a shown node with no shown children is one). A node in a
-// group of settings.hiddenGroups is left out with its subtree (a group is a
+// group of `hiddenGroups` is left out with its subtree (a group is a
 // whole subtree); a node of no group is kept when something below it is, or
 // when nothing below it belongs to a group; nothing is kept below a node left
-// out, and the root is always kept.
-function treeStructure({ inf, parent, level, group, n_leaves }, ranks) {
+// out, and the root is always kept. And per ring, the rows of its nodes, in
+// order (`atRing`), to count a clade's taxa without walking it.
+function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks, hiddenGroups) {
   const n = inf.count;
   const ringOf = new Int16Array(inf.ranks.length + 1).fill(-1);   // -1: hidden
   ranks.forEach((rank, i) => (ringOf[rank.level] = i));
-  const groupShown = inf.groups.map((name) => !settings.hiddenGroups.has(name));
+  const groupShown = inf.groups.map((name) => !hiddenGroups.has(name));
   const keep = new Uint8Array(n), grouped = new Uint8Array(n);   // grouped: it or a descendant has a group
+  const end = new Uint32Array(n);
   for (let i = n - 1; i >= 0; i--) {
-    if (group[i] !== inf.no_group) [keep[i], grouped[i]] = [groupShown[group[i]] ? 1 : 0, 1];
-    else if (!grouped[i]) keep[i] = 1;
+    if (nodeGroup[i] !== inf.no_group) {
+      keep[i] = groupShown[nodeGroup[i]] ? 1 : 0;
+      grouped[i] = 1;
+    } else if (!grouped[i]) keep[i] = 1;
+    if (!end[i]) end[i] = i + 1;   // a leaf
     const p = parent[i];
     if (p < 0) continue;
     if (keep[i]) keep[p] = 1;
     if (grouped[i]) grouped[p] = 1;
+    if (end[i] > end[p]) end[p] = end[i];
   }
   keep[0] = 1;
-  const ring = new Int16Array(n), maxRing = new Int16Array(n);
+  const ring = new Int16Array(n), nodeMax = new Int16Array(n);
   const shown = new Int32Array(n);   // nearest shown ancestor-or-self
   const up = new Int32Array(n);      // parent among the shown nodes (-1: none)
-  const first = new Uint32Array(n + 1);   // children of i: kids[first[i]] … kids[first[i + 1] - 1]
   for (let i = 0; i < n; i++) {
     if (parent[i] >= 0 && !keep[parent[i]]) keep[i] = 0;
-    ring[i] = maxRing[i] = keep[i] ? ringOf[level[i]] : -1;
+    ring[i] = nodeMax[i] = keep[i] ? ringOf[level[i]] : -1;
     if (!keep[i]) { shown[i] = up[i] = -1; continue; }   // nor anything below
     const p = parent[i] >= 0 ? shown[parent[i]] : -1;
     shown[i] = ring[i] >= 0 ? i : p;
     up[i] = ring[i] >= 0 ? p : -1;
-    if (up[i] >= 0) first[up[i] + 1]++;
   }
-  for (let i = 0; i < n; i++) first[i + 1] += first[i];
-  const kids = new Uint32Array(first[n]), fill = first.slice(0, n);
-  for (const i of ladderOrder({ inf, parent, n_leaves })) if (up[i] >= 0) kids[fill[up[i]]++] = i;
+  const { first, kids } = childLists(up, n, ladderOrder({ inf, parent, n_leaves }));
   // children come after their parent, so walking backwards completes each
   // subtree before its root
-  const tips = new Uint32Array(n), line = new Float64Array(n);
+  const tips = new Uint32Array(n);
   for (let i = n - 1; i >= 0; i--) {
     if (ring[i] < 0) continue;
-    if (first[i] === first[i + 1]) {
-      tips[i] = 1;
-      line[i] = 0.5;
-    } else {
-      // its first child's line, at the start, and its last's, at the end
-      const fc = kids[first[i]], lc = kids[first[i + 1] - 1];
-      line[i] = (line[fc] + tips[i] - tips[lc] + line[lc]) / 2;
-    }
+    if (first[i] === first[i + 1]) tips[i] = 1;
     const p = up[i];
     if (p < 0) continue;
     tips[p] += tips[i];
-    if (maxRing[i] > maxRing[p]) maxRing[p] = maxRing[i];
+    if (nodeMax[i] > nodeMax[p]) nodeMax[p] = nodeMax[i];
   }
+  const byRing = childLists(ring, ranks.length);
+  const atRing = ranks.map((_, r) => byRing.kids.subarray(byRing.first[r], byRing.first[r + 1]));
   // The bundles: each node's children halved, and the halves halved again,
   // each time where the tips on the two sides come nearest to even, down to
   // single children. A half of one child is that child; a longer one is a
-  // run, numbered from n on, of kids[runFirst] … kids[runLast].
-  // lo, hi: an item's (a node's or a run's) two halves, a node's those of all
-  // its children (-1: none; a node with one child has it as lo).
+  // run, numbered from n on, of kids[runFirst] … kids[runLast]. Nodes and
+  // runs are items, numbered as one.
+  // lo, hi: an item's two halves, a node's those of all its children (-1:
+  // none; a node with one child has it as lo); outer: the item it is a half
+  // of (-1: none, the root); from: the ring its line starts from, its
+  // node's.
   const at = new Float64Array(kids.length + 1);   // the tips of kids[0] … kids[k - 1]
   for (let k = 0; k < kids.length; k++) at[k + 1] = at[k] + tips[kids[k]];
   // (fewer runs than children: a node of m children has m - 2)
-  const lo = new Int32Array(n + kids.length).fill(-1), hi = new Int32Array(n + kids.length).fill(-1);
+  const cap = n + kids.length;
+  const lo = new Int32Array(cap).fill(-1), hi = new Int32Array(cap).fill(-1);
+  const outer = new Int32Array(cap).fill(-1), from = new Int16Array(cap);
   let runFirst = new Uint32Array(kids.length), runLast = new Uint32Array(kids.length), runs = 0;
-  // where to halve kids[k0] … kids[k1 - 1]: the k that evens the tips best
+  // where to halve kids[k0] … kids[k1 - 1]: the k that evens the tips best,
+  // the first from k0 + 1 with at[k] ≥ mid (at most k1 - 1) or the one before
   const half = (k0, k1) => {
-    const mid = (at[k0] + at[k1]) / 2;
-    let a = k0 + 1, b = k1 - 1;   // the first k from k0 + 1 with at[k] ≥ mid, at most k1 - 1
-    while (a < b) {
-      const m = (a + b) >> 1;
-      if (at[m] < mid) a = m + 1; else b = m;
-    }
+    const mid = (at[k0] + at[k1]) / 2, a = below(at, mid, k0 + 1, k1 - 1);
     return a > k0 + 1 && mid - at[a - 1] <= at[a] - mid ? a - 1 : a;
   };
-  // the item for kids[k0] … kids[k1 - 1]: the child, or a new run whose
-  // halves are found later
-  const pending = [];
-  const item = (k0, k1) => {
-    if (k1 - k0 === 1) return kids[k0];
-    runFirst[runs] = k0;
-    runLast[runs] = k1 - 1;
-    pending.push(n + runs);
-    return n + runs++;
-  };
-  for (let x = 0; x < n; x++) {
-    const k0 = first[x], k1 = first[x + 1];
-    if (k1 - k0 === 1) lo[x] = kids[k0];
-    if (k1 - k0 < 2) continue;
-    const k = half(k0, k1);
-    lo[x] = item(k0, k);
-    hi[x] = item(k, k1);
-    while (pending.length) {
-      const h = pending.pop(), a = runFirst[h - n], b = runLast[h - n] + 1, m = half(a, b);
-      lo[h] = item(a, m);
-      hi[h] = item(m, b);
+  // the item for kids[k0] … kids[k1 - 1], a half of item h: the child, or a
+  // new run, numbered next, whose halves are found later
+  const item = (h, k0, k1) => {
+    let x = kids[k0];
+    if (k1 - k0 > 1) {
+      runFirst[runs] = k0;
+      runLast[runs] = k1 - 1;
+      x = n + runs++;
     }
+    outer[x] = h;
+    from[x] = h < n ? ring[h] : from[h];
+    return x;
+  };
+  // item h's halves, of kids[k0] … kids[k1 - 1]
+  const split = (h, k0, k1) => {
+    const k = half(k0, k1);
+    lo[h] = item(h, k0, k);
+    hi[h] = item(h, k, k1);
+  };
+  // each node's children, then its runs in the order they are made, so
+  // that a node's runs are numbered together
+  for (let x = 0, r = 0; x < n; x++) {
+    const k0 = first[x], k1 = first[x + 1];
+    if (k1 - k0 === 1) lo[x] = item(x, k0, k1);
+    if (k1 - k0 < 2) continue;
+    split(x, k0, k1);
+    for (; r < runs; r++) split(n + r, runFirst[r], runLast[r] + 1);
   }
   [runFirst, runLast] = [runFirst.slice(0, runs), runLast.slice(0, runs)];
-  // a run's deepest ring, and its group (none if its children's differ); a
-  // run's halves are numbered after it, so walking backwards completes them
-  // first
-  const runMax = new Int16Array(runs), runGroup = new Uint8Array(runs);
-  const maxOf = (h) => (h < n ? maxRing[h] : runMax[h - n]);
-  const groupOf = (h) => (h < n ? group[h] : runGroup[h - n]);
-  for (let r = runs - 1; r >= 0; r--) {
-    const a = lo[n + r], b = hi[n + r];
-    runMax[r] = Math.max(maxOf(a), maxOf(b));
-    runGroup[r] = groupOf(a) === groupOf(b) ? groupOf(a) : inf.no_group;
+  // per item, its deepest ring and its group (a run's: none if its
+  // children's differ); a run's halves are numbered after it, so walking
+  // backwards completes them first
+  const items = n + runs, maxRing = new Int16Array(items), group = new Uint8Array(items);
+  maxRing.set(nodeMax);
+  group.set(nodeGroup);
+  for (let h = items - 1; h >= n; h--) {
+    const a = lo[h], b = hi[h];
+    maxRing[h] = Math.max(maxRing[a], maxRing[b]);
+    group[h] = group[a] === group[b] ? group[a] : inf.no_group;
   }
-  return { ring, maxRing, tips, line, first, kids, lo: lo.slice(0, n + runs), hi: hi.slice(0, n + runs),
-    runFirst, runLast, runMax, runGroup, group, noGroup: inf.no_group };
+  return { ring, maxRing, tips, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
+    outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runLast, group,
+    noGroup: inf.no_group, end, atRing };
 }
 
 // The tree's layout: where each clade goes, in radians clockwise from the
 // top. The circle is shared out by tips but for the gaps that keep the major
-// groups (flowering plants, ferns, mosses…) apart: settings.gapShare of the
+// groups (flowering plants, ferns, mosses…) apart: `share` of the
 // circle, shared out equally among their gaps and the one at the top
 // (between the last clade and the first). A gap goes between neighbours
 // under a node above the groups (of no group), unless both are of one group,
 // as they can be with ranks hidden; gaps below the groups would be too many
 // to show. treeBranches draws the lines and arcs from it, at any zoom.
-// Returns `place`, the [start, end, line] of each node above the groups and
-// of each of their children, `line` the angle of its line: halfway between
-// its first and last children's, so that it meets the arc over them in the
-// middle (see treeStructure's `line`); any other node follows from its
-// parent's start, each as wide as its tips (see nodeSpans). And `tipAngle`,
-// the angle of one tip.
-function treeLayout(t) {
-  const share = settings.gapShare;
+// Returns `place`, the [start, end] of each node above the groups and of
+// each of their children (any other node follows from its parent's start,
+// each as wide as its tips: see nodeSpans), and `tipAngle`, the angle of one
+// tip.
+function treeLayout(t, share) {
   // Walk the nodes above the groups, depth first, writing the order of their
   // children and the gaps between them; angles follow once all gaps are
   // known.
@@ -392,34 +410,15 @@ function treeLayout(t) {
     ops.push({ close: x });
   };
   visit(0);
-  const tipAngle = ((1 - share) * 2 * Math.PI) / t.tips[0];
-  const gapAngle = (share * 2 * Math.PI) / gaps;
-  const place = new Map();
-  // enclosing nodes: { node, start, lo, hi }, lo and hi its first and last
-  // children's lines so far
-  const open = [];
-  // a child's line at angle a, for the arc of the node it is in
-  const meet = (a) => {
-    const x = open[open.length - 1];
-    if (x) { x.lo ??= a; x.hi = a; }
-  };
+  const tipAngle = ((1 - share) * TURN) / t.tips[0];
+  const gapAngle = (share * TURN) / gaps;
+  const place = new Map(), starts = [];   // starts: of the nodes the walk is in
   let cursor = gapAngle / 2;
   for (const op of ops) {
-    if (op.open !== undefined) {
-      open.push({ node: op.open, start: cursor, lo: null, hi: null });
-    } else if (op.close !== undefined) {
-      const x = open.pop();
-      const line = x.lo === null ? (x.start + cursor) / 2 : (x.lo + x.hi) / 2;
-      place.set(x.node, [x.start, cursor, line]);
-      meet(line);
-    } else if (op.gap !== undefined) {
-      cursor += gapAngle;
-    } else {
-      const c = op.block, start = cursor, line = start + t.line[c] * tipAngle;
-      cursor += t.tips[c] * tipAngle;
-      place.set(c, [start, cursor, line]);
-      meet(line);
-    }
+    if (op.open !== undefined) starts.push(cursor);
+    else if (op.close !== undefined) place.set(op.close, [starts.pop(), cursor]);
+    else if (op.gap !== undefined) cursor += gapAngle;
+    else place.set(op.block, [cursor, (cursor += t.tips[op.block] * tipAngle)]);
   }
   return { place, tipAngle };
 }
@@ -430,7 +429,7 @@ function treeLayout(t) {
 // treeStructure). An item that shows but has not opened is drawn as one line
 // out to the deepest ring it reaches, in the middle of its sector: a bundle
 // of all it holds. Once open, a node draws its own line out to its ring, in
-// the middle of the arc over its children (see treeStructure's `line`), and
+// the middle of the arc over its children (see nodeSpans' `line`), and
 // the arc there, over its own line and its halves' that show; a run, only a
 // grouping, gives way to its halves. Every item keeps its lines at any zoom,
 // so zooming in only splits bundles into their halves, and no bundle is
@@ -439,69 +438,65 @@ function treeLayout(t) {
 // screen.
 // lines: [angle, from ring, to ring, group]; arcs: [ring, from angle, to
 // angle, group].
-function treeBranches(t, spans, { shows, opens }, need, seen) {
+function treeBranches(t, { a0, a1, mid, line }, { shows, opens }, need, seen) {
   const n = t.ring.length, lines = [], arcs = [];
-  const { line, a0, a1, runStart, runEnd } = spans;
   // the arc's extent, [first, last], over a line at angle a too
   const reach = (ext, a) => {
     if (a < ext[0]) ext[0] = a;
     if (a > ext[1]) ext[1] = a;
   };
-  // the item h, which shows, its line from ring `from`, under the arc `ext`
-  const visit = (h, from, ext) => {
-    const node = h < n, s0 = node ? a0[h] : runStart[h - n], s1 = node ? a1[h] : runEnd[h - n];
-    const to = node ? t.maxRing[h] : t.runMax[h - n], group = node ? t.group[h] : t.runGroup[h - n];
+  // h's halves that show, under the arc `ext`
+  const halves = (h, ext) => {
+    const a = t.lo[h], b = t.hi[h];
+    if (a >= 0 && shows[a] >= need) visit(a, ext);
+    if (b >= 0 && shows[b] >= need) visit(b, ext);
+  };
+  // the item h, which shows, under the arc `ext`
+  const visit = (h, ext) => {
+    const from = t.from[h], to = t.maxRing[h], group = t.group[h];
     if (opens[h] < need) {
-      lines.push([(s0 + s1) / 2, from, to, group]);
-      reach(ext, (s0 + s1) / 2);
-    } else if (!node) {
+      lines.push([mid[h], from, to, group]);
+      reach(ext, mid[h]);
+    } else if (h >= n) {
       // off screen, the run's middle stands in for its halves' lines in the arc
-      if (seen(from, to, s0, s1)) {
-        for (const half of [t.lo[h], t.hi[h]]) if (half >= 0 && shows[half] >= need) visit(half, from, ext);
-      } else reach(ext, (s0 + s1) / 2);
+      if (seen(from, to, a0[h], a1[h])) halves(h, ext);
+      else reach(ext, mid[h]);
     } else {
       lines.push([line[h], from, t.ring[h], group]);
       reach(ext, line[h]);
-      if (!seen(t.ring[h], to, s0, s1)) return;
+      if (!seen(t.ring[h], to, a0[h], a1[h])) return;
       const own = [line[h], line[h]];
-      for (const half of [t.lo[h], t.hi[h]]) if (half >= 0 && shows[half] >= need) visit(half, t.ring[h], own);
-      if (own[1] > own[0]) arcs.push([t.ring[h], own[0], own[1], group]);
+      halves(h, own);
+      // (none over a single line: one shorter than rounding, 1e-12 rad, is)
+      if (own[1] - own[0] > 1e-12) arcs.push([t.ring[h], own[0], own[1], group]);
     }
   };
   // the root has no line, and its arc, at the centre, is none
-  if (opens[0] >= need) {
-    for (const half of [t.lo[0], t.hi[0]]) {
-      if (half >= 0 && shows[half] >= need) visit(half, t.ring[0], [Infinity, -Infinity]);
-    }
-  }
+  if (opens[0] >= need) halves(0, [Infinity, -Infinity]);
   return { lines, arcs };
 }
 
 // The dendrogram: every line and arc of the layout in the window `win` (see
 // viewWindow), one stroke per color (colorOf: a group's color, black for
 // none; without it all black). In screen px, each line cut to the window's
-// distances from the centre and each arc to its angles (see addArc).
-function drawTree(ctx, { lines, arcs }, R, radii, colorOf, win) {
+// distances from the centre and each arc to its angles (see addArc). Lines
+// start no further in than the ring `inner`.
+function drawTree(ctx, { lines, arcs }, R, radii, colorOf, win, inner) {
   const paths = new Map();
   const path = (group) => {
     const color = colorOf ? colorOf(group) : BLACK;
     if (!paths.has(color)) paths.set(color, new Path2D());
     return paths.get(color);
   };
-  for (const [ring, from, to, group] of arcs) {
-    const r = radii[ring] * R;   // (the root's, at the centre, is none)
-    if (r > 0 && r >= win.rMin && r <= win.rMax) addArc(path(group), win, r, from, to);
-  }
-  // the root, at the centre, is left out unless shown (settings.showRoot):
-  // its lines start at the first ring, leaving the middle empty
-  const inner = settings.showRoot ? 0 : 1;
+  // (the root's, at the centre, is none)
+  for (const [ring, from, to, group] of arcs) addArc(path(group), win, radii[ring] * R, from, to);
   for (const [a, from, to, group] of lines) {
     if (to <= inner || !win.spans(a, a)) continue;
     const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
     const p = path(group);
-    p.moveTo(...win.point(r0, a));
-    p.lineTo(...win.point(r1, a));
+    win.moveTo(p, r0, a);
+    win.lineTo(p, r1, a);
   }
   ctx.lineWidth = settings.lineWidth;
   for (const [color, p] of paths) {
@@ -512,93 +507,88 @@ function drawTree(ctx, { lines, arcs }, R, radii, colorOf, win) {
 
 // Add to `path` the arc of radius r round the centre from angle `from` to
 // `to`, in screen px: only its part in the window `win` (see viewWindow), as
-// chords that stay within 0.05 px of the circle. Not as a canvas arc: a
+// chords that stay within 0.05 px of the circle; none of radius 0. Not as a canvas arc: a
 // browser may draw one as cubic curves of up to a quarter turn, off the
 // circle by up to 0.03% of its radius (18 px on a ring 66,000 px in radius,
 // 330 px at 200×), and deep in a zoom the centre an arc needs is millions of
 // px off screen, past what single precision keeps exact.
 function addArc(path, win, r, from, to) {
-  const step = Math.sqrt(0.4 / (r * view.k));   // the angle of a chord 0.05 px off
+  if (!(r > 0 && r >= win.rMin && r <= win.rMax)) return;
+  const step = Math.sqrt(0.4 / (r * win.k));   // the angle of a chord 0.05 px off
   for (const [a, b] of win.clip(from, to)) {
     const n = Math.max(1, Math.ceil((b - a) / step));
-    path.moveTo(...win.point(r, a));
-    for (let i = 1; i <= n; i++) path.lineTo(...win.point(r, a + ((b - a) * i) / n));
+    win.moveTo(path, r, a);
+    for (let i = 1; i <= n; i++) win.lineTo(path, r, a + ((b - a) * i) / n);
   }
 }
 
-// Measure each label: its show/hide box and the rank's name, one of
-// MAIN_RANKS in semibold, any other rank indented under the one before it; then
-// its count, in mono, right-aligned in a column of its own: the taxa on
+// Measure the caption: per label, its font and indent (its show/hide box and
+// the rank's name, one of MAIN_RANKS in semibold, any other rank indented
+// under the one before it), and for all, the baseline below a row's top and
+// the caption's width, from its left edge to the right of the counts. The
+// counts are in mono, right-aligned in a column of their own: the taxa on
 // screen, then all of them in brackets (see countText). The column is as
 // wide as the widest count can get, every taxon on screen, so it never moves
 // as the zoom changes the counts.
-// `nameWidth` runs from the caption's left edge, indent included.
-function measureLabels(ctx, ranks) {
-  const size = LABEL_SIZE;
-  const countFont = `${size}px ${MONO_FAMILY}`;
+function measureCaption(ctx, ranks) {
   // the baseline below the row's top: a glyph's height over the baseline
   // less its height over the top
-  ctx.font = `${size}px ${FONT_FAMILY}`;
+  ctx.font = NAME_FONT;
   ctx.textBaseline = "alphabetic";
   const overBaseline = ctx.measureText("H").actualBoundingBoxAscent;
   ctx.textBaseline = "top";
   const baseline = overBaseline - ctx.measureText("H").actualBoundingBoxAscent;
-  return ranks.map((rank) => {
-    const principal = MAIN_RANKS.includes(rank.name);
-    const font = `${principal ? "600 " : ""}${size}px ${FONT_FAMILY}`;
-    const indent = principal ? 0 : LABEL_INDENT;
+  let nameWidth = 0, countWidth = 0;
+  const rows = ranks.map((rank) => {
+    const font = rank.main ? MAIN_FONT : NAME_FONT, indent = rank.main ? 0 : LABEL_INDENT;
     ctx.font = font;
-    const nameWidth = indent + LABEL_BOX + BOX_PAD + ctx.measureText(rank.name).width;
-    ctx.font = countFont;
-    const countWidth = ctx.measureText(countText(rank.count, rank.count)).width;
-    return { name: rank.name, font, countFont, indent, nameWidth, countWidth, baseline,
-      height: size * LINE_HEIGHT };
+    nameWidth = Math.max(nameWidth, indent + LABEL_BOX + BOX_PAD + ctx.measureText(rank.name).width);
+    ctx.font = COUNT_FONT;
+    countWidth = Math.max(countWidth, ctx.measureText(countText(rank.count, rank.count)).width);
+    return { font, indent };
   });
+  return { rows, baseline, width: nameWidth + COUNT_GAP + countWidth };
 }
+
+// Numbers as the page writes them, 382,386.
+const num = new Intl.NumberFormat("en").format;
 
 // A label's count: the taxa on screen (null: none can be, for a hidden rank)
 // and, in brackets, all the rank holds.
-const countText = (seen, total) =>
-  `${seen === null ? "–" : seen.toLocaleString("en")} (${total.toLocaleString("en")})`;
+const countText = (seen, total) => `${seen === null ? "–" : num(seen)} (${num(total)})`;
 
-// The angles, [start, end], of every node of the tree, and of its line
-// (`line`), whether or not it is drawn: by the layout where it places them,
-// else following one another from their parent's start, each as wide as its
-// tips. The same for each run of a node's children (`runStart`, `runEnd`),
-// from its first child's start to its last's end. And, to count a clade's
-// taxa without walking it:
-// the nodes numbered depth first (`pre`), so that a clade is numbers pre[x]
-// … end[x] - 1, and per ring the numbers of its nodes, in order (`atRing`).
+// The angles, [start, end], of every item of the tree, and its middle
+// (`mid`), whether or not it is drawn: by the layout where it places them,
+// else following one another from their parent's start, each as wide as
+// its tips; a run, from its first child's start to its last's end. And
+// where a node's line meets its ring (`line`): a leaf's in the middle of its
+// sector, any other's halfway between its first and last children's, in the
+// middle of the arc over them.
 function nodeSpans(t, { place, tipAngle }) {
-  const n = t.ring.length, a0 = new Float64Array(n), a1 = new Float64Array(n), line = new Float64Array(n);
-  const pre = new Uint32Array(n), end = new Uint32Array(n), order = [];
-  const atRing = Array.from({ length: t.maxRing[0] + 1 }, () => []);
-  [a0[0], a1[0], line[0]] = place.get(0);
-  for (const stack = [0]; stack.length;) {
-    const x = stack.pop();
-    pre[x] = order.length;
-    order.push(x);
-    atRing[t.ring[x]].push(pre[x]);
+  const n = t.ring.length, items = t.lo.length;
+  const a0 = new Float64Array(items), a1 = new Float64Array(items), mid = new Float64Array(items);
+  const line = new Float64Array(n);
+  [a0[0], a1[0]] = place.get(0);
+  for (let x = 0; x < n; x++) {   // parents first
     let cursor = a0[x];
     for (let k = t.first[x]; k < t.first[x + 1]; k++) {
       const c = t.kids[k], p = place.get(c);
       a0[c] = p ? p[0] : cursor;
-      line[c] = p ? p[2] : a0[c] + t.line[c] * tipAngle;
       a1[c] = cursor = p ? p[1] : cursor + t.tips[c] * tipAngle;
-      stack.push(c);
     }
   }
-  // a clade ends where the next node not in it starts: after its last child's
-  for (let j = order.length - 1; j >= 0; j--) {
-    const x = order[j];
-    end[x] = j + 1;
-    for (let k = t.first[x]; k < t.first[x + 1]; k++) end[x] = Math.max(end[x], end[t.kids[k]]);
+  for (let x = n - 1; x >= 0; x--) {   // children first
+    const k0 = t.first[x], k1 = t.first[x + 1];
+    line[x] = k0 === k1 ? (a0[x] + a1[x]) / 2 : (line[t.kids[k0]] + line[t.kids[k1 - 1]]) / 2;
   }
-  const runs = t.runFirst.length;
-  const runStart = new Float64Array(runs), runEnd = new Float64Array(runs);
-  for (let r = 0; r < runs; r++) [runStart[r], runEnd[r]] = [a0[t.kids[t.runFirst[r]]], a1[t.kids[t.runLast[r]]]];
-  return { a0, a1, line, runStart, runEnd, pre, end,
-    atRing: atRing.map((list) => Uint32Array.from(list)) };
+  for (let h = 0; h < items; h++) {
+    if (h >= n) {
+      a0[h] = a0[t.kids[t.runFirst[h - n]]];
+      a1[h] = a1[t.kids[t.runLast[h - n]]];
+    }
+    mid[h] = (a0[h] + a1[h]) / 2;
+  }
+  return { a0, a1, mid, line };
 }
 
 // When each item shows and when it opens (see treeBranches): the most room
@@ -617,30 +607,28 @@ function nodeSpans(t, { place, tipAngle }) {
 // by then, so that what shows or opens stays so and nothing shows before
 // the item it is in opens. Returns `shows`
 // and `opens`, per item, and `least`, where the last item shows or opens.
-function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
-  const n = t.ring.length, items = t.lo.length, TURN = 2 * Math.PI, { lo, hi } = t;
-  // per item: its sector, its line as a bundle (in the middle of the
-  // sector) and, for a node, once open (see treeStructure's `line`), the
-  // ring its lines start from (its node's) and the deepest it reaches, and
-  // the item it is a half of
-  const s0 = new Float64Array(items), s1 = new Float64Array(items), mid = new Float64Array(items);
-  const from = new Int16Array(items), deep = new Int16Array(items), up = new Int32Array(items).fill(-1);
-  for (let h = 0; h < items; h++) {
-    const node = h < n;
-    [s0[h], s1[h]] = node ? [a0[h], a1[h]] : [runStart[h - n], runEnd[h - n]];
-    mid[h] = (s0[h] + s1[h]) / 2;
-    deep[h] = node ? t.maxRing[h] : t.runMax[h - n];
-  }
-  for (const stack = [0]; stack.length;) {
-    const h = stack.pop(), f = h < n ? t.ring[h] : from[h];
-    for (const c of [lo[h], hi[h]]) {
-      if (c < 0) continue;
-      [from[c], up[c]] = [f, h];
-      stack.push(c);
-    }
-  }
+function treeOpenings(t, { a0: s0, a1: s1, mid, line }, radii) {
+  // per item (see treeStructure): its sector, its line as a bundle (in the
+  // middle of the sector) and, for a node, once open (see nodeSpans), the ring
+  // its lines start from and the deepest it reaches, and the item it is a
+  // half of
+  const n = t.ring.length, items = t.lo.length, { lo, hi, from, maxRing: deep, outer: up } = t;
   const shows = new Float64Array(items), opens = new Float64Array(items);
   shows[0] = Infinity;   // the root, which has no line
+  // Rooms within EPS of each other (in units of the outer radius, far below
+  // a pixel at any zoom) are equal: the rounding of their angles could put
+  // either first. Equal rooms go in order round the circle, so that which
+  // line takes the room first never turns on rounding.
+  const EPS = 1e-9;
+  const same = (q, k) => q === k || Math.abs(q - k) <= EPS;
+  const fits = (q, k) => q > k || same(q, k);   // whether room q is room k or more
+  // whether heap entry (ka, a) comes out before (kb, b): the most room
+  // first, equal rooms in order round the circle (then by number)
+  const ahead = (ka, a, kb, b) => {
+    if (!same(ka, kb)) return ka > kb;
+    const ma = mid[a < 0 ? ~a : a], mb = mid[b < 0 ? ~b : b];
+    return ma !== mb ? ma < mb : a < b;
+  };
 
   // The nearest a line at angle `qa`, from ring `qf` out to ring `qe`, comes
   // to the lines drawn outside item `out`, or waiting there from further in,
@@ -648,52 +636,66 @@ function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
   // shorter ends, past ring qf):
   // walking out from `out`, both ways round, through the items beside it,
   // nearest first, and only as far as could come nearer.
-  let qa = 0, qf = 0, qe = 0, best = Infinity, shift = 0, skip = -1;
+  let qa = 0, qf = 0, qe = 0, best = Infinity, skip = -1;
   const meet = (a, end) => {
     const q = Math.abs(qa - a) * radii[Math.min(qe, end)];
     if (q < best) best = q;
   };
-  // the lines in item x, all on one side of qa (dir -1: before it), shifted
-  // by `shift` round the circle; none nearer than its edge, at the least
-  // radius one of them beside the line could be measured at
-  const look = (x, dir) => {
-    if (x === skip) return;
-    if (!(shows[x] > 0)) {
-      // waiting for room: its place is kept from lines that start further out
-      if (x !== 0 && opens[up[x]] > 0 && from[x] < qf && deep[x] > qf) meet(mid[x] + shift, deep[x]);
-      return;
-    }
-    if (from[x] >= qe || deep[x] <= qf) return;   // none beside it
-    const r = radii[Math.min(qe, Math.max(qf, from[x]) + 1)];
-    if (Math.abs(qa - (dir < 0 ? s1[x] : s0[x]) - shift) * r >= best) return;
-    if (!(opens[x] > 0)) {   // one line, a bundle (none for the root)
-      if (x !== 0) meet(mid[x] + shift, deep[x]);
-      return;
-    }
-    if (x < n && t.ring[x] > qf) meet(line[x] + shift, t.ring[x]);   // a node's own line
+  // the items to look into, the next on top, and x's halves onto it, the
+  // near one on top (dir -1: the near one is before the far one)
+  const stack = new Int32Array(items);
+  let top = 0;
+  const halves = (x, dir) => {
     const near = dir < 0 ? hi[x] : lo[x], far = dir < 0 ? lo[x] : hi[x];
-    if (near >= 0) look(near, dir);
-    if (far >= 0) look(far, dir);
+    if (far >= 0) stack[top++] = far;
+    if (near >= 0) stack[top++] = near;
+  };
+  // the lines in the items on the stack, all on one side of qa (dir -1:
+  // before it); none in an item nearer than its edge, at the least radius one of them beside the line could be
+  // measured at
+  const look = (dir) => {
+    while (top) {
+      const x = stack[--top];
+      if (x === skip) continue;
+      if (!(shows[x] > 0)) {
+        // waiting for room: its place is kept from lines that start further out
+        if (opens[up[x]] > 0 && from[x] < qf && deep[x] > qf) meet(mid[x], deep[x]);
+        continue;
+      }
+      if (from[x] >= qe || deep[x] <= qf) continue;   // none beside it
+      const r = radii[Math.min(qe, Math.max(qf, from[x]) + 1)];
+      if (Math.abs(qa - (dir < 0 ? s1[x] : s0[x])) * r >= best) continue;
+      if (!(opens[x] > 0)) {   // one line, a bundle
+        meet(mid[x], deep[x]);
+        continue;
+      }
+      if (x < n && t.ring[x] > qf) meet(line[x], t.ring[x]);   // a node's own line
+      halves(x, dir);
+    }
   };
   const nearest = (out, a, f, e) => {
-    qa = a;
     qf = f;
     qe = e;
     best = Infinity;
     for (let dir = -1; dir <= 1; dir += 2) {
-      shift = 0;
+      qa = a;
       let x = out;
       while (x !== 0) {
         const p = up[x], beside = dir < 0 ? (x === hi[p] ? lo[p] : -1) : (x === lo[p] ? hi[p] : -1);
-        if (beside >= 0) look(beside, dir);
+        if (beside >= 0) {
+          stack[top++] = beside;
+          look(dir);
+        }
         if (Math.abs(qa - (dir < 0 ? s0[p] : s1[p])) * radii[qf + 1] >= best) break;
         x = p;
       }
-      // round past the top, from the circle's far end
+      // round past the top, to the circle's far end: the root's halves, the
+      // line seen a turn further round
       if (x !== 0) continue;
-      shift = dir < 0 ? -TURN : TURN;
+      qa = dir < 0 ? a + TURN : a - TURN;
       skip = out;
-      look(0, dir);
+      halves(0, dir);
+      look(dir);
       skip = -1;
     }
     return best;
@@ -711,35 +713,38 @@ function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
     return Math.min(own, Math.max(halfRoom[0], halfRoom[1]));
   };
 
-  // what may show or open next, the most room first (a binary heap of
-  // items, an item to show stored as ~item)
-  const keys = [], ids = [];
+  // what may show or open next, the most room first: a binary heap of
+  // items, an item to show stored as ~item (an item is in it once at most,
+  // to show or, once shown, to open)
+  const keys = new Float64Array(items), ids = new Int32Array(items);
+  let size = 0;
   const push = (h, k) => {
-    let i = keys.length;
-    keys.push(k);
-    ids.push(h);
+    let i = size++;
     while (i > 0) {
       const p = (i - 1) >> 1;
-      if (keys[p] >= k) break;
-      [keys[i], ids[i]] = [keys[p], ids[p]];
+      if (!ahead(k, h, keys[p], ids[p])) break;
+      keys[i] = keys[p];
+      ids[i] = ids[p];
       i = p;
     }
-    [keys[i], ids[i]] = [k, h];
+    keys[i] = k;
+    ids[i] = h;
   };
+  // (the top, keys[0] and ids[0], taken off)
   const pop = () => {
-    const top = [keys[0], ids[0]], k = keys.pop(), h = ids.pop();
-    if (!keys.length) return top;
+    const k = keys[--size], h = ids[size];
     let i = 0;
     for (;;) {
       let c = 2 * i + 1;
-      if (c >= keys.length) break;
-      if (c + 1 < keys.length && keys[c + 1] > keys[c]) c++;
-      if (keys[c] <= k) break;
-      [keys[i], ids[i]] = [keys[c], ids[c]];
+      if (c >= size) break;
+      if (c + 1 < size && ahead(keys[c + 1], ids[c + 1], keys[c], ids[c])) c++;
+      if (!ahead(keys[c], ids[c], k, h)) break;
+      keys[i] = keys[c];
+      ids[i] = ids[c];
       i = c;
     }
-    [keys[i], ids[i]] = [k, h];
-    return top;
+    keys[i] = k;
+    ids[i] = h;
   };
   // a shown item that can open: at most when the item it is in did, which
   // its turn will tell
@@ -748,12 +753,12 @@ function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
   };
   canOpen(0, Infinity);
   let least = Infinity;
-  while (keys.length) {
-    const [k, id] = pop();
-    const h = id < 0 ? ~id : id;
+  while (size) {
+    const k = keys[0], id = ids[0], h = id < 0 ? ~id : id;
+    pop();
     // lines drawn since may have come nearer: then it waits its turn again
     const q = id < 0 ? showRoom(h) : openRoom(h);
-    if (q < k * (1 - 1e-12)) {
+    if (!fits(q, k)) {
       push(id, q);
       continue;
     }
@@ -764,13 +769,14 @@ function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
       continue;
     }
     opens[h] = k;
-    // its halves (their room from openRoom, just now): the roomier shows,
-    // and the other too if it has the room beside it, else it waits for it
-    const [a, b] = halfRoom[0] >= halfRoom[1] ? [lo[h], hi[h]] : [hi[h], lo[h]];
+    // its halves (their room from openRoom, just now): the roomier shows
+    // (the first round the circle if equal), and the other too if it has the
+    // room beside it, else it waits for it
+    const [a, b] = halfRoom[1] > halfRoom[0] && !same(halfRoom[0], halfRoom[1]) ? [hi[h], lo[h]] : [lo[h], hi[h]];
     shows[a] = k;
     if (b >= 0) {
       const r = Math.min(halfRoom[a === lo[h] ? 1 : 0], Math.abs(mid[a] - mid[b]) * radii[Math.min(deep[a], deep[b])]);
-      if (r >= k * (1 - 1e-12)) shows[b] = k;
+      if (fits(r, k)) shows[b] = k;
       else push(~b, r);
     }
     canOpen(a, k);
@@ -779,9 +785,9 @@ function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
   return { shows, opens, least };
 }
 
-// How many of the sorted `list` are below v.
-function below(list, v) {
-  let lo = 0, hi = list.length;
+// How many of the sorted `list` are below v; with lo and hi, the index of
+// the first of list[lo] … list[hi - 1] not below v (hi if none).
+function below(list, v, lo = 0, hi = list.length) {
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (list[mid] < v) lo = mid + 1; else hi = mid;
@@ -797,54 +803,57 @@ function below(list, v) {
 // lies under a cover, is skipped; one whose box is in the window clear of
 // every cover is counted without walking it; with the whole circle so,
 // every taxon of the tree is.
-function onScreen(t, layout, R, radii, win, w, h, covers) {
+function onScreen(t, { a0, a1, line }, R, radii, win, w, h, covers) {
   const counts = new Uint32Array(radii.length);
   // where a box [x0, y0, x1, y1] is: 1 in sight, -1 out of it, 0 both
   const sight = (x0, y0, x1, y1) => {
     if (x1 < 0 || x0 > w || y1 < 0 || y0 > h) return -1;
     let clear = x0 >= 0 && x1 <= w && y0 >= 0 && y1 <= h;
-    for (const [cx0, cy0, cx1, cy1] of covers) {
-      if (x0 >= cx0 && x1 <= cx1 && y0 >= cy0 && y1 <= cy1) return -1;
-      if (x1 >= cx0 && x0 <= cx1 && y1 >= cy0 && y0 <= cy1) clear = false;
+    for (let i = 0; i < covers.length; i++) {
+      const c = covers[i];
+      if (x0 >= c[0] && x1 <= c[2] && y0 >= c[1] && y1 <= c[3]) return -1;
+      if (x1 >= c[0] && x0 <= c[2] && y1 >= c[1] && y0 <= c[3]) clear = false;
     }
     return clear ? 1 : 0;
   };
-  const [X, Y] = win.point(0, 0), kR = view.k * R;
+  // (the points as win.moveTo puts them)
+  const { k, X, Y } = win, kR = k * R;
   if (sight(X - kR, Y - kR, X + kR, Y + kR) > 0) {
-    for (let i = 0; i < t.ring.length; i++) if (t.ring[i] >= 0) counts[t.ring[i]]++;
+    t.atRing.forEach((rows, ring) => (counts[ring] = rows.length));
     return counts;
   }
-  const { a0, a1, line, pre, end, atRing } = layout.spans;
   // the sector's box, from its corners and the outer arc's points furthest
   // up, right, down and left: where it is (see sight)
-  const QUARTER = Math.PI / 2;
+  const QUARTER = TURN / 4;
   const boxIn = (x) => {
-    const r0 = radii[t.ring[x]] * R, r1 = radii[t.maxRing[x]] * R;
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    const add = ([px, py]) => {
+    const kr0 = k * (radii[t.ring[x]] * R), kr1 = k * (radii[t.maxRing[x]] * R);
+    const sa = Math.sin(a0[x]), ca = Math.cos(a0[x]), sb = Math.sin(a1[x]), cb = Math.cos(a1[x]);
+    // from the centre, y up
+    let x0 = Math.min(kr0 * sa, kr0 * sb, kr1 * sa, kr1 * sb), x1 = Math.max(kr0 * sa, kr0 * sb, kr1 * sa, kr1 * sb);
+    let y0 = Math.min(kr0 * ca, kr0 * cb, kr1 * ca, kr1 * cb), y1 = Math.max(kr0 * ca, kr0 * cb, kr1 * ca, kr1 * cb);
+    for (let a = Math.ceil(a0[x] / QUARTER) * QUARTER; a < a1[x]; a += QUARTER) {
+      const px = kr1 * Math.sin(a), py = kr1 * Math.cos(a);
       x0 = Math.min(x0, px); x1 = Math.max(x1, px);
       y0 = Math.min(y0, py); y1 = Math.max(y1, py);
-    };
-    add(win.point(r0, a0[x])); add(win.point(r0, a1[x]));
-    add(win.point(r1, a0[x])); add(win.point(r1, a1[x]));
-    for (let a = Math.ceil(a0[x] / QUARTER) * QUARTER; a < a1[x]; a += QUARTER) add(win.point(r1, a));
-    return sight(x0, y0, x1, y1);
+    }
+    return sight(X + x0, Y - y1, X + x1, Y - y0);
   };
   for (const stack = [0]; stack.length;) {
     const x = stack.pop(), r = radii[t.ring[x]] * R;
     // past the window, and so is everything below
-    if (r > win.rMax || radii[t.maxRing[x]] * R < win.rMin || !win.spans(a0[x], a1[x])) continue;
+    if (!win.meets(r, radii[t.maxRing[x]] * R, a0[x], a1[x])) continue;
     const box = t.first[x] < t.first[x + 1] ? boxIn(x) : 0;
     if (box < 0) continue;
     if (box > 0) {
+      // the clade's rows, x … end[x] - 1
       for (let ring = t.ring[x]; ring <= t.maxRing[x]; ring++) {
-        counts[ring] += below(atRing[ring], end[x]) - below(atRing[ring], pre[x]);
+        counts[ring] += below(t.atRing[ring], t.end[x]) - below(t.atRing[ring], x);
       }
       continue;
     }
-    const [px, py] = win.point(r, line[x]);
+    const px = X + k * r * Math.sin(line[x]), py = Y - k * r * Math.cos(line[x]);
     if (sight(px, py, px, py) > 0) counts[t.ring[x]]++;
-    for (let k = t.first[x]; k < t.first[x + 1]; k++) stack.push(t.kids[k]);
+    for (let j = t.first[x]; j < t.first[x + 1]; j++) stack.push(t.kids[j]);
   }
   return counts;
 }
@@ -855,27 +864,25 @@ function onScreen(t, layout, R, radii, win, w, h, covers) {
 // Working out the openings takes a few hundred ms: while the gaps or the
 // rings keep changing (a slider dragged), the last ones stand in, and they
 // are worked out again once the sliders have stayed put for a moment.
-let layoutKept = {};
+// Returns { spans, openings }.
+let kept = {}, changed = 0, timer;   // changed: when the rings or gaps last did
 function layoutOf(structure, radii) {
-  const kept = layoutKept;
   if (kept.structure !== structure || kept.gapShare !== settings.gapShare) {
-    const layout = treeLayout(structure);
-    layout.spans = nodeSpans(structure, layout);
-    if (kept.structure === structure) layout.openings = kept.layout.openings;
-    layoutKept = { structure, gapShare: settings.gapShare, layout, changed: kept.changed };
+    const spans = nodeSpans(structure, treeLayout(structure, settings.gapShare));
+    kept = { structure, gapShare: settings.gapShare, spans, openings: kept.structure === structure ? kept.openings : null };
   }
-  const { layout } = layoutKept, key = [settings.gapShare, ...radii].join();
-  if (layoutKept.key !== key) {
-    if (layout.openings && performance.now() - layoutKept.changed < 300) {
-      clearTimeout(layoutKept.timer);
-      layoutKept.timer = setTimeout(update, 300);
+  const key = radii.join();   // (a new layout has none)
+  if (kept.key !== key) {
+    if (kept.openings && performance.now() - changed < 300) {
+      clearTimeout(timer);
+      timer = setTimeout(update, 300);
     } else {
-      layout.openings = treeOpenings(structure, layout.spans, radii);
-      layoutKept.key = key;
+      kept.openings = treeOpenings(structure, kept.spans, radii);
+      kept.key = key;
     }
-    layoutKept.changed = performance.now();
+    changed = performance.now();
   }
-  return layout;
+  return kept;
 }
 
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
@@ -889,8 +896,11 @@ let deepest = 0;   // twice the zoom where every taxon has a line of its own (se
 // is off screen, at angles from aMin over aSpan (radians clockwise from the
 // top; the whole turn otherwise). `spans(start, end)`: whether the angles
 // from start to end meet the window's; `clip(start, end)`: the parts that
-// do. `point(r, a)`: where r from the centre at angle a is on screen, in
-// screen px. The tree is drawn from these points, worked out in double
+// do; `meets(r0, r1, start, end)`: whether the band from r0 to r1 from the
+// centre, at those angles, meets the window. `moveTo(path, r, a)` and
+// `lineTo(path, r, a)`: to where r from the centre at angle a is on screen,
+// in screen px: X + k r sin a, Y - k r cos a, (X, Y) the centre on screen
+// and k the zoom. The tree is drawn from these points, worked out in double
 // precision and all near the screen, so it stays exact at any zoom: world px
 // scaled by the canvas would lose precision deep in a zoom in browsers that
 // draw in single precision.
@@ -900,7 +910,6 @@ function viewWindow(w, h, cx, cy) {
   const y0 = (-m - view.y) / view.k - cy, y1 = (h + m - view.y) / view.k - cy;
   const rMin = Math.hypot(Math.max(x0, 0, -x1), Math.max(y0, 0, -y1));
   const rMax = Math.hypot(Math.max(-x0, x1), Math.max(-y0, y1));
-  const TURN = 2 * Math.PI;
   let aMin = 0, aSpan = TURN;
   if (rMin > 0) {
     // the corners seen from the centre, all within half a turn of the middle
@@ -925,21 +934,29 @@ function viewWindow(w, h, cx, cy) {
     if (e >= TURN) parts.push([aMin, aMin + Math.min(e - TURN, aSpan)]);   // coming round again
     return parts;
   };
-  const X = view.k * cx + view.x, Y = view.k * cy + view.y;   // the centre on screen
-  const point = (r, a) => [X + view.k * r * Math.sin(a), Y - view.k * r * Math.cos(a)];
-  return { rMin, rMax, spans, clip, point };
+  const meets = (r0, r1, start, end) => r0 <= rMax && r1 >= rMin && spans(start, end);
+  const k = view.k, X = k * cx + view.x, Y = k * cy + view.y;
+  const moveTo = (path, r, a) => path.moveTo(X + k * r * Math.sin(a), Y - k * r * Math.cos(a));
+  const lineTo = (path, r, a) => path.lineTo(X + k * r * Math.sin(a), Y - k * r * Math.cos(a));
+  return { rMin, rMax, spans, clip, meets, moveTo, lineTo, k, X, Y };
 }
 // Where the last drawing put each caption label, in screen px.
 let captionHits = [];
+// The caption's measurements (see measureCaption), kept until the fonts load.
+let caption = null;
 
-// allRanks: every rank present, for the caption; ranks: the shown ones, for
-// the rings and the tree (radii: theirs). The canvas fills the window, the
-// panel floating over it in `panelBox` (its bounding rectangle).
-function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
+// allRanks: every rank present, for the caption and, those with a ring, the
+// rings and the tree (radii: theirs); the tree's `layout` (see layoutOf).
+// The canvas fills the window, the panel floating over it in `panelBox` (its
+// bounding rectangle).
+function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
+  // (sizing the canvas resets it, even to the size it has)
+  if (canvas.width !== Math.trunc(w * dpr) || canvas.height !== Math.trunc(h * dpr)) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
   const ctx = canvas.getContext("2d");
   // everything in screen px (see viewWindow)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -949,10 +966,9 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   // right and the panel on the left: the caption has one label per row, in
   // rank order from the top down (kingdom on the first row).
   const margin = 24;
-  const labels = measureLabels(ctx, allRanks);
-  const lineH = LABEL_SIZE * LINE_HEIGHT + ROW_GAP;
-  const captionW = Math.max(...labels.map((lab) => lab.nameWidth)) + COUNT_GAP +
-    Math.max(...labels.map((lab) => lab.countWidth));
+  caption ??= measureCaption(ctx, allRanks);
+  const { rows, baseline, width: captionW } = caption;
+  const rowH = LABEL_SIZE * LINE_HEIGHT, lineH = rowH + ROW_GAP;
   // (at least a pixel: a window too small for the circle must not make it
   // negative, which the canvas refuses to draw)
   const R = Math.max(1, Math.min(w, h) / 2 - margin);
@@ -963,9 +979,7 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   // is drawn faded rather than thinner)
   if (settings.showRanks) {
     const rings = new Path2D();
-    for (const r of radii) {
-      if (r > 0 && r * R >= win.rMin && r * R <= win.rMax) addArc(rings, win, r * R, 0, 2 * Math.PI);
-    }
+    for (const r of radii) addArc(rings, win, r * R, 0, TURN);
     ctx.strokeStyle = `rgba(0, 0, 0, ${settings.ringOpacity})`;
     ctx.lineWidth = settings.rankWidth;
     ctx.stroke(rings);
@@ -977,7 +991,7 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   // bottom, or to above the panel when that comes first and reaches under
   // the caption; at most CAPTION_MAX_H tall, centred on the circle's centre
   // as far as that span allows (rows never closer than lineH)
-  const rowH = labels[0].height, n = allRanks.length;
+  const n = allRanks.length;
   const x = w - margin - captionW;
   const captionEnd = panelBox.right > x - 10 ? Math.min(cy + R, panelBox.top - margin) : cy + R;
   const spanH = Math.min(captionEnd - (cy - R), CAPTION_MAX_H);
@@ -990,19 +1004,17 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   // (wherever the zoom puts it) up to its label's row and across to the label:
   // with the outer rings further right and their labels lower, none crosses.
   // In screen px, like the caption.
-  const ringOf = new Map(ranks.map((rank, j) => [rank.level, j]));
   const drawLeaders = () => {
     ctx.strokeStyle = `rgba(0, 0, 0, ${settings.leaderOpacity})`;
     ctx.lineWidth = settings.rankWidth;
     allRanks.forEach((rank, i) => {
       // no ring to lead from: a hidden rank (the root's leads from the centre)
       if (rank.hidden) return;
-      const sx = view.k * (cx + radii[ringOf.get(rank.level)] * R) + view.x, sy = view.k * cy + view.y;
-      const y = rowY(i) + labels[i].height / 2;
+      const sx = win.X + win.k * radii[rank.ring] * R, y = rowY(i) + rowH / 2;
       ctx.beginPath();
-      ctx.moveTo(sx, sy);
+      ctx.moveTo(sx, win.Y);
       ctx.lineTo(sx, y);
-      ctx.lineTo(x + labels[i].indent - LABEL_PAD, y);
+      ctx.lineTo(x + rows[i].indent - LABEL_PAD, y);
       ctx.stroke();
     });
   };
@@ -1010,31 +1022,29 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   // the leaders behind the tree, like the rings
   if (settings.showRanks) drawLeaders();
   const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
-  const layout = layoutOf(structure, radii);
   // twice the zoom where every taxon has a line of its own (see maxZoom)
   deepest = layout.openings.least > 0 ? (2 * settings.lineGap) / (R * layout.openings.least) : 0;
   if (settings.showTree) {
     // the branches at this zoom, walked only where some of them may show: a
     // line needs a line gap of room on screen
-    const seen = (from, to, start, end) => radii[from] * R <= win.rMax && radii[to] * R >= win.rMin &&
-      win.spans(start, end);
+    const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
     const branches = treeBranches(structure, layout.spans, layout.openings, settings.lineGap / (R * view.k), seen);
-    drawTree(ctx, branches, R, radii, colorOf, win);
+    // the root's rank hidden, its lines from the centre are left out: the
+    // others start at the first ring, leaving the middle empty
+    drawTree(ctx, branches, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0);
   }
 
   // the taxa on screen, out from under the panel and the caption (when
-  // shown), per rank shown (ringOf: its ring)
+  // shown), per ring
   const covers = [[panelBox.left, panelBox.top, panelBox.right, panelBox.bottom]];
   if (settings.showRanks) covers.push([backing[0], backing[1], backing[0] + backing[2], backing[1] + backing[3]]);
-  const shownCounts = onScreen(structure, layout, R, radii, win, w, h, covers);
+  const shownCounts = onScreen(structure, layout.spans, R, radii, win, w, h, covers);
 
-  // The lines of context, centred over and under the circle (in the window),
-  // the figures they share in the same order: over it, the view (the taxa
-  // on screen, as the caption counts them, all accepted, the tree drawing no
-  // synonyms nor unchecked names; the ranks and groups shown; the zoom),
-  // under it, WFO (the release and its DOI; its names by status, which add
-  // up to all it lists; its ranks and groups).
-  const num = (v) => v.toLocaleString("en");
+  // The lines of context, centred over and under the circle (in the window;
+  // see wfoInfo for the one under it): over it, the view (the taxa on
+  // screen, as the caption counts them, all accepted, the tree drawing no
+  // synonyms nor unchecked names; the ranks and groups shown; the zoom).
+  // Both measured at once, then both placed.
   const groupsShown = data.inf.groups.filter((name) => !settings.hiddenGroups.has(name)).length;
   viewInfo.textContent = [
     `${num(shownCounts.reduce((sum, c) => sum + c, 0))} taxa`,
@@ -1043,17 +1053,9 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
     `${groupsShown} of ${data.inf.groups.length} groups`,
     `zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`,
   ].join(" · ");
-  viewInfo.style.top = `${Math.max(cy - R - 8 - viewInfo.offsetHeight, 8)}px`;
-  const [release, doi] = data.inf.source.split(/,\s*/);
-  wfoInfo.textContent = [
-    release, doi,
-    `${num(data.inf.names.accepted)} accepted taxa`,
-    `${num(data.inf.names.synonym)} synonyms`,
-    `${num(data.inf.names.unchecked)} unchecked`,
-    `${allRanks.length} ranks`,
-    `${data.inf.groups.length} groups`,
-  ].join(" · ");
-  wfoInfo.style.top = `${Math.min(cy + R + 8, h - 8 - wfoInfo.offsetHeight)}px`;
+  const viewH = viewInfo.offsetHeight, wfoH = wfoInfo.offsetHeight;
+  viewInfo.style.top = `${Math.max(cy - R - 8 - viewH, 8)}px`;
+  wfoInfo.style.top = `${Math.min(cy + R + 8, h - 8 - wfoH)}px`;
 
   captionHits = [];
   if (!settings.showRanks) return;
@@ -1074,19 +1076,18 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   // names and counts on one baseline, whatever their fonts
   ctx.textBaseline = "alphabetic";
   ctx.lineWidth = 0.75;
-  labels.forEach((lab, i) => {
-    const rank = allRanks[i], lx = x + lab.indent, y = rowY(i);
-    const by = y + lab.baseline - LABEL_BOX;   // sitting on the baseline
+  rows.forEach((row, i) => {
+    const rank = allRanks[i], lx = x + row.indent, y = rowY(i);
+    const by = y + baseline - LABEL_BOX;   // sitting on the baseline
     ctx.fillStyle = ctx.strokeStyle = rank.hidden ? HIDDEN_GREY : BLACK;
     ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
-    ctx.font = lab.font;
+    ctx.font = row.font;
     ctx.textAlign = "left";
-    ctx.fillText(lab.name, lx + LABEL_BOX + BOX_PAD, y + lab.baseline);
-    ctx.font = lab.countFont;
+    ctx.fillText(rank.name, lx + LABEL_BOX + BOX_PAD, y + baseline);
+    ctx.font = COUNT_FONT;
     ctx.textAlign = "right";
-    const ring = ringOf.get(rank.level);
-    ctx.fillText(countText(ring === undefined ? null : shownCounts[ring], rank.count), x + captionW, y + lab.baseline);
-    captionHits.push({ name: rank.name, root: i === 0, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + lab.height });
+    ctx.fillText(countText(rank.ring === undefined ? null : shownCounts[rank.ring], rank.count), x + captionW, y + baseline);
+    captionHits.push({ rank, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + rowH });
   });
 }
 
@@ -1113,108 +1114,74 @@ function buildControls(panel, onChange, lists) {
   panel.append(header);
 
   let section;   // where the next row goes
-  // kind: "check" (the box before its label), "slider" or "list" (the label
-  // above its choices)
-  const add = (kind, labelText, input, output) => {
-    const group = document.createElement("div");
-    group.className = `control ${kind}`;
-    const label = document.createElement("label");
-    label.textContent = labelText;
-    label.htmlFor = input.id;
-    if (kind === "check") group.append(input, label);
-    else if (labelText) group.append(label, input);
-    else group.append(input);
-    if (output) group.append(output);
-    section.append(group);
-  };
   const syncs = [];         // checkboxes that follow settings changed elsewhere
   const refresh = () => { for (const sync of syncs) sync(); };
   const changed = () => { refresh(); onChange(); };
+  // a list's choice: its button (an input of `type`) before its text
+  const choice = (list, type, text) => {
+    const label = document.createElement("label"), box = Object.assign(document.createElement("input"), { type });
+    label.append(box, text);
+    list.append(label);
+    return [box, label];
+  };
+  // show (ticked) or hide each of `names`, in the Set settings[key]
+  const show = (key, names, shown) => { for (const name of names) settings[key][shown ? "delete" : "add"](name); };
   for (const c of CONTROLS) {
     if (c.section) {
       section = document.createElement("section");
+      if (c.below || panel.lastElementChild === header) section.className = "below";
       section.append(Object.assign(document.createElement("h2"), { textContent: c.section }));
-      if (c.below || panel.lastElementChild === header) {
-        // the section (or title) before and this one, stacked in one column
-        let stack = panel.lastElementChild;
-        if (!stack.classList.contains("stack")) {
-          const before = stack;
-          stack = Object.assign(document.createElement("div"), { className: "stack" });
-          before.replaceWith(stack);
-          stack.append(before);
-        }
-        stack.append(section);
-      } else panel.append(section);
+      panel.append(section);
     }
-    let input, output;
+    // kind: "check" (the box before its label), "slider" or "list" (the label
+    // above its choices)
+    let input, output, kind = "list";
+    if (c.options || c.types || c.hides) input = Object.assign(document.createElement("span"), { className: "choices" });
     if (c.options) {
       // all the choices in view, one radio button each
-      input = document.createElement("span");
-      input.className = "choices";
       for (const [value, text] of c.options) {
-        const choice = document.createElement("label");
-        const radio = Object.assign(document.createElement("input"), { type: "radio", name: c.key, value });
-        radio.checked = settings[c.key] === value;
+        const [radio] = choice(input, "radio", text);
+        Object.assign(radio, { name: c.key, value, checked: settings[c.key] === value });
         radio.addEventListener("change", () => { settings[c.key] = value; changed(); });
-        choice.append(radio, text);
-        input.append(choice);
       }
     } else if (c.types) {
       // the first rank, the root's, is never hidden, so it is left out
-      input = document.createElement("span");
-      input.className = "choices";
       for (const [text, test] of c.types) {
         const members = lists.ranks.slice(1).filter(test);
         if (!members.length) continue;
-        const choice = document.createElement("label");
-        const box = Object.assign(document.createElement("input"), { type: "checkbox" });
-        box.addEventListener("change", () => {
-          for (const name of members) {
-            if (box.checked) settings[c.key].delete(name);
-            else settings[c.key].add(name);
-          }
-          changed();
-        });
+        const [box] = choice(input, "checkbox", text);
+        box.addEventListener("change", () => { show(c.key, members, box.checked); changed(); });
         syncs.push(() => {
           const hidden = members.filter((name) => settings[c.key].has(name)).length;
           box.checked = hidden === 0;
           box.indeterminate = hidden > 0 && hidden < members.length;
         });
-        choice.append(box, text);
-        input.append(choice);
       }
     } else if (c.hides) {
       // one checkbox per name, all in view; the last one ticked stays ticked
-      input = document.createElement("span");
-      input.className = "choices";
-      for (const name of lists[c.hides]) {
-        const choice = document.createElement("label");
-        const box = Object.assign(document.createElement("input"), { type: "checkbox" });
+      lists[c.hides].forEach((name, i) => {
+        const [box, label] = choice(input, "checkbox", name);
         box.checked = !settings[c.key].has(name);
         box.addEventListener("change", () => {
           const others = lists[c.hides].filter((other) => other !== name);
           if (!box.checked && others.every((other) => settings[c.key].has(other))) { box.checked = true; return; }
-          if (box.checked) settings[c.key].delete(name);
-          else settings[c.key].add(name);
+          show(c.key, [name], box.checked);
           changed();
         });
-        choice.append(box, name);
         if (lists.colors?.[c.hides]) {
           // the name in the group's color while the groups are colored (grey
           // when unticked, as any)
-          const color = lists.colors[c.hides][lists[c.hides].indexOf(name)];
-          syncs.push(() => (choice.style.color = settings.colorGroups && box.checked ? color : ""));
+          const color = lists.colors[c.hides][i];
+          syncs.push(() => (label.style.color = settings.colorGroups && box.checked ? color : ""));
         }
-        input.append(choice);
-      }
+      });
     } else if (c.min === undefined) {
-      input = document.createElement("input");
-      input.type = "checkbox";
-      input.checked = settings[c.key];
+      kind = "check";
+      input = Object.assign(document.createElement("input"), { type: "checkbox", checked: settings[c.key] });
       input.addEventListener("change", () => { settings[c.key] = input.checked; changed(); });
     } else {
-      input = document.createElement("input");
-      input.type = "range";
+      kind = "slider";
+      input = Object.assign(document.createElement("input"), { type: "range" });
       let toValue = (s) => s;
       if (c.log) {
         const ratio = Math.log(c.max / c.min);
@@ -1233,7 +1200,13 @@ function buildControls(panel, onChange, lists) {
       });
     }
     input.id = c.key;
-    add(c.options || c.types || c.hides ? "list" : c.min === undefined ? "check" : "slider", c.label, input, output);
+    const row = Object.assign(document.createElement("div"), { className: `control ${kind}` });
+    const label = Object.assign(document.createElement("label"), { textContent: c.label, htmlFor: c.key });
+    if (kind === "check") row.append(input, label);
+    else if (c.label) row.append(label, input);
+    else row.append(input);
+    if (output) row.append(output);
+    section.append(row);
   }
   refresh();
 
@@ -1286,8 +1259,7 @@ async function saveSettings() {
   return false;
 }
 
-await loadSettings();
-const data = await load();
+const [, data] = await Promise.all([loadSettings(), load()]);
 const canvas = document.getElementById("tree");
 // Saved settings may name ranks or groups this data lacks, or hide every
 // group: keep only the names it has, and at least one group shown.
@@ -1328,14 +1300,27 @@ const update = () => {
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
-    const allRanks = presentRanks(data), ranks = allRanks.filter((rank, i) => i === 0 || !rank.hidden);
+    const allRanks = presentRanks(data), ranks = allRanks.filter((rank) => rank.ring !== undefined);
     const key = ranks.map((rank) => rank.level).join() + "|" + [...settings.hiddenGroups].sort().join();
-    if (key !== structureOf) [structure, structureOf] = [treeStructure(data, ranks), key];
-    draw(canvas, allRanks, ranks, ringRadii(ranks), structure, panel.getBoundingClientRect());
+    if (key !== structureOf) [structure, structureOf] = [treeStructure(data, ranks, settings.hiddenGroups), key];
+    const radii = ringRadii(ranks);
+    draw(canvas, allRanks, radii, structure, layoutOf(structure, radii), panel.getBoundingClientRect());
   });
 };
 const panel = document.getElementById("controls");
 const viewInfo = document.getElementById("view-info"), wfoInfo = document.getElementById("wfo-info");
+// the line of context under the circle (see draw): WFO, the release and its
+// DOI; its names by status, which add up to all it lists; its ranks and
+// groups
+const [release, doi] = data.inf.source.split(/,\s*/);
+wfoInfo.textContent = [
+  release, doi,
+  `${num(data.inf.names.accepted)} accepted taxa`,
+  `${num(data.inf.names.synonym)} synonyms`,
+  `${num(data.inf.names.unchecked)} unchecked`,
+  `${presentRanks(data).length} ranks`,
+  `${data.inf.groups.length} groups`,
+].join(" · ");
 const refreshControls = buildControls(panel, update,
   { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
 update();
@@ -1343,10 +1328,9 @@ window.addEventListener("resize", update);
 // the panel can grow or shrink: keep the caption clear of it
 new ResizeObserver(update).observe(panel);
 // the canvas draws in the fallback font until its own faces have loaded,
-// which nothing else asks for: ask, then draw (and measure) again
-Promise.all([`${LABEL_SIZE}px ${FONT_FAMILY}`, `600 ${LABEL_SIZE}px ${FONT_FAMILY}`,
-  `${LABEL_SIZE}px ${MONO_FAMILY}`].map((font) => document.fonts.load(font)))
-  .then(update, () => {});
+// which nothing else asks for: ask, then measure and draw again
+Promise.all([NAME_FONT, MAIN_FONT, COUNT_FONT].map((font) => document.fonts.load(font)))
+  .then(() => { caption = null; update(); }, () => {});
 
 // Two-finger scroll or pinch zooms around the pointer, dragging pans,
 // double-click resets; clicking a caption label shows or hides its rank. Chrome and Firefox report a pinch as a wheel event with
@@ -1403,9 +1387,7 @@ const labelAt = (e) =>
 canvas.addEventListener("click", (e) => {
   const hit = dragged ? null : labelAt(e);
   if (!hit) return;
-  if (hit.root) settings.showRoot = !settings.showRoot;
-  else if (settings.hiddenRanks.has(hit.name)) settings.hiddenRanks.delete(hit.name);
-  else settings.hiddenRanks.add(hit.name);
+  hit.rank.toggle();
   refreshControls();   // the rank types follow
   update();
 });
