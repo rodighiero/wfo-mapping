@@ -1,5 +1,6 @@
 {
   "lineWidth": 0.4,
+  "hoverWidth": 1,
   "mainGap": 2,
   "ringSpacing": "usageArea",
   "innerRadius": 0.2,
