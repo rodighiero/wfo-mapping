@@ -3,7 +3,8 @@
 // left empty unless shown (its lines then reach in to it), and the tree
 // starts at the inner ring, the rings out to the rim
 // spaced in one of several ways (see ringRadii). Every taxon sits on its
-// rank's ring; the circle is shared out by tips, so a clade's slice is
+// rank's ring, its line meeting the ring in the middle of the arc over its
+// children; the circle is shared out by tips, so a clade's slice is
 // proportional to its size, and each clade's children go largest first (see
 // ladderOrder). Clades too narrow to show are merged into bundles inside
 // their parent, which zooming in opens (see treeBranches), and gaps between
@@ -232,8 +233,11 @@ function ringRadii(ranks) {
 }
 
 // The tree over the shown ranks: per node its ring and the deepest ring in
-// its subtree, its tips, and its children in drawing order (see
-// ladderOrder). Rows are in tree order (parents first, each clade
+// its subtree, its tips, where its line meets its ring (`line`, in tips from
+// the start of its sector, its children following one another from there:
+// a leaf's in its middle, any other's halfway between its first and last
+// children's, in the middle of the arc over them), and its children in
+// drawing order (see ladderOrder). Rows are in tree order (parents first, each clade
 // contiguous); row 0 is the root. A node at a rank not in `ranks` is left
 // out: its children go to its nearest shown ancestor, taking its place
 // among their new siblings, and the tips are
@@ -275,16 +279,23 @@ function treeStructure({ inf, parent, level, group, n_leaves }, ranks) {
   for (const i of ladderOrder({ inf, parent, n_leaves })) if (up[i] >= 0) kids[fill[up[i]]++] = i;
   // children come after their parent, so walking backwards completes each
   // subtree before its root
-  const tips = new Uint32Array(n);
+  const tips = new Uint32Array(n), line = new Float64Array(n);
   for (let i = n - 1; i >= 0; i--) {
     if (ring[i] < 0) continue;
-    if (first[i] === first[i + 1]) tips[i] = 1;
+    if (first[i] === first[i + 1]) {
+      tips[i] = 1;
+      line[i] = 0.5;
+    } else {
+      // its first child's line, at the start, and its last's, at the end
+      const fc = kids[first[i]], lc = kids[first[i + 1] - 1];
+      line[i] = (line[fc] + tips[i] - tips[lc] + line[lc]) / 2;
+    }
     const p = up[i];
     if (p < 0) continue;
     tips[p] += tips[i];
     if (maxRing[i] > maxRing[p]) maxRing[p] = maxRing[i];
   }
-  return { ring, maxRing, tips, first, kids, group, noGroup: inf.no_group };
+  return { ring, maxRing, tips, line, first, kids, group, noGroup: inf.no_group };
 }
 
 // The tree's layout for an outer radius of R px, at the whole view: where
@@ -294,7 +305,10 @@ function treeStructure({ inf, parent, level, group, n_leaves }, ranks) {
 //    over its children) when its tips cover at least settings.mergePx of the
 //    rim. A parent's narrower children are merged, in order, into bundles
 //    about that wide, each drawn as one line from the parent's ring out to
-//    the deepest ring it reaches. Merging never crosses a clade's edge, so
+//    the deepest ring it reaches. A line goes halfway between the lines of
+//    the first and last children under it (its clade's or its bundle's), so
+//    it meets its clade's arc in the middle; a leaf's, in the middle of its
+//    tips (see treeStructure's `line`). Merging never crosses a clade's edge, so
 //    the hierarchy stays readable however much is merged. Lines are never
 //    snapped or joined across clades: every line is one parent→child edge and
 //    every arc spans only its own children, so the drawing stays a tree when
@@ -315,8 +329,8 @@ function treeStructure({ inf, parent, level, group, n_leaves }, ranks) {
 //    lines closer than a clade's own line is to its edges. The room this
 //    takes comes out of the tips' share: under 3% of the circle, the narrow
 //    children coming last in each clade (see ladderOrder).
-// Returns `place`, the [start, end] of each clade with a branch and of each
-// child in a bundle; `tipAngle`, the angle of one tip; and `minTips`, the
+// Returns `place`, the [start, end, line] of each clade with a branch and of
+// each child in a bundle, `line` the angle of its line; `tipAngle`, the angle of one tip; and `minTips`, the
 // tips a branch needs.
 function treeLayout(t, R) {
   R = Math.max(R, 1);
@@ -378,40 +392,51 @@ function treeLayout(t, R) {
   // Angles for a given angle per tip, put in `place` if given; returns the
   // clearance they took.
   const lay = (tipAngle, place) => {
-    const open = [];    // enclosing clades: { node, start }
+    // enclosing clades: { node, start, lo, hi }, lo and hi its first and
+    // last children's lines so far
+    const open = [];
     const top = gapAngle / 2;   // half the gap at the top
     let cursor = top, first = null, last = -Infinity, pad = 0;
-    // move the cursor on until a line in the middle of the next `span` keeps
-    // clear of the last bundle's line; the room goes before the clades that
-    // start here, not inside them, or their lines would no longer meet their
-    // children
-    const keepClear = (span) => {
-      const shift = last + clear - (cursor + span / 2);
+    // move the cursor on until a line `offset` past it keeps clear of the
+    // last bundle's line; the room goes before the clades that start here,
+    // not inside them, or their lines would no longer meet their children
+    const keepClear = (offset) => {
+      const shift = last + clear - (cursor + offset);
       if (shift > 0) {
         for (let k = open.length - 1; k >= 0 && open[k].start === cursor; k--) open[k].start += shift;
         cursor += shift;
         pad += shift;
       }
-      last = cursor + span / 2;
+      last = cursor + offset;
       first ??= last;
+    };
+    // a child's line at angle a, for the arc of the clade it is in
+    const meet = (a) => {
+      const x = open[open.length - 1];
+      if (x) { x.lo ??= a; x.hi = a; }
     };
     for (const op of ops) {
       if (op.open !== undefined) {
         const leaf = t.first[op.open] === t.first[op.open + 1];
-        if (leaf) keepClear(t.tips[op.open] * tipAngle);
-        open.push({ node: op.open, start: cursor });
+        if (leaf) keepClear((t.tips[op.open] * tipAngle) / 2);
+        open.push({ node: op.open, start: cursor, lo: null, hi: null });
         if (leaf) cursor += t.tips[op.open] * tipAngle;
       } else if (op.close !== undefined) {
         const c = open.pop();
-        place?.set(c.node, [c.start, cursor]);
+        const line = c.lo === null ? (c.start + cursor) / 2 : (c.lo + c.hi) / 2;
+        place?.set(c.node, [c.start, cursor, line]);
+        meet(line);
       } else if (op.gap !== undefined) {
         cursor += gapAngle;
       } else {
-        keepClear(op.tips * tipAngle);
+        // the bundle's line, halfway between its first and last children's
+        const a = t.kids[op.k0], b = t.kids[op.k1 - 1];
+        keepClear(((t.line[a] + op.tips - t.tips[b] + t.line[b]) / 2) * tipAngle);
         for (let k = op.k0; k < op.k1; k++) {
-          const start = cursor;
-          cursor += t.tips[t.kids[k]] * tipAngle;
-          place?.set(t.kids[k], [start, cursor]);
+          const c = t.kids[k], start = cursor, line = start + t.line[c] * tipAngle;
+          cursor += t.tips[c] * tipAngle;
+          place?.set(c, [start, cursor, line]);
+          meet(line);
         }
       }
     }
@@ -420,7 +445,7 @@ function treeLayout(t, R) {
     const short = clear - (first + cursor + top - last);
     if (short > 0) {
       pad += short;
-      if (place) for (const p of place.values()) { p[0] += short / 2; p[1] += short / 2; }
+      if (place) for (const p of place.values()) { p[0] += short / 2; p[1] += short / 2; p[2] += short / 2; }
     }
     return pad;
   };
@@ -447,7 +472,11 @@ function treeLayout(t, R) {
 // Nothing moves as they open, so zooming never shifts the tree: inside a
 // bundle of the layout, each child takes its tips' share of the bundle's
 // room, with no gaps nor clearance added (two small neighbours there can
-// come closer than half a merge width). Only clades that `seen(node, start,
+// come closer than half a merge width). Every clade's line keeps its angle
+// at any zoom, halfway between its first and last children's: in the middle
+// of its arc once its children have lines of their own, and off it by at
+// most a quarter of a bundle's width while a bundle ends the arc (its line
+// halfway between its own first and last children's). Only clades that `seen(node, start,
 // end)` says may show are walked into, so a deep zoom walks little more than
 // what is on screen.
 // lines: [angle, from ring, to ring, group]; arcs: [ring, from angle, to
@@ -469,32 +498,37 @@ function treeBranches(t, { place, tipAngle }, minTips, seen) {
       const full = run[run.length - 1];
       if (filling && full) {
         full.end = filling.end;
+        full.hi = filling.hi;
         full.to = Math.max(full.to, filling.to);
         if (full.group !== filling.group) full.group = t.noGroup;
       } else if (filling) run.push(filling);
-      for (const b of run) line((b.start + b.end) / 2, t.ring[x], b.to, b.group);
+      for (const b of run) line((b.lo + b.hi) / 2, t.ring[x], b.to, b.group);
       run.length = 0;
       filling = null;
     };
     // where the layout does not place x's children, they follow one another
-    // from x's start, each as wide as its tips
+    // from x's start, each as wide as its tips, their lines where their
+    // tips put them (see treeStructure)
     let cursor = start;
     for (let k = t.first[x]; k < t.first[x + 1]; k++) {
       const c = t.kids[k], p = place.get(c);
       const c0 = p ? p[0] : cursor, c1 = p ? p[1] : cursor + t.tips[c] * tipAngle;
+      const at = p ? p[2] : c0 + t.line[c] * tipAngle;
       cursor = c1;
       if (t.tips[c] >= minTips) {
         endRun();
         if (seen(c, c0, c1)) visit(c, c0);
-        line((c0 + c1) / 2, t.ring[x], t.ring[c], t.group[c]);
+        line(at, t.ring[x], t.ring[c], t.group[c]);
         continue;
       }
       // a run never spans a gap or a clearance (none come between two narrow
       // children in the layout, but should one, it ends the run)
       const before = filling ?? run[run.length - 1];
       if (before && c0 - before.end > tipAngle / 2) endRun();
-      filling ??= { start: c0, end: c0, tips: 0, to: 0, group: t.group[c] };
+      // lo, hi: the lines of its first and last children
+      filling ??= { start: c0, end: c0, lo: at, hi: at, tips: 0, to: 0, group: t.group[c] };
       filling.end = c1;
+      filling.hi = at;
       filling.tips += t.tips[c];
       if (filling.group !== t.group[c]) filling.group = t.noGroup;   // a mixed bundle
       filling.to = Math.max(filling.to, t.maxRing[c]);
@@ -594,18 +628,18 @@ function measureLabels(ctx, ranks) {
 const countText = (seen, total) =>
   `${seen === null ? "–" : seen.toLocaleString("en")} (${total.toLocaleString("en")})`;
 
-// The angles, [start, end], of every node of the tree, as treeBranches
-// places them whether or not they have a branch of their own: by the layout
-// where it places them, else following one another from their parent's
-// start, each as wide as its tips. And, to count a clade's taxa without
+// The angles, [start, end], of every node of the tree, and of its line
+// (`line`), as treeBranches places them whether or not they have a branch of
+// their own: by the layout where it places them, else following one another
+// from their parent's start, each as wide as its tips. And, to count a clade's taxa without
 // walking it: the nodes numbered depth first (`pre`), so that a clade is
 // numbers pre[x] … end[x] - 1, and per ring the numbers of its nodes, in
 // order (`atRing`).
 function nodeSpans(t, { place, tipAngle }) {
-  const n = t.ring.length, a0 = new Float64Array(n), a1 = new Float64Array(n);
+  const n = t.ring.length, a0 = new Float64Array(n), a1 = new Float64Array(n), line = new Float64Array(n);
   const pre = new Uint32Array(n), end = new Uint32Array(n), order = [];
   const atRing = Array.from({ length: t.maxRing[0] + 1 }, () => []);
-  [a0[0], a1[0]] = place.get(0);
+  [a0[0], a1[0], line[0]] = place.get(0);
   for (const stack = [0]; stack.length;) {
     const x = stack.pop();
     pre[x] = order.length;
@@ -615,6 +649,7 @@ function nodeSpans(t, { place, tipAngle }) {
     for (let k = t.first[x]; k < t.first[x + 1]; k++) {
       const c = t.kids[k], p = place.get(c);
       a0[c] = p ? p[0] : cursor;
+      line[c] = p ? p[2] : a0[c] + t.line[c] * tipAngle;
       a1[c] = cursor = p ? p[1] : cursor + t.tips[c] * tipAngle;
       stack.push(c);
     }
@@ -625,7 +660,7 @@ function nodeSpans(t, { place, tipAngle }) {
     end[x] = j + 1;
     for (let k = t.first[x]; k < t.first[x + 1]; k++) end[x] = Math.max(end[x], end[t.kids[k]]);
   }
-  return { a0, a1, pre, end, atRing: atRing.map((list) => Uint32Array.from(list)) };
+  return { a0, a1, line, pre, end, atRing: atRing.map((list) => Uint32Array.from(list)) };
 }
 
 // How many of the sorted `list` are below v.
@@ -638,8 +673,8 @@ function below(list, v) {
   return lo;
 }
 
-// The taxa on screen, per ring: those whose place on their ring, in the
-// middle of their angles, falls in the w × h window (see viewWindow) and
+// The taxa on screen, per ring: those whose place on their ring, where their
+// line meets it, falls in the w × h window (see viewWindow) and
 // under none of `covers`, the boxes [x0, y0, x1, y1] the caption and the
 // panel hide. A clade's taxa lie in its sector, its angles from its ring out
 // to its deepest: a clade whose sector's bounding box misses the window, or
@@ -664,7 +699,7 @@ function onScreen(t, layout, R, radii, win, w, h, covers) {
     return counts;
   }
   layout.spans ??= nodeSpans(t, layout);
-  const { a0, a1, pre, end, atRing } = layout.spans;
+  const { a0, a1, line, pre, end, atRing } = layout.spans;
   // the sector's box, from its corners and the outer arc's points furthest
   // up, right, down and left: where it is (see sight)
   const QUARTER = Math.PI / 2;
@@ -692,7 +727,7 @@ function onScreen(t, layout, R, radii, win, w, h, covers) {
       }
       continue;
     }
-    const [px, py] = win.point(r, (a0[x] + a1[x]) / 2);
+    const [px, py] = win.point(r, line[x]);
     if (sight(px, py, px, py) > 0) counts[t.ring[x]]++;
     for (let k = t.first[x]; k < t.first[x + 1]; k++) stack.push(t.kids[k]);
   }
