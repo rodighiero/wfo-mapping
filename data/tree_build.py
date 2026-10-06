@@ -9,6 +9,9 @@ node. The result is the one file the radial tree is drawn from:
         n_descendants, n_leaves, n_species, n_synonyms
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
+The file also keeps, as `wfo_names` in its metadata (DataFrame.attrs), how
+many names WFO lists under each taxonomic status (accepted, synonym,
+unchecked), the tree's own or not.
 
 Row order is the tree order: a depth-first walk from the root, siblings sorted
 alphabetically by name. Parents come before their children and every clade is
@@ -61,13 +64,16 @@ UNRANKED = len(RANK_ORDER)
 GROUP_NAMES = {"A": "Angiosperms"}
 
 
-def load_accepted(path: Path) -> pd.DataFrame:
+def load_accepted(path: Path) -> tuple[pd.DataFrame, dict[str, int]]:
+    """The accepted taxa, and how many names WFO lists under each status."""
     print(f"Reading {path} …")
     df = pd.read_csv(
         path, sep="\t", dtype=str, usecols=USECOLS,
         encoding="utf-8", engine="c", on_bad_lines="skip", quoting=3,
     )
     print(f"  {len(df):,} rows total")
+    names = {status.lower(): int(n) for status, n in df["taxonomicStatus"].str.strip().value_counts().items()}
+    print("  " + ", ".join(f"{n:,} {status}" for status, n in names.items()))
     # synonyms are counted against the accepted name they point to, then dropped
     syn = df.loc[df["taxonomicStatus"] == "Synonym", "acceptedNameUsageID"].str.strip()
     n_syn = syn.value_counts()
@@ -82,7 +88,7 @@ def load_accepted(path: Path) -> pd.DataFrame:
     df = df.dropna(subset=["taxonID"]).drop_duplicates(subset=["taxonID"])
     df["n_synonyms"]        = df["taxonID"].map(n_syn).fillna(0).astype("int32")
     print(f"  {len(df):,} accepted taxa, {int(df['n_synonyms'].sum()):,} of {len(syn):,} synonyms attached")
-    return df
+    return df, names
 
 
 def sort_key(name: str) -> str:
@@ -144,7 +150,7 @@ def build(df: pd.DataFrame):
 
 
 def main() -> None:
-    df = load_accepted(SRC)
+    df, names = load_accepted(SRC)
     print("Building tree …")
     root, walk, depth, n_desc, n_leaf, n_sp = build(df)
     print(f"  root: {df.set_index('taxonID').loc[root, 'scientificName']}  "
@@ -177,6 +183,7 @@ def main() -> None:
     nodes = nodes.set_index("taxonID").loc[walk].reset_index()[[
         "taxonID", "label", "rank", "level", "group",
         "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms"]]
+    nodes.attrs["wfo_names"] = names
 
     nodes.to_parquet(DATASET_OUT, index=False)
     print(f"Wrote {DATASET_OUT}  ({len(nodes):,} nodes, {nodes['n_species'].iloc[0]:,} species, "

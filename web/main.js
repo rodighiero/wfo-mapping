@@ -140,7 +140,6 @@ async function load() {
     level: col("level", Uint8Array),
     group: col("group", Uint8Array),
     n_leaves: col("n_leaves", Uint32Array),
-    n_synonyms: col("n_synonyms", Uint16Array),
   };
 }
 
@@ -860,17 +859,15 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
 
   // The lines of context, centred over and under the circle (in the window),
   // the figures they share in the same order: over it, the view (the taxa
-  // and species on screen, as the caption counts them, all accepted, the
-  // tree drawing no synonyms; the ranks and groups shown; the zoom), under
-  // it, WFO (all it holds, then the release and its DOI).
+  // on screen, as the caption counts them, all accepted, the tree drawing no
+  // synonyms nor unchecked names; the ranks and groups shown; the zoom),
+  // under it, WFO (the release and its DOI; its names by status, which add
+  // up to all it lists; its ranks and groups).
   const num = (v) => v.toLocaleString("en");
-  const speciesRank = allRanks.find((rank) => rank.name === "species");
-  const speciesRing = ranks.findIndex((rank) => rank.name === "species");
   const groupsShown = data.inf.groups.filter((name) => !settings.hiddenGroups.has(name)).length;
   viewInfo.textContent = [
     `${num(shownCounts.reduce((sum, c) => sum + c, 0))} taxa`,
-    ...(speciesRank ? [`${num(speciesRing < 0 ? 0 : shownCounts[speciesRing])} species`] : []),
-    "0 synonyms",
+    "0 synonyms", "0 unchecked",
     `${allRanks.filter((rank) => !rank.hidden).length} of ${allRanks.length} ranks`,
     `${groupsShown} of ${data.inf.groups.length} groups`,
     `zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`,
@@ -878,12 +875,12 @@ function draw(canvas, allRanks, ranks, radii, structure, panelBox) {
   viewInfo.style.top = `${Math.max(cy - R - 8 - viewInfo.offsetHeight, 8)}px`;
   const [release, doi] = data.inf.source.split(/,\s*/);
   wfoInfo.textContent = [
-    `${num(data.inf.count)} accepted taxa`,
-    ...(speciesRank ? [`${num(speciesRank.count)} species`] : []),
-    `${num(wfoSynonyms)} synonyms`,
+    release, doi,
+    `${num(data.inf.names.accepted)} accepted taxa`,
+    `${num(data.inf.names.synonym)} synonyms`,
+    `${num(data.inf.names.unchecked)} unchecked`,
     `${allRanks.length} ranks`,
     `${data.inf.groups.length} groups`,
-    release, doi,
   ].join(" · ");
   wfoInfo.style.top = `${Math.min(cy + R + 8, h - 8 - wfoInfo.offsetHeight)}px`;
 
@@ -1168,8 +1165,6 @@ const update = () => {
 };
 const panel = document.getElementById("controls");
 const viewInfo = document.getElementById("view-info"), wfoInfo = document.getElementById("wfo-info");
-// every synonym in the data, for the line about WFO
-const wfoSynonyms = data.n_synonyms.reduce((sum, v) => sum + v, 0);
 const refreshControls = buildControls(panel, update,
   { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
 update();

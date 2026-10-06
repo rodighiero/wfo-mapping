@@ -5,9 +5,10 @@ The browser does not read parquet: it gets only the columns the radial tree
 needs, as plain binary arrays, in the dataset's tree order (row i = node i).
 
     data/web_inf.json   information: node count, each column's type and byte
-                        offset, the names behind the coded columns, and the
+                        offset, the names behind the coded columns, the
                         binary's version (the start of its SHA-256), which the
-                        page checks so it never pairs files of two exports
+                        page checks so it never pairs files of two exports, and
+                        how many names WFO lists per status (`names`)
     data/web_int.bin    integers: the columns below, one after another,
                         little-endian
     data/web_txt.txt    text: one scientific name per line, row i = node i
@@ -58,6 +59,8 @@ def write_whole(path: Path, data: bytes) -> None:
 
 def main() -> None:
     nodes = pd.read_parquet(DATASET)
+    if "wfo_names" not in nodes.attrs:
+        raise SystemExit(f"{DATASET} has no name counts per status: run data/tree_build.py again")
     row = {tid: i for i, tid in enumerate(nodes["taxonID"])}
     groups = sorted(nodes["group"].dropna().unique())
     group_index = {g: i for i, g in enumerate(groups)}
@@ -88,6 +91,7 @@ def main() -> None:
         "groups": groups,
         "no_group": NO_GROUP,
         "source": "WFO Plant List June 2026, doi:10.5281/zenodo.20782718",
+        "names": nodes.attrs["wfo_names"],
     }
     # the binary first: a page that reads the old index with it is caught by the version
     write_whole(BIN_OUT, binary)

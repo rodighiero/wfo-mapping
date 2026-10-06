@@ -69,5 +69,10 @@
     "Polypodiophyta"
   ],
   "no_group": 255,
-  "source": "WFO Plant List June 2026, doi:10.5281/zenodo.20782718"
+  "source": "WFO Plant List June 2026, doi:10.5281/zenodo.20782718",
+  "names": {
+    "synonym": 1026257,
+    "accepted": 454635,
+    "unchecked": 183122
+  }
 }
