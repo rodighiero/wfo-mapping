@@ -609,10 +609,13 @@ function nodeSpans(t, { place, tipAngle }) {
 // toward the centre as radial lines do). It opens once one of its halves
 // shows and, for a node, its own line, which then stops at its ring, keeps
 // that gap too; a half that has not the room yet waits for it, a gap of a
-// few line gaps at most, its line being in the middle of it. Worked out
-// from the whole view in, one item at a time in the order they find the
-// room, each against the lines drawn by then, so that what shows or opens
-// stays so and nothing shows before the item it is in opens. Returns `shows`
+// few line gaps at most, its line being in the middle of it. Lines nearer
+// the centre come first: while one waits, its place is kept from lines that
+// start further out, so that a clade is not crowded out by the detail of
+// its neighbour's. Worked out from the whole view in, one item at a time in
+// the order they find the room, each against the lines drawn (or waiting)
+// by then, so that what shows or opens stays so and nothing shows before
+// the item it is in opens. Returns `shows`
 // and `opens`, per item, and `least`, where the last item shows or opens.
 function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
   const n = t.ring.length, items = t.lo.length, TURN = 2 * Math.PI, { lo, hi } = t;
@@ -640,8 +643,9 @@ function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
   shows[0] = Infinity;   // the root, which has no line
 
   // The nearest a line at angle `qa`, from ring `qf` out to ring `qe`, comes
-  // to the lines drawn outside item `out`, by the room between them (their
-  // angle apart times the radius where the shorter ends, past ring qf):
+  // to the lines drawn outside item `out`, or waiting there from further in,
+  // by the room between them (their angle apart times the radius where the
+  // shorter ends, past ring qf):
   // walking out from `out`, both ways round, through the items beside it,
   // nearest first, and only as far as could come nearer.
   let qa = 0, qf = 0, qe = 0, best = Infinity, shift = 0, skip = -1;
@@ -653,7 +657,12 @@ function treeOpenings(t, { a0, a1, line, runStart, runEnd }, radii) {
   // by `shift` round the circle; none nearer than its edge, at the least
   // radius one of them beside the line could be measured at
   const look = (x, dir) => {
-    if (x === skip || !(shows[x] > 0)) return;
+    if (x === skip) return;
+    if (!(shows[x] > 0)) {
+      // waiting for room: its place is kept from lines that start further out
+      if (x !== 0 && opens[up[x]] > 0 && from[x] < qf && deep[x] > qf) meet(mid[x] + shift, deep[x]);
+      return;
+    }
     if (from[x] >= qe || deep[x] <= qf) return;   // none beside it
     const r = radii[Math.min(qe, Math.max(qf, from[x]) + 1)];
     if (Math.abs(qa - (dir < 0 ? s1[x] : s0[x]) - shift) * r >= best) return;
