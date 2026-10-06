@@ -103,6 +103,10 @@
     #hover-info .published { font-style: italic; }
     #hover-info .id, #hover-info .note { color: #999; }
     #hover-info > * + * { margin-top: 2px; }
+    /* pinned (by a click), its links can be followed */
+    #hover-info.pinned { pointer-events: auto; box-shadow: 0 0 0 0.75px #999; }
+    #hover-info .links { display: flex; flex-wrap: wrap; gap: 0 10px; }
+    #hover-info a { color: #000; }
   </style>
 </head>
 <body>

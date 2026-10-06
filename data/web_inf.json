@@ -1,6 +1,6 @@
 {
   "count": 454635,
-  "version": "72824de96d3eb25e",
+  "version": "50ad143254daad6b",
   "columns": {
     "parent": {
       "type": "int32",
@@ -18,13 +18,29 @@
       "type": "uint16",
       "offset": 5455620
     },
+    "created": {
+      "type": "uint16",
+      "offset": 6364890
+    },
+    "modified": {
+      "type": "uint16",
+      "offset": 7274160
+    },
     "level": {
       "type": "uint8",
-      "offset": 6364890
+      "offset": 8183430
     },
     "group": {
       "type": "uint8",
-      "offset": 6819525
+      "offset": 8638065
+    },
+    "status": {
+      "type": "uint8",
+      "offset": 9092700
+    },
+    "source": {
+      "type": "uint8",
+      "offset": 9547335
     }
   },
   "ranks": [
@@ -74,5 +90,92 @@
     "synonym": 1026257,
     "accepted": 454635,
     "unchecked": 183122
-  }
+  },
+  "statuses": [
+    "Valid",
+    "Conserved",
+    "Illegitimate",
+    "Invalid",
+    "Rejected",
+    "Superfluous"
+  ],
+  "sources": [
+    "World Checklist of Vascular Plants. Facilitated by the Royal Botanic Gardens, Kew.",
+    "The Asteraceaae TEN",
+    "The Fabaceae TEN - Legume Taxonomy Working Group",
+    "The Bryophyte TEN",
+    "The Caryophyllales TEN -The Caryophyllales Network",
+    "Ferns and Allies TEN - the Pteridophyte Phylogeny Group (PPG).",
+    "The Poaceae TEN",
+    "wcs",
+    "The Apocynaceae TEN",
+    "The Myrtaceae TEN",
+    "The Cyperaceae TEN",
+    "The Melastomataceae TEN",
+    "The Malvaceae TEN",
+    "The Ericaceae TEN",
+    "The Acanthaceae TEN",
+    "The Brassicaceae TEN - Brassibase",
+    "tro",
+    "The Gesneriaceae TEN",
+    "cmp",
+    "ipni",
+    "The Arecaceae TEN",
+    "The Solanaceae TEN",
+    "The Annonaceae TEN",
+    "The Urticaceae TEN",
+    "The Begoniaceae TEN",
+    "The Sapindaceae TEN",
+    "The Zingiberaceae TEN",
+    "WFO's General Curatorial Team.",
+    "The Asphodelaceae TEN",
+    "The Salicaceae & Lacistemataceae TEN",
+    "The Malpighiaceae TEN",
+    "The Dipsacales TEN",
+    "The Sapotaceae TEN",
+    "The Papaveraceae TEN",
+    "ksu",
+    "The Fagaceae TEN",
+    "The Commelinales TEN",
+    "The Vitaceae TEN",
+    "The Conifer TEN",
+    "The Ebenaceae TEN",
+    "TPL1.1",
+    "The Meliaceae TEN",
+    "The Hypericum TEN",
+    "The Dioscoreaceae TEN",
+    "The Ochnaceae TEN",
+    "The Dipterocarpaceae TEN",
+    "The Combretaceae TEN",
+    "The Aquifoliaceae TEN",
+    "Chrysobalanaceae TEN",
+    "wcvp",
+    "The Calophyllaceae TEN",
+    "The Podostemaceae TEN",
+    "The Loasaceae TEN",
+    "The Cycad TEN",
+    "The Putranjivaceae TEN",
+    "The Styracaceae TEN",
+    "The Haloragaceae and related Families TEN",
+    "Flora do Brasil 2020 (JBRJ)",
+    "Catalogue of the Plants of Madagascar (Tropicos)",
+    "tropicos",
+    "The Endemic Plant Families of Madagascar TEN",
+    "Angiosperm Phylogeny Group (APG IV)",
+    "Tropicos (Bryophytes)",
+    "The Picramniaceae TEN",
+    "BODATSA (SANBI)",
+    "The Lowiaceae TEN",
+    "The Irvingiaceae TEN",
+    "The Cabombaceae TEN",
+    "The Mayacaceae TEN",
+    "gcc",
+    "Flore d'Afrique centrale",
+    "Michael Hassler - World Ferns (Individual custodian in cooperation with the Botanical Garden of the Karlsruhe Institute of Technology Karlsruhe, DE)",
+    "rhakhis",
+    "The Boraginales TEN",
+    "Oxalidales TEN",
+    "Pteridophyte Phylogeny Group"
+  ],
+  "no_source": 255
 }

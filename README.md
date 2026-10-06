@@ -17,7 +17,7 @@ Bibliography (books, papers, BibTeX) lives in Zotero, not in the repo.
 data/   the whole pipeline, each script beside its outputs, grouped by prefix:
           wfo_       wfo_download.py   → wfo_classification.csv   (raw WFO backbone, ignored)
           tree_      tree_build.py     → tree_dataset.parquet
-          web_       web_export.py     → web_inf.json, web_int.bin, web_txt.txt
+          web_       web_export.py     → web_inf.json, web_int.bin, web_txt.txt.gz
 ```
 
 - **`wfo_`**: the source. The WFO Plant List, June 2026 release (Zenodo record
@@ -26,11 +26,15 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
 - **`tree_`**: the accepted taxa as one tree: 454,635 nodes, 382,386 species. Each node
   has its parent, rank, depth, major group (Angiosperms, mosses, ferns…) and subtree
   sizes, including its species count, and how many synonyms point to it (synonyms
-  themselves are not in the tree). Rows are in tree order, siblings alphabetical, so
+  themselves are not in the tree); and, for the page's hover, its authorship,
+  publication, nomenclatural status, curating network, dates, basionym and links
+  (IPNI, and a page elsewhere). Rows are in tree order, siblings alphabetical, so
   every clade is a contiguous run. This is all the radial tree needs.
 - **`web_`**: the tree in a compact form for the browser: information (`inf`: counts,
-  column layout, rank and group names), integers (`int`: parent, rank, group and counts
-  per node) and text (`txt`: one name per line), all in the same row order.
+  column layout, rank, group, status and source names), integers (`int`: parent, rank,
+  group, counts, status, source and dates per node) and text (`txt`, gzipped: one line per
+  node, its name, WFO ID, authorship, publication, basionym and links), all in the same
+  row order.
 
 ## Running
 
@@ -43,7 +47,7 @@ Run the steps in this order; each reads the previous one's output:
 ```
 uv run data/wfo_download.py                   # fetch the WFO backbone (Zenodo, ~121 MB)
 uv run data/tree_build.py                     # → tree_dataset.parquet
-uv run data/web_export.py                     # → web_inf.json, web_int.bin, web_txt.txt
+uv run data/web_export.py                     # → web_inf.json, web_int.bin, web_txt.txt.gz
 ```
 
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the
@@ -59,6 +63,8 @@ uv run web/serve.py                           # [port], default 8000
 On the page, scroll with two fingers (or pinch) to zoom around the pointer, drag to
 pan, and double-click to return to the whole tree. Zooming in opens the merged branches
 into finer ones, without moving anything already drawn, down to a branch for every taxon.
+Pointing at a branch names its taxon and highlights its clade, lineage and ranks;
+clicking pins the details, with links to WFO, POWO (or the curators' page) and IPNI.
 
 Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`. Ignored (regenerable): the
 raw CSV, the download zip, `.venv/`.

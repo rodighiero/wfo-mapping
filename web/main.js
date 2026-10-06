@@ -154,6 +154,10 @@ async function load() {
     n_leaves: col("n_leaves", Uint32Array),
     n_species: col("n_species", Uint32Array),
     n_synonyms: col("n_synonyms", Uint16Array),
+    status: col("status", Uint8Array),
+    source: col("source", Uint8Array),
+    created: col("created", Uint16Array),
+    modified: col("modified", Uint16Array),
   };
 }
 
@@ -1341,13 +1345,20 @@ async function saveSettings() {
 }
 
 const [, data] = await Promise.all([loadSettings(), load()]);
-// the taxa's names, one line per row with their WFO IDs, authorship and
-// publication (see web_export.py and field), for pointing at the tree:
+// the taxa's names, one line per row with their WFO IDs, authorship,
+// publication, basionyms and links (see web_export.py and field), for
+// pointing at the tree:
 // fetched after the rest, so as not to hold up the first drawing, and until
 // then left out
 let names = null;
-fetch(DATA + "web_txt.txt", { cache: "no-store" }).then((r) => r.text())
-  .then((text) => { names = text.split("\n"); pointAt(); }, () => {});
+// (gzipped, unless a server already unzipped it on the way)
+fetch(DATA + "web_txt.txt.gz", { cache: "no-store" }).then((r) => r.arrayBuffer())
+  .then((buf) => {
+    const bytes = new Uint8Array(buf), zipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
+    return zipped ? new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+      : new TextDecoder().decode(bytes);
+  })
+  .then((text) => { names = text.split("\n"); shown = null; pointAt(); }, () => {});
 const canvas = document.getElementById("tree");
 // Saved settings may name ranks or groups this data lacks, or hide every
 // group: keep only the names it has, and at least one group shown.
@@ -1476,18 +1487,11 @@ canvas.addEventListener("pointerdown", (e) => {
 // window's top-left corner)
 const labelAt = (e) =>
   captionHits.find((h) => e.clientX >= h.x0 && e.clientX <= h.x1 && e.clientY >= h.y0 && e.clientY <= h.y1);
-let opening;   // the WFO page a click is about to open (see below)
 canvas.addEventListener("click", (e) => {
   if (dragged) return;
   const hit = labelAt(e);
   if (!hit) {
-    // a taxon of the tree: its page at WFO, in a new tab, unless a second
-    // click makes it a double-click (which resets the view)
-    clearTimeout(opening);
-    const id = wfoAt(treeAt(e.clientX, e.clientY));
-    if (id && e.detail === 1) {
-      opening = setTimeout(() => window.open(`https://www.worldfloraonline.org/taxon/${id}`, "_blank", "noopener"), 300);
-    }
+    pinAt(e.clientX, e.clientY);
     return;
   }
   hit.rank.toggle();
@@ -1495,15 +1499,20 @@ canvas.addEventListener("click", (e) => {
   update();
 });
 canvas.addEventListener("pointermove", (e) =>
-  (canvas.style.cursor = labelAt(e) || wfoAt(treeAt(e.clientX, e.clientY)) ? "pointer" : ""));
+  (canvas.style.cursor = labelAt(e) || treeAt(e.clientX, e.clientY) ? "pointer" : ""));
 
 // Pointing at the tree: the line or arc nearest the pointer (see treeAt)
 // stands for its item, whose clade the drawing strokes over the rest (see
 // drawTree) and which hoverInfo names, beside the pointer. Not while
 // dragging, nor over the caption. Each drawing looks again (see update), as
-// zooming moves the tree under a pointer that stays put.
+// zooming moves the tree under a pointer that stays put. Clicking an item
+// pins hoverInfo where it is, with its links (see hoverLinks), until a
+// click elsewhere, on the same item again, a double-click or Escape; while
+// pinned, pointing elsewhere changes nothing.
 const hoverInfo = document.getElementById("hover-info");
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
+let pinned = null;    // the item pinned, { hit, x, y, tree: the structure it is of } (null: none)
+let shown = null;     // what hoverInfo shows, as a key: kept while it does not change
 canvas.addEventListener("pointermove", (e) => {
   pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
   pointAt();
@@ -1512,21 +1521,57 @@ canvas.addEventListener("pointerleave", () => {
   pointer = null;
   pointAt();
 });
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && pinned) unpin();
+});
+function unpin() {
+  pinned = null;
+  pointAt();
+}
+// a click at (x, y): pin the item there, or unpin
+function pinAt(x, y) {
+  const hit = treeAt(x, y);
+  pinned = hit && !(pinned && pinned.hit.h === hit.h) ? { hit, x, y, tree: structure } : null;
+  pointer = { x, y };
+  pointAt();
+}
 function pointAt() {
-  const hit = pointer && !labelAt({ clientX: pointer.x, clientY: pointer.y }) ? treeAt(pointer.x, pointer.y) : null;
-  const h = hit ? hit.h : null;
+  // (a tree built again has other items: the pin goes)
+  if (pinned && pinned.tree !== structure) pinned = null;
+  const at = pinned ?? (pointer && !labelAt({ clientX: pointer.x, clientY: pointer.y })
+    ? { hit: treeAt(pointer.x, pointer.y), ...pointer } : null);
+  const hit = at?.hit ?? null, h = hit ? hit.h : null;
   if (h !== hovered) {
     hovered = h;
     update();
   }
   hoverInfo.hidden = !hit;
-  if (!hit) return;
-  hoverInfo.replaceChildren(...hoverLines(hit).map(([text, className]) =>
-    Object.assign(document.createElement("div"), { textContent: text, className })));
+  hoverInfo.classList.toggle("pinned", pinned !== null);
+  if (!hit) {
+    shown = null;
+    return;
+  }
+  const key = `${h} ${pinned !== null} ${at.x} ${at.y}`;
+  if (key === shown) return;
+  shown = key;
+  const lines = hoverLines(hit).map(([text, className]) =>
+    Object.assign(document.createElement("div"), { textContent: text, className }));
+  const links = hoverLinks(hit);
+  if (links.length && pinned) {
+    const row = Object.assign(document.createElement("div"), { className: "links" });
+    for (const [label, href] of links) {
+      row.append(Object.assign(document.createElement("a"), { textContent: label, href, target: "_blank", rel: "noopener" }));
+    }
+    lines.push(row);
+  } else if (links.length) {
+    lines.push(Object.assign(document.createElement("div"), {
+      textContent: `click for links to ${links.map(([label]) => label).join(", ")}`, className: "id" }));
+  }
+  hoverInfo.replaceChildren(...lines);
   // below right of the pointer, or above left where the window ends
   const gap = 12, w = hoverInfo.offsetWidth, h2 = hoverInfo.offsetHeight;
-  const x = pointer.x + gap + w > innerWidth - 8 ? pointer.x - gap - w : pointer.x + gap;
-  const y = pointer.y + gap + h2 > innerHeight - 8 ? pointer.y - gap - h2 : pointer.y + gap;
+  const x = at.x + gap + w > innerWidth - 8 ? at.x - gap - w : at.x + gap;
+  const y = at.y + gap + h2 > innerHeight - 8 ? at.y - gap - h2 : at.y + gap;
   hoverInfo.style.left = `${Math.max(8, x)}px`;
   hoverInfo.style.top = `${Math.max(8, y)}px`;
 }
@@ -1559,12 +1604,14 @@ function treeAt(x, y) {
 // group; its lineage, the shown taxa it is in, from the centre out; its
 // counts (the species, tips and accepted taxa in its clade, its children
 // shown, the synonyms of its own name); where its name was published; its
-// WFO ID, which clicking opens (see wfoAt). A run's: how many of its node's
+// basionym; who curates it, and when WFO added and last changed it; its WFO
+// ID. Its status only when not Valid, as nearly all are. A run's: how many of its node's
 // children it holds, their rank and species, and the node's lineage. A
 // bundle, which zooming in splits, says so. Without the names yet (see
 // `names`), only what the binary has.
 function hoverLines({ h, bundle }) {
-  const t = structure, n = t.ring.length, { inf, level, group, n_leaves, n_species, n_synonyms } = data;
+  const t = structure, n = t.ring.length, { inf, level, group, n_leaves, n_species, n_synonyms, status, source } = data;
+  const date = (d) => (d ? new Date(d * 86400000).toISOString().slice(0, 10) : "");
   const lines = [];
   const plural = (count, one, many) => `${num(count)} ${count === 1 ? one : many}`;
   // the shown taxa x is in, from the centre out, and x
@@ -1578,7 +1625,8 @@ function hoverLines({ h, bundle }) {
   while (p >= n) p = t.outer[p];
   if (node !== null) {
     lines.push([[field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
-    lines.push([[inf.ranks[level[h]], inf.groups[group[h]]].filter(Boolean).join(" · "), ""]);
+    const named = inf.statuses[status[h]];
+    lines.push([[inf.ranks[level[h]], inf.groups[group[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
     if (t.outer[h] >= 0) lines.push([lineage(t.outer[h]), "lineage"]);
     const below = t.end[h] - h - 1, kids = t.first[h + 1] - t.first[h], counts = [];
     if (below > 0) {
@@ -1588,7 +1636,11 @@ function hoverLines({ h, bundle }) {
     if (n_synonyms[h] > 0) counts.push(plural(n_synonyms[h], "synonym", "synonyms"));
     if (counts.length) lines.push([counts.join(" · "), ""]);
     if (field(h, 3)) lines.push([field(h, 3), "published"]);
-    if (field(h, 1)) lines.push([`${field(h, 1)} · click to open in WFO`, "id"]);
+    if (field(h, 4)) lines.push([`basionym ${field(h, 4)}`, ""]);
+    const added = date(data.created[h]), changed = date(data.modified[h]);
+    lines.push([[inf.sources[source[h]], added && `added ${added}`, changed && changed !== added && `changed ${changed}`]
+      .filter(Boolean).join(" · "), "id"]);
+    lines.push([field(h, 1), "id"]);
   } else {
     const k0 = t.runFirst[h - n], k1 = t.runLast[h - n] + 1;
     const levels = new Set();
@@ -1606,20 +1658,30 @@ function hoverLines({ h, bundle }) {
   return lines.filter(([text]) => text);
 }
 
-// Field i of node x's line in web_txt.txt (see web_export.py): 0 its name,
-// 1 its WFO ID, 2 its authorship, 3 where it was published ("" until the
-// names have loaded, or if none).
+// Field i of node x's line in web_txt.txt.gz (see web_export.py): 0 its
+// name, 1 its WFO ID, 2 its authorship, 3 where it was published, 4 its
+// basionym, 5 its IPNI ID (less its prefix), 6 a page about it elsewhere
+// (* for POWO's for its IPNI ID); "" until the names have loaded, or if
+// none.
 function field(x, i) {
   return names?.[x]?.split("\t")[i] ?? "";
 }
 
-// The WFO ID of the taxon a hit stands for, if it has one (null: a run, or
-// none loaded): clicking it opens WFO's page for it.
-function wfoAt(hit) {
-  return hit && hit.h < structure.ring.length ? field(hit.h, 1) || null : null;
+// The pages about the taxon a hit stands for, [label, url] (none for a run,
+// or before the names load): WFO's, the one elsewhere (Kew's Plants of the
+// World Online for most), and IPNI's.
+function hoverLinks({ h }) {
+  if (h >= structure.ring.length) return [];
+  const links = [], id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
+  if (id) links.push(["WFO", `https://www.worldfloraonline.org/taxon/${id}`]);
+  if (page === "*" && ipni) links.push(["POWO", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
+  else if (/^https?:\/\//.test(page)) links.push([new URL(page).hostname.replace(/^www\./, ""), page]);
+  if (ipni) links.push(["IPNI", `https://www.ipni.org/n/${ipni}`]);
+  return links;
 }
 canvas.addEventListener("dblclick", (e) => {
   if (labelAt(e)) return;
+  pinned = null;
   view.k = 1;
   view.x = view.y = 0;
   update();

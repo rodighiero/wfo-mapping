@@ -6,7 +6,8 @@ node. The result is the one file the radial tree is drawn from:
 
     data/tree_dataset.parquet   one row per accepted taxon, in tree order:
         taxonID, label, author, published, rank, level, group, parent, depth,
-        n_descendants, n_leaves, n_species, n_synonyms
+        n_descendants, n_leaves, n_species, n_synonyms,
+        status, source, created, modified, references, ipni, basionym
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
 The file also keeps, as `wfo_names` in its metadata (DataFrame.attrs), how
@@ -20,6 +21,13 @@ a contiguous run of rows, so the radial layout can read the rows top to bottom.
            any rank WFO does not list = 28).
 `author` = the name's authorship (scientificNameAuthorship; empty if none).
 `published` = where the name was published (namePublishedIn; empty if none).
+`status` = the nomenclatural status (Valid, Conserved, Illegitimate, …).
+`source` = who curates the name: a Taxonomic Expert Network, or Kew's checklist.
+`created`, `modified` = when WFO added the record and last changed it (YYYY-MM-DD).
+`references` = a page about the name elsewhere (often Kew's Plants of the World Online).
+`ipni`   = the name's IPNI identifier (scientificNameID, e.g. urn:lsid:ipni.org:names:…).
+`basionym` = the name, with authorship, this one was first published under
+             (originalNameUsageID, which may be a synonym's); empty if none.
 `group`  = WFO's majorGroup (Angiosperms, Bryophyta, Polypodiophyta, …); empty
            for the few nodes above it (Plantae and its subkingdoms).
 `depth`  = actual distance from the root in this tree (root=0).
@@ -46,7 +54,12 @@ SRC        = DATA / "wfo_classification.csv"
 DATASET_OUT = DATA / "tree_dataset.parquet"
 
 USECOLS = ["taxonID", "scientificName", "scientificNameAuthorship", "namePublishedIn",
-           "taxonRank", "parentNameUsageID", "taxonomicStatus", "acceptedNameUsageID", "majorGroup"]
+           "taxonRank", "parentNameUsageID", "taxonomicStatus", "acceptedNameUsageID", "majorGroup",
+           "nomenclaturalStatus", "source", "created", "modified", "references",
+           "scientificNameID", "originalNameUsageID"]
+# the text fields, stripped of the double-quotes QUOTE_NONE leaves them (see load_accepted)
+TEXT_COLS = ["scientificName", "scientificNameAuthorship", "namePublishedIn", "nomenclaturalStatus",
+             "source", "created", "modified", "references", "scientificNameID", "originalNameUsageID"]
 
 # The sequence of ranks, coarse → fine, exactly as WFO defines it: the order of
 # $ranks_table in worldflora/wfo-backbone-management config.php (less "code",
@@ -79,12 +92,17 @@ def load_accepted(path: Path) -> tuple[pd.DataFrame, dict[str, int]]:
     # synonyms are counted against the accepted name they point to, then dropped
     syn = df.loc[df["taxonomicStatus"] == "Synonym", "acceptedNameUsageID"].str.strip()
     n_syn = syn.value_counts()
-    df = df[df["taxonomicStatus"] == "Accepted"].copy()
     df["taxonID"]           = df["taxonID"].str.strip()
     # Read with QUOTE_NONE (to survive HTML-laden fields like taxonRemarks),
     # so the text fields keep their surrounding double-quotes — strip them here.
-    for col in ("scientificName", "scientificNameAuthorship", "namePublishedIn"):
+    for col in TEXT_COLS:
         df[col] = df[col].str.strip().str.strip('"').str.strip().fillna("")
+    # every name, with its authorship, for the basionyms, which may be any name
+    full_name = (df["scientificName"] + " " + df["scientificNameAuthorship"]).str.strip()
+    full_name = pd.Series(full_name.values, index=df["taxonID"].values)
+    full_name = full_name[~full_name.index.duplicated()]
+    df = df[df["taxonomicStatus"] == "Accepted"].copy()
+    df["basionym"]          = df["originalNameUsageID"].map(full_name).fillna("")
     df["taxonRank"]         = df["taxonRank"].str.strip().str.lower().fillna("unranked")
     df["parentNameUsageID"] = df["parentNameUsageID"].str.strip()
     df["majorGroup"]        = df["majorGroup"].str.strip().replace(GROUP_NAMES)
@@ -175,6 +193,13 @@ def main() -> None:
         "label":   df["scientificName"].values,
         "author":  df["scientificNameAuthorship"].values,
         "published": df["namePublishedIn"].values,
+        "status":  df["nomenclaturalStatus"].values,
+        "source":  df["source"].values,
+        "created": df["created"].values,
+        "modified": df["modified"].values,
+        "references": df["references"].values,
+        "ipni":    df["scientificNameID"].values,
+        "basionym": df["basionym"].values,
         "rank":    df["taxonRank"].values,
         "group":   df["majorGroup"].values,
         "parent":  clean_parent.values,
@@ -187,7 +212,8 @@ def main() -> None:
     nodes["n_species"]     = nodes["taxonID"].map(n_sp).astype("int32")
     nodes = nodes.set_index("taxonID").loc[walk].reset_index()[[
         "taxonID", "label", "author", "published", "rank", "level", "group",
-        "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms"]]
+        "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms",
+        "status", "source", "created", "modified", "references", "ipni", "basionym"]]
     nodes.attrs["wfo_names"] = names
 
     nodes.to_parquet(DATASET_OUT, index=False)
