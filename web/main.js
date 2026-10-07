@@ -10,8 +10,8 @@
 // screen where the shorter ends: clades without the room for a line of their
 // own share one, in bundles that zooming in splits (see treeOpenings), and
 // gaps keep the major groups apart (see treeLayout). Every parameter in `settings`
-// can be changed from the panels, the settings on the left and the filters
-// on the right, and which ranks are shown by clicking their labels in the
+// can be changed from the panels, the settings at the bottom left and the
+// filters at the bottom right, and which ranks are shown by clicking their labels in the
 // caption; each change redraws the page.
 // Pointing at a line or arc names its taxon (or bundle) and strokes its
 // clade and lineage over the rest, marking the rings and leaders of the
@@ -63,8 +63,8 @@ const settings = {
 // the controls after it join; with `below` too, the section follows the one
 // before it without a rule between them (as the first follows the panel's
 // title). A control without `label` has none: its section's title says what
-// it is. The settings, in CONTROLS, go in the panel on the left; the
-// filters, in FILTERS, in the one on the right, under the caption.
+// it is. The settings, in CONTROLS, go in the panel at the bottom left; the
+// filters, in FILTERS, in the one at the bottom right, under the caption.
 // Sliders with `log` move in equal ratios, not equal steps, and round to one
 // decimal; with `zero` too, their first step is 0. Every slider shows its
 // value with as many decimals as its step has (one for `log`), so the number
@@ -113,6 +113,10 @@ const BOX_PAD = 3;          // px between the box and the label's text
 const COUNT_GAP = 8;        // px between the longest name and the counts' column
 const CAPTION_MAX_H = 480;  // px, the caption's tallest
 const HOVER_RANK_GREY = "#c8c8c8";   // the rings and leaders of the ranks pointed at: light grey
+// The icon after the name in hoverInfo when its line is a bundle: lines
+// fanning out of one, as zooming in splits it.
+const BUNDLE_ICON = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" fill="none" ' +
+  'stroke="currentColor" stroke-linecap="round"><path d="M6 11V1 M6 11L1.5 2 M6 11L10.5 2"/></svg>';
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 
 // The tree's columns. A page loaded while web_export.py replaces the two
@@ -1033,7 +1037,7 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox, filtersBox) 
   ctx.clearRect(0, 0, w, h);
 
   // The circle fills the window, in its middle, behind the caption on the
-  // right and the panel on the left: the caption has one label per row, in
+  // right and the settings on the left: the caption has one label per row, in
   // rank order from the top down (kingdom on the first row).
   const margin = 24;
   caption ??= measureCaption(ctx, allRanks);
@@ -1070,13 +1074,15 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox, filtersBox) 
   // is zoomed under it.
   // the rows spread evenly down the circle's height, from its top to its
   // bottom, or to above a panel when that comes first and reaches under
-  // the caption (the filters' always do); at most CAPTION_MAX_H tall,
+  // the caption; at most CAPTION_MAX_H tall,
   // centred on the circle's centre as far as that span allows (rows never
   // closer than lineH)
   const n = allRanks.length;
   const x = w - margin - captionW;
-  let captionEnd = Math.min(cy + R, filtersBox.top - margin);
-  if (panelBox.right > x - 10) captionEnd = Math.min(captionEnd, panelBox.top - margin);
+  let captionEnd = cy + R;
+  for (const box of [panelBox, filtersBox]) {
+    if (box.right > x - 10) captionEnd = Math.min(captionEnd, box.top - margin);
+  }
   const spanH = Math.min(captionEnd - (cy - R), CAPTION_MAX_H);
   const step = n > 1 ? Math.max(lineH, (spanH - rowH) / (n - 1)) : 0;
   const top = Math.max(cy - R, Math.min(cy - spanH / 2, captionEnd - spanH));
@@ -1514,15 +1520,14 @@ canvas.addEventListener("click", (e) => {
 
 // Pointing at the tree: the line or arc nearest the pointer (see treeAt)
 // stands for its item, whose clade the drawing strokes over the rest (see
-// drawTree) and which hoverInfo names, beside the pointer. Not while
+// drawTree) and which hoverInfo names, at the top left. Not while
 // dragging, nor over the caption. Each drawing looks again (see update), as
 // zooming moves the tree under a pointer that stays put. Clicking an item
-// pins hoverInfo where it is, with its links (see hoverLinks), until a
-// click elsewhere, on the same item again, a double-click or Escape; while
+// pins hoverInfo, its IDs then links to their pages, until a click elsewhere, on the same item again, a double-click or Escape; while
 // pinned, pointing elsewhere changes nothing.
 const hoverInfo = document.getElementById("hover-info");
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
-let pinned = null;    // the item pinned, { hit, x, y, tree: the structure it is of } (null: none)
+let pinned = null;    // the item pinned, { hit, tree: the structure it is of } (null: none)
 let shown = null;     // what hoverInfo shows, as a key: kept while it does not change
 canvas.addEventListener("pointermove", (e) => {
   pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
@@ -1542,7 +1547,7 @@ function unpin() {
 // a click at (x, y): pin the item there, or unpin
 function pinAt(x, y) {
   const hit = treeAt(x, y);
-  pinned = hit && !(pinned && pinned.hit.h === hit.h) ? { hit, x, y, tree: structure } : null;
+  pinned = hit && !(pinned && pinned.hit.h === hit.h) ? { hit, tree: structure } : null;
   pointer = { x, y };
   pointAt();
 }
@@ -1554,7 +1559,7 @@ function pointAt() {
   const onLabel = pointer !== null && labelAt({ clientX: pointer.x, clientY: pointer.y }) !== undefined;
   const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = onLabel || under ? "pointer" : "";
-  const at = pinned ?? (under ? { hit: under, ...pointer } : null);
+  const at = pinned ?? (under ? { hit: under } : null);
   const hit = at?.hit ?? null, h = hit ? hit.h : null;
   if (h !== hovered) {
     hovered = h;
@@ -1566,29 +1571,23 @@ function pointAt() {
     shown = null;
     return;
   }
-  const key = `${h} ${pinned !== null} ${at.x} ${at.y}`;
+  const key = `${h} ${pinned !== null}`;
   if (key === shown) return;
   shown = key;
-  const lines = hoverLines(hit).map(([text, className]) =>
-    Object.assign(document.createElement("div"), { textContent: text, className }));
-  const links = hoverLinks(hit);
-  if (links.length && pinned) {
-    const row = Object.assign(document.createElement("div"), { className: "links" });
-    for (const [label, href] of links) {
-      row.append(Object.assign(document.createElement("a"), { textContent: label, href, target: "_blank", rel: "noopener" }));
-    }
-    lines.push(row);
-  } else if (links.length) {
-    lines.push(Object.assign(document.createElement("div"), {
-      textContent: `click for links to ${links.map(([label]) => label).join(", ")}`, className: "id" }));
+  // each line its label, then its text (two cells of hoverInfo's grid)
+  const cells = [];
+  const line = (label, value) => cells.push(Object.assign(document.createElement("div"), { textContent: label, className: "label" }), value);
+  for (const [label, text, className, href] of hoverLines(hit)) {
+    const value = href ? Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" })
+      : document.createElement("div");
+    line(label, Object.assign(value, { textContent: text, className }));
   }
-  hoverInfo.replaceChildren(...lines);
-  // below right of the pointer, or above left where the window ends
-  const gap = 12, w = hoverInfo.offsetWidth, h2 = hoverInfo.offsetHeight;
-  const x = at.x + gap + w > innerWidth - 8 ? at.x - gap - w : at.x + gap;
-  const y = at.y + gap + h2 > innerHeight - 8 ? at.y - gap - h2 : at.y + gap;
-  hoverInfo.style.left = `${Math.max(8, x)}px`;
-  hoverInfo.style.top = `${Math.max(8, y)}px`;
+  // a bundle: its icon after the first line, the name
+  if (hit.bundle && cells.length) {
+    cells[1].append(Object.assign(document.createElement("span"), {
+      className: "bundle", innerHTML: BUNDLE_ICON, title: "one line for them all: zoom in to split it" }));
+  }
+  hoverInfo.replaceChildren(...cells);
 }
 
 // The line or arc of the last drawing (see drawTree) nearest (x, y), in
@@ -1615,17 +1614,17 @@ function treeAt(x, y) {
 }
 
 // What hoverInfo says of the item a hit stands for (see treeAt), one line
-// each, [text, class]: a taxon's name and authorship; its rank and major
-// group; its lineage, the shown taxa it is in, from the centre out; its
+// each, [label, text, class, link (if any)]: a taxon's name and authorship;
+// its IDs, WFO's, IPNI's and POWO's (or a page elsewhere), linked; its
+// rank; its lineage, the shown taxa it is in, from the centre out; its
 // counts (the species, tips and accepted taxa in its clade, its children
 // shown, the synonyms of its own name); where its name was published; its
-// basionym; who curates it, and when WFO added and last changed it; its WFO
-// ID. Its status only when not Valid, as nearly all are. A run's: how many of its node's
-// children it holds, their rank and species, and the node's lineage. A
-// bundle, which zooming in splits, says so. Without the names yet (see
+// basionym; when WFO added and last changed it; who curates it. Its status only when not Valid, as nearly all are. A run's: how many of its node's
+// children it holds, their rank and species, and the node's lineage (a
+// bundle's icon is added after, see pointAt). Without the names yet (see
 // `names`), only what the binary has.
-function hoverLines({ h, bundle }) {
-  const t = structure, n = t.ring.length, { inf, level, group, n_leaves, n_species, n_synonyms, status, source } = data;
+function hoverLines({ h }) {
+  const t = structure, n = t.ring.length, { inf, level, n_leaves, n_species, n_synonyms, status, source } = data;
   const date = (d) => (d ? new Date(d * 86400000).toISOString().slice(0, 10) : "");
   const lines = [];
   const plural = (count, one, many) => `${num(count)} ${count === 1 ? one : many}`;
@@ -1639,23 +1638,32 @@ function hoverLines({ h, bundle }) {
   let p = h;
   while (p >= n) p = t.outer[p];
   if (node !== null) {
-    lines.push([[field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
+    lines.push(["name", [field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
+    // the IDs, each linking to its page: WFO's, IPNI's, and the one
+    // elsewhere (Kew's Plants of the World Online for most, by the IPNI ID)
+    const id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
+    lines.push(["WFO ID", id, "id", `https://www.worldfloraonline.org/taxon/${id}`]);
+    lines.push(["IPNI ID", ipni, "id", `https://www.ipni.org/n/${ipni}`]);
+    if (page === "*") lines.push(["POWO ID", ipni, "id", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
+    else if (/^https?:\/\//.test(page)) {
+      lines.push([new URL(page).hostname.replace(/^www\./, ""), page.replace(/^https?:\/\/(www\.)?/, ""), "id", page]);
+    }
     const named = inf.statuses[status[h]];
-    lines.push([[inf.ranks[level[h]], inf.groups[group[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
-    if (t.outer[h] >= 0) lines.push([lineage(t.outer[h]), "lineage"]);
+    lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
+    if (t.outer[h] >= 0) lines.push(["lineage", lineage(t.outer[h]), "lineage"]);
     const below = t.end[h] - h - 1, kids = t.first[h + 1] - t.first[h], counts = [];
     if (below > 0) {
       counts.push(`${num(n_species[h])} species`, plural(n_leaves[h], "tip", "tips"), plural(below, "taxon", "taxa") + " below");
     }
     if (kids > 0) counts.push(plural(kids, "child", "children") + " shown");
     if (n_synonyms[h] > 0) counts.push(plural(n_synonyms[h], "synonym", "synonyms"));
-    if (counts.length) lines.push([counts.join(" · "), ""]);
-    if (field(h, 3)) lines.push([field(h, 3), "published"]);
-    if (field(h, 4)) lines.push([`basionym ${field(h, 4)}`, ""]);
+    if (counts.length) lines.push(["counts", counts.join(" · "), "counts"]);
+    lines.push(["published", field(h, 3), "published"]);
+    lines.push(["basionym", field(h, 4), ""]);
     const added = date(data.created[h]), changed = date(data.modified[h]);
-    lines.push([[inf.sources[source[h]], added && `added ${added}`, changed && changed !== added && `changed ${changed}`]
+    lines.push(["dates", [added && `added ${added}`, changed && changed !== added && `changed ${changed}`]
       .filter(Boolean).join(" · "), "id"]);
-    lines.push([field(h, 1), "id"]);
+    lines.push(["curator", inf.sources[source[h]], "id"]);
   } else {
     const k0 = t.runFirst[h - n], k1 = t.runLast[h - n] + 1;
     const levels = new Set();
@@ -1664,13 +1672,12 @@ function hoverLines({ h, bundle }) {
       levels.add(level[t.kids[k]]);
       species += n_species[t.kids[k]];
     }
-    lines.push([`${num(k1 - k0)} of ${num(t.first[p + 1] - t.first[p])} in ${field(p, 0)}`, "name"]);
-    lines.push([[[...levels].map((l) => inf.ranks[l]).join(", "), inf.groups[group[p]], `${num(species)} species`]
+    lines.push(["children", `${num(k1 - k0)} of ${num(t.first[p + 1] - t.first[p])} in ${field(p, 0)}`, "name"]);
+    lines.push(["ranks", [[...levels].map((l) => inf.ranks[l]).join(", "), `${num(species)} species`]
       .filter(Boolean).join(" · "), ""]);
-    lines.push([lineage(p), "lineage"]);
+    lines.push(["lineage", lineage(p), "lineage"]);
   }
-  if (bundle) lines.push(["one line for them all: zoom in to split it", "note"]);
-  return lines.filter(([text]) => text);
+  return lines.filter(([, text]) => text);
 }
 
 // Field i of node x's line in web_txt.txt.gz (see web_export.py): 0 its
@@ -1685,18 +1692,6 @@ function field(x, i) {
   return fieldsOf.fields[i] ?? "";
 }
 
-// The pages about the taxon a hit stands for, [label, url] (none for a run,
-// or before the names load): WFO's, the one elsewhere (Kew's Plants of the
-// World Online for most), and IPNI's.
-function hoverLinks({ h }) {
-  if (h >= structure.ring.length) return [];
-  const links = [], id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
-  if (id) links.push(["WFO", `https://www.worldfloraonline.org/taxon/${id}`]);
-  if (page === "*" && ipni) links.push(["POWO", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
-  else if (/^https?:\/\//.test(page)) links.push([new URL(page).hostname.replace(/^www\./, ""), page]);
-  if (ipni) links.push(["IPNI", `https://www.ipni.org/n/${ipni}`]);
-  return links;
-}
 canvas.addEventListener("dblclick", (e) => {
   if (labelAt(e)) return;
   pinned = null;
