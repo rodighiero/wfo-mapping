@@ -1110,14 +1110,13 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   // The lines of context, centred over and under the circle (in the window;
   // see wfoInfo for the one under it): over it, the view (the taxa on
   // screen, as the caption counts them, all accepted; the ranks of those
-  // taxa; no synonyms nor unchecked names, the tree drawing none; the zoom). Both
+  // taxa; no synonyms nor unchecked names, the tree drawing none; set apart, the zoom). Both
   // measured at once, then both placed.
   viewInfo.textContent = [
     `${num(shownCounts ? shownCounts.reduce((sum, c) => sum + c, 0) : 0)} taxa`,
     `${shownCounts ? shownCounts.filter((c) => c > 0).length : 0} of ${allRanks.length} ranks`,
     "0 synonyms", "0 unchecked",
-    `zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`,
-  ].join(" · ");
+  ].join(" · ") + ` — zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`;
   const viewH = viewInfo.offsetHeight, wfoH = wfoInfo.offsetHeight;
   viewInfo.style.top = `${Math.max(cy - R - 8 - viewH, 8)}px`;
   wfoInfo.style.top = `${Math.min(cy + R + 8, h - 8 - wfoH)}px`;
@@ -1391,16 +1390,19 @@ const update = () => {
 };
 const panel = document.getElementById("controls");
 const viewInfo = document.getElementById("view-info"), wfoInfo = document.getElementById("wfo-info");
-// the line of context under the circle (see draw): WFO, the release and its
-// DOI; its names by status, which add up to all it lists; its ranks
+// the line of context under the circle (see draw): WFO's accepted taxa and
+// their ranks; its synonyms and unchecked names, the names by status adding
+// up to all it lists; then, set apart, the release and its DOI
 const [release, doi] = data.inf.source.split(/,\s*/);
 wfoInfo.textContent = [
-  release, doi,
-  `${num(data.inf.names.accepted)} accepted taxa`,
-  `${num(data.inf.names.synonym)} synonyms`,
-  `${num(data.inf.names.unchecked)} unchecked`,
-  `${presentRanks(data).length} ranks`,
-].join(" · ");
+  [
+    `${num(data.inf.names.accepted)} accepted taxa`,
+    `${presentRanks(data).length} ranks`,
+    `${num(data.inf.names.synonym)} synonyms`,
+    `${num(data.inf.names.unchecked)} unchecked`,
+  ].join(" · "),
+  [release, doi].join(" · "),
+].join(" — ");
 const refreshControls = buildControls(panel, update,
   { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
 update();
