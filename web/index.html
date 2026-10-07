@@ -17,7 +17,7 @@
     /* the panels float over the drawing, on a white backing like the
        caption's (main.js keeps the caption above them should they meet):
        the settings at the top left, the filters at the bottom right, under
-       the caption. Each its sections one under another, ruled apart;
+       the caption. Each its sections one under another;
        scrolling when taller than the window */
     .panel {
       position: fixed; width: 150px; max-height: calc(100% - 28px);
@@ -26,9 +26,9 @@
     }
     #controls { left: 14px; top: 14px; }
     #filters { right: 14px; bottom: 14px; }
-    .panel > * + * { border-top: 1px solid #e6e6e6; padding-top: 10px; }
-    /* (a section below the one before it, or the title: no rule between) */
-    .panel > .below { border-top: 0; padding-top: 0; }
+    .panel > * + * { padding-top: 10px; }
+    /* (a section below the one before it, or the title: no space between) */
+    .panel > .below { padding-top: 0; }
     .panel section { padding-inline: 12px; padding-bottom: 12px; }
     .panel h1, .panel h2 { margin: 0; font: inherit; font-weight: 600; }
     .panel h2 { margin-bottom: 6px; color: #555; }

@@ -40,28 +40,18 @@ const settings = {
   lineWidth: 0.3,       // px, every tree line
   hoverWidth: 1.6,      // px, the lines of the clade pointed at, and its ranks' rings and leaders (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
-  ringSpacing: "rank",  // how the rings are spaced: one of RING_SPACINGS
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   lineGap: 4,           // px, the least distance between two lines side by side, where the shorter ends
   gapShare: 0,          // share of the circle the gaps between major groups take (0: none)
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: rings, leaders and caption
   rankWidth: 0.4,       // px, every ring and leader
-  ringOpacity: 0.2,     // of the rings, black (0: invisible)
-  leaderOpacity: 0.2,   // of the leaders from the rings to the caption, black
+  ringOpacity: 0.2,     // of the rings and their leaders to the caption, black (0: invisible)
   hiddenRanks: new Set(),   // ranks left out of the tree
   showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
   colorGroups: false,   // each major group's lines in its color
 };
-
-// The ways to space the rings, [value, label] (see ringRadii).
-const RING_SPACINGS = [
-  ["rank", "equal width"],
-  ["area", "equal area"],
-  ["usage", "weighted width"],
-  ["usageArea", "weighted area"],
-];
 
 // A control with `types` is a row of checkboxes over the ranks present, one
 // per kind of rank that has any (unticking hides them all, ticking shows them;
@@ -76,19 +66,17 @@ const RING_SPACINGS = [
 // title). A control without `label` has none: its section's title says what
 // it is. The settings, in CONTROLS, go in the panel on the left; the
 // filters, in FILTERS, in the one on the right, under the caption.
-// Sliders with `log` move in equal ratios, not equal steps, and round to two
-// significant digits: as fine at 0.1 as at 100.
+// Sliders with `log` move in equal ratios, not equal steps, and round to one
+// decimal.
 const CONTROLS = [
-  { section: "Tree", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true },
-  { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
-  { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.05 },
-  { key: "hoverWidth", label: "selection width", min: 0.1, max: 6, step: 0.05 },
-  { section: "Rings", key: "ringSpacing", label: "ring spacing", options: RING_SPACINGS },
-  { key: "innerRadius", label: "inner ring", min: 0.02, max: 0.8, step: 0.01 },
-  { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.5 },
-  { key: "rankWidth", label: "ring width", min: 0.1, max: 3, step: 0.05 },
-  { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.05 },
-  { key: "leaderOpacity", label: "leader opacity", min: 0, max: 1, step: 0.05 },
+  { section: "Tree", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
+  { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.1 },
+  { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
+  { key: "hoverWidth", label: "selection width", min: 0.1, max: 6, step: 0.1 },
+  { section: "Ring spacing", key: "innerRadius", label: "inner ring", min: 0.1, max: 0.8, step: 0.1 },
+  { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.1 },
+  { section: "Ring graphic", key: "rankWidth", label: "ring width", min: 0.1, max: 3, step: 0.1 },
+  { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.1 },
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
   { key: "colorGroups", label: "colors" },
@@ -117,7 +105,7 @@ const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
 const LABEL_SIZE = 11;      // px, every label (as the panel's text)
 const NAME_FONT = `${LABEL_SIZE}px ${FONT_FAMILY}`, MAIN_FONT = `600 ${NAME_FONT}`;   // MAIN_RANKS semibold
 const COUNT_FONT = `${LABEL_SIZE}px ${MONO_FAMILY}`;
-const UNDERLINE_GAP = 2;    // px from a label's baseline down to its leader
+const UNDERLINE_GAP = 4;    // px from a label's baseline down to its leader
 const LABEL_BOX = 6;        // px, side of the show/hide box that opens a label
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
@@ -238,27 +226,16 @@ function presentRanks({ inf, level }) {
 
 // Radius of each ring as a fraction of the outer radius: kingdom at the
 // centre (0), the first ring round it at settings.innerRadius and the last on
-// the rim (1), whatever the spacing. settings.ringSpacing shares out the band
-// between the first ring and the rim, in steps: one per ring after the first,
-// and settings.mainGap more into a main rank. The spacings answer two
-// questions, how wide each step into a secondary rank is and whether the
-// steps are measured in distance or in area:
-//  - "rank": one wide, in distance.
-//  - "area": one wide, in area, so the steps narrow going out.
-//  - "usage": growing with how many taxa the rank holds, on a log scale (the
-//    most used secondary rank: one), in distance, so rarely used ranks nearly
-//    merge with their neighbours.
-//  - "usageArea": as "usage", in area.
+// the rim (1). The band between the first ring and
+// the rim is shared out in steps of equal distance: one per ring after the
+// first, and settings.mainGap more into a main rank.
 function ringRadii(ranks) {
   const rings = ranks.slice(1);   // the centre aside
   if (!rings.length) return [0];
-  const weighted = settings.ringSpacing === "usage" || settings.ringSpacing === "usageArea";
-  const inArea = settings.ringSpacing === "area" || settings.ringSpacing === "usageArea";
-  const top = Math.log1p(Math.max(1, ...rings.filter((rank) => !rank.main).map((rank) => rank.count)));
   // each ring's place in the band, the first at 0
   const p = [0];
   for (let i = 1; i < rings.length; i++) {
-    const step = rings[i].main ? 1 + settings.mainGap : weighted ? Math.log1p(rings[i].count) / top : 1;
+    const step = rings[i].main ? 1 + settings.mainGap : 1;
     p.push(p[i - 1] + step);
   }
   // from the share of the band inside each ring (first ring 0, rim 1) to its
@@ -267,7 +244,7 @@ function ringRadii(ranks) {
   const inner = rings.length > 1 ? settings.innerRadius : 1;
   return [0, ...p.map((x) => {
     const t = span > 0 ? x / span : 1;
-    return inArea ? Math.sqrt(inner ** 2 + t * (1 - inner ** 2)) : inner + t * (1 - inner);
+    return inner + t * (1 - inner);
   })];
 }
 
@@ -1081,7 +1058,7 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox, filtersBox) 
     allRanks.forEach((rank, i) => {
       // no ring to lead from: a hidden rank (the root's leads from the centre)
       if (rank.hidden) return;
-      ctx.strokeStyle = rankColor(settings.leaderOpacity, markedRank(rank));
+      ctx.strokeStyle = rankColor(settings.ringOpacity, markedRank(rank));
       ctx.lineWidth = rankWidth(markedRank(rank));
       const sx = win.X + win.k * radii[rank.ring] * R, y = rowY(i) + baseline + UNDERLINE_GAP;
       ctx.beginPath();
@@ -1261,8 +1238,10 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
       let toValue = (s) => s;
       if (c.log) {
         const ratio = Math.log(c.max / c.min);
-        toValue = (s) => Number((c.min * Math.exp((s / LOG_STEPS) * ratio)).toPrecision(2));
-        const s = Math.round((Math.log(settings[c.key] / c.min) / ratio) * LOG_STEPS);
+        // with zero, the first step is 0 and the log scale starts one step above it
+        const lo = c.zero ? 1 : 0;
+        toValue = (s) => (s < lo ? 0 : Number((c.min * Math.exp(((s - lo) / (LOG_STEPS - lo)) * ratio)).toFixed(1)));
+        const s = settings[c.key] <= 0 && c.zero ? 0 : Math.round(lo + (Math.log(settings[c.key] / c.min) / ratio) * (LOG_STEPS - lo));
         Object.assign(input, { min: 0, max: LOG_STEPS, step: 1, value: s });
       } else {
         Object.assign(input, { min: c.min, max: c.max, step: c.step, value: settings[c.key] });
