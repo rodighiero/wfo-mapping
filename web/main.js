@@ -10,8 +10,9 @@
 // screen where the shorter ends: clades without the room for a line of their
 // own share one, in bundles that zooming in splits (see treeOpenings), and
 // gaps keep the major groups apart (see treeLayout). Every parameter in `settings`
-// can be changed from the control panel, and which ranks are shown by
-// clicking their labels in the caption; each change redraws the page.
+// can be changed from the panels, the settings on the left and the filters
+// on the right, and which ranks are shown by clicking their labels in the
+// caption; each change redraws the page.
 // Pointing at a line or arc names its taxon (or bundle) and strokes its
 // clade and lineage over the rest, marking the rings and leaders of the
 // ranks they have taxa on (see pointAt).
@@ -69,11 +70,12 @@ const RING_SPACINGS = [
 // checkboxes, one per name in that list of the data (ticked: shown; its
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox.
-// A control with `section` starts a new titled section of the panel, which
+// A control with `section` starts a new titled section of its panel, which
 // the controls after it join; with `below` too, the section follows the one
 // before it without a rule between them (as the first follows the panel's
 // title). A control without `label` has none: its section's title says what
-// it is.
+// it is. The settings, in CONTROLS, go in the panel on the left; the
+// filters, in FILTERS, in the one on the right, under the caption.
 // Sliders with `log` move in equal ratios, not equal steps, and round to two
 // significant digits: as fine at 0.1 as at 100.
 const CONTROLS = [
@@ -90,7 +92,9 @@ const CONTROLS = [
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
   { key: "colorGroups", label: "colors" },
-  { section: "Rank types", below: true, key: "hiddenRanks", types: RANK_TYPES },
+];
+const FILTERS = [
+  { section: "Rank types", key: "hiddenRanks", types: RANK_TYPES },
   { section: "Groups", key: "hiddenGroups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
@@ -597,10 +601,9 @@ function addArc(path, win, r, from, to) {
 // the rank's name, one of MAIN_RANKS in semibold, any other rank indented
 // under the one before it), and for all, the baseline below a row's top and
 // the caption's width, from its left edge to the right of the counts. The
-// counts are in mono, right-aligned in a column of their own: the taxa on
-// screen, then all of them in brackets (see countText). The column is as
-// wide as the widest count can get, every taxon on screen, so it never moves
-// as the zoom changes the counts.
+// counts are in mono, right-aligned in a column of their own: the rank's taxa
+// in the tree. The column is as wide as the widest count can get, every
+// taxon of the rank, so it never moves as the filters change the counts.
 function measureCaption(ctx, ranks) {
   // the baseline below the row's top: a glyph's height over the baseline
   // less its height over the top
@@ -615,7 +618,7 @@ function measureCaption(ctx, ranks) {
     ctx.font = font;
     nameWidth = Math.max(nameWidth, indent + LABEL_BOX + BOX_PAD + ctx.measureText(rank.name).width);
     ctx.font = COUNT_FONT;
-    countWidth = Math.max(countWidth, ctx.measureText(countText(rank.count, rank.count)).width);
+    countWidth = Math.max(countWidth, ctx.measureText(num(rank.count)).width);
     return { font, indent };
   });
   return { rows, baseline, width: nameWidth + COUNT_GAP + countWidth };
@@ -623,10 +626,6 @@ function measureCaption(ctx, ranks) {
 
 // Numbers as the page writes them, 382,386.
 const num = new Intl.NumberFormat("en").format;
-
-// A label's count: the taxa on screen (null: none can be, for a hidden rank)
-// and, in brackets, all the rank holds.
-const countText = (seen, total) => `${seen === null ? "–" : num(seen)} (${num(total)})`;
 
 // The angles, [start, end], of every item of the tree, and its middle
 // (`mid`), whether or not it is drawn: by the layout where it places them,
@@ -869,9 +868,10 @@ function below(list, v, lo = 0, hi = list.length) {
 // The taxa on screen, per ring: those the pointer can pick (see treeAt),
 // a node's line or arc drawn (see drawTree) with some of it in the w × h
 // window, the panel and the caption over it or not. A bundle's line counts
-// its node, not what it holds; a run, no taxon, counts none; nor does the
-// root, which has no line.
-function onScreen(t, hits, w, h) {
+// its node, not what it holds; a run, no taxon, counts none. The root has
+// no line: with `root` (its rank shown, its children's lines reaching in to
+// the centre) it counts where they meet, the centre, is in the window.
+function onScreen(t, hits, w, h, root) {
   const counts = new Uint32Array(t.atRing.length), n = t.ring.length, seen = new Set();
   const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
   // a line: clipped to the window, f from 0 to 1 along it, by each side's
@@ -911,6 +911,7 @@ function onScreen(t, hits, w, h) {
   };
   for (const hit of hits.lines) add(hit, lineIn);
   for (const hit of hits.arcs) add(hit, arcIn);
+  if (root && inside(X, Y)) counts[t.ring[0]]++;
   return counts;
 }
 
@@ -1006,9 +1007,9 @@ let caption = null;
 
 // allRanks: every rank present, for the caption and, those with a ring, the
 // rings and the tree (radii: theirs); the tree's `layout` (see layoutOf).
-// The canvas fills the window, the panel floating over it in `panelBox` (its
-// bounding rectangle).
-function draw(canvas, allRanks, radii, structure, layout, panelBox) {
+// The canvas fills the window, the panels floating over it: the settings in
+// `panelBox`, the filters in `filtersBox` (their bounding rectangles).
+function draw(canvas, allRanks, radii, structure, layout, panelBox, filtersBox) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   // (sizing the canvas resets it, even to the size it has)
@@ -1058,12 +1059,14 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   // The caption's place on screen, and its white backing, for when the tree
   // is zoomed under it.
   // the rows spread evenly down the circle's height, from its top to its
-  // bottom, or to above the panel when that comes first and reaches under
-  // the caption; at most CAPTION_MAX_H tall, centred on the circle's centre
-  // as far as that span allows (rows never closer than lineH)
+  // bottom, or to above a panel when that comes first and reaches under
+  // the caption (the filters' always do); at most CAPTION_MAX_H tall,
+  // centred on the circle's centre as far as that span allows (rows never
+  // closer than lineH)
   const n = allRanks.length;
   const x = w - margin - captionW;
-  const captionEnd = panelBox.right > x - 10 ? Math.min(cy + R, panelBox.top - margin) : cy + R;
+  let captionEnd = Math.min(cy + R, filtersBox.top - margin);
+  if (panelBox.right > x - 10) captionEnd = Math.min(captionEnd, panelBox.top - margin);
   const spanH = Math.min(captionEnd - (cy - R), CAPTION_MAX_H);
   const step = n > 1 ? Math.max(lineH, (spanH - rowH) / (n - 1)) : 0;
   const top = Math.max(cy - R, Math.min(cy - spanH / 2, captionEnd - spanH));
@@ -1104,12 +1107,13 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
     treeHits = drawTree(ctx, structure, branches, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
   } else treeHits = null;
 
-  // the taxa on screen, per ring (null: no tree drawn, none)
-  const shownCounts = treeHits && onScreen(structure, treeHits, w, h);
+  // the taxa on screen, per ring (null: no tree drawn, none), for the line
+  // over the circle
+  const shownCounts = treeHits && onScreen(structure, treeHits, w, h, !allRanks[0].hidden);
 
   // The lines of context, centred over and under the circle, each halfway
   // between it and the window's edge (see wfoInfo for the one under it):
-  // over it, the view (the taxa on screen, as the caption counts them, all
+  // over it, the view (the taxa on screen, those the pointer can pick, all
   // accepted; the ranks of those taxa; no synonyms nor unchecked names, the
   // tree drawing none; set apart, the zoom). Both measured at once, then
   // both placed.
@@ -1128,7 +1132,9 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   // The caption stays put on screen, whatever the zoom. Each label opens
   // with an empty box, black for a shown rank and grey for a hidden one (its
   // text grey too); clicking the label shows or hides the rank (see labelAt). The
-  // first, the root's, shows or hides its lines from the centre.
+  // first, the root's, shows or hides its lines from the centre. Each ends
+  // with the rank's taxa in the tree, as the filters leave it, whatever the
+  // zoom ("–": a hidden rank, none).
   ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
   ctx.fillRect(...backing);
   // the leaders' ends again, on the backing
@@ -1151,31 +1157,36 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
     ctx.fillText(rank.name, lx + LABEL_BOX + BOX_PAD, y + baseline);
     ctx.font = COUNT_FONT;
     ctx.textAlign = "right";
-    ctx.fillText(countText(rank.ring === undefined || !shownCounts ? null : shownCounts[rank.ring], rank.count), x + captionW, y + baseline);
+    ctx.fillText(rank.ring === undefined ? "–" : num(structure.atRing[rank.ring].length), x + captionW, y + baseline);
     captionHits.push({ rank, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + rowH });
   });
 }
 
-// The control panel, floating over the top left of the page: its title,
-// with an icon beside it that saves the settings, then one row per entry in
-// CONTROLS, in titled sections one under another.
+// A panel, floating over the page: its title, with, for the settings, an
+// icon beside it that saves them all (the filters too), then one row per
+// entry in `controls`, in titled sections one under another.
 // (Which ranks are shown is also set in the caption, by clicking their
 // labels.)
 // lists: the names a `hides` control draws on, e.g. { groups: [...] }
-function buildControls(panel, onChange, lists) {
-  // the title and the save icon (a floppy disk); what a save did shows beside
-  // them for a moment
-  const save = Object.assign(document.createElement("button"), { type: "button", title: "save settings as the defaults" });
-  save.setAttribute("aria-label", "save settings");
-  save.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" ' +
-    'stroke="currentColor" stroke-linejoin="round"><path d="M1.5 1.5h10l3 3v10h-13z M4.5 1.5v4h6v-4 M3.5 14.5v-5h9v5"/></svg>';
-  const saved = document.createElement("span");
-  save.addEventListener("click", async () => {
-    saved.textContent = (await saveSettings()) ? "saved as default" : "downloaded";
-    setTimeout(() => (saved.textContent = ""), 1500);
-  });
+// onChange: called after each change, the panel's checkboxes ticked again.
+// Returns a function that ticks them again after a change made elsewhere.
+function buildControls(panel, title, controls, onChange, lists, saves = false) {
   const header = document.createElement("header");
-  header.append(Object.assign(document.createElement("h1"), { textContent: "Settings" }), save, saved);
+  header.append(Object.assign(document.createElement("h1"), { textContent: title }));
+  if (saves) {
+    // the save icon (a floppy disk); what a save did shows beside it for a
+    // moment
+    const save = Object.assign(document.createElement("button"), { type: "button", title: "save settings as the defaults" });
+    save.setAttribute("aria-label", "save settings");
+    save.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" ' +
+      'stroke="currentColor" stroke-linejoin="round"><path d="M1.5 1.5h10l3 3v10h-13z M4.5 1.5v4h6v-4 M3.5 14.5v-5h9v5"/></svg>';
+    const saved = document.createElement("span");
+    save.addEventListener("click", async () => {
+      saved.textContent = (await saveSettings()) ? "saved as default" : "downloaded";
+      setTimeout(() => (saved.textContent = ""), 1500);
+    });
+    header.append(save, saved);
+  }
   panel.append(header);
 
   let section;   // where the next row goes
@@ -1191,7 +1202,7 @@ function buildControls(panel, onChange, lists) {
   };
   // show (ticked) or hide each of `names`, in the Set settings[key]
   const show = (key, names, shown) => { for (const name of names) settings[key][shown ? "delete" : "add"](name); };
-  for (const c of CONTROLS) {
+  for (const c of controls) {
     if (c.section) {
       section = document.createElement("section");
       if (c.below || panel.lastElementChild === header) section.className = "below";
@@ -1294,7 +1305,7 @@ async function loadSettings() {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
   for (let [key, value] of Object.entries(saved)) {
     if (!(key in settings)) continue;
-    const current = settings[key], control = CONTROLS.find((c) => c.key === key);
+    const current = settings[key], control = [...CONTROLS, ...FILTERS].find((c) => c.key === key);
     if (current instanceof Set) {
       if (Array.isArray(value)) settings[key] = new Set(value.filter((v) => typeof v === "string"));
       continue;
@@ -1384,12 +1395,13 @@ const update = () => {
     // (the item pointed at is another tree's: none, until drawing looks again)
     if (key !== structureOf) [structure, structureOf, hovered] = [treeStructure(data, ranks, settings.hiddenGroups), key, null];
     const radii = ringRadii(ranks);
-    draw(canvas, allRanks, radii, structure, layoutOf(structure, radii), panel.getBoundingClientRect());
+    draw(canvas, allRanks, radii, structure, layoutOf(structure, radii), panel.getBoundingClientRect(),
+      filters.getBoundingClientRect());
     // (the tree may have moved under the pointer)
     pointAt();
   });
 };
-const panel = document.getElementById("controls");
+const panel = document.getElementById("controls"), filters = document.getElementById("filters");
 const viewInfo = document.getElementById("view-info"), wfoInfo = document.getElementById("wfo-info");
 // the line of context under the circle (see draw): WFO's accepted taxa and
 // their ranks; its synonyms and unchecked names, the names by status adding
@@ -1404,12 +1416,18 @@ wfoInfo.textContent = [
   ].join(" · "),
   [release, doi].join(" · "),
 ].join(" — ");
-const refreshControls = buildControls(panel, update,
-  { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
+// The two panels; a change in either ticks both again (the settings'
+// colors checkbox colors the filters' group names), then redraws.
+const lists = { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } };
+const onControl = () => { refreshControls(); update(); };
+const refreshes = [buildControls(panel, "Settings", CONTROLS, onControl, lists, true),
+  buildControls(filters, "Filters", FILTERS, onControl, lists)];
+const refreshControls = () => { for (const refresh of refreshes) refresh(); };
 update();
 window.addEventListener("resize", update);
-// the panel can grow or shrink: keep the caption clear of it
+// the panels can grow or shrink: keep the caption clear of them
 new ResizeObserver(update).observe(panel);
+new ResizeObserver(update).observe(filters);
 // the canvas draws in the fallback font until its own faces have loaded,
 // which nothing else asks for: ask, then measure and draw again
 Promise.all([NAME_FONT, MAIN_FONT, COUNT_FONT].map((font) => document.fonts.load(font)))
