@@ -492,7 +492,19 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
     if (!stroke.has(color)) stroke.set(color, new Path2D());
     return stroke.get(color);
   };
-  const clade = (h) => hovered !== null && holds(t, hovered, h);
+  // whether h is in the hovered clade: whether walking out from h, half by
+  // half (see treeStructure's `outer`), comes to it; each item's answer kept
+  // (0: not yet known, 1: in, 2: not), so that each walk out stops where an
+  // earlier one went
+  const inClade = hovered === null ? null : new Uint8Array(t.lo.length);
+  const clade = (h) => {
+    if (inClade === null) return false;
+    let g = h;
+    while (g >= 0 && g !== hovered && !inClade[g]) g = t.outer[g];
+    const answer = g === hovered ? 1 : g < 0 ? 2 : inClade[g];
+    for (let x = h; x !== g; x = t.outer[x]) inClade[x] = answer;
+    return answer === 1;
+  };
   // (the root's, at the centre, is none)
   for (const [ring, from, to, group, h] of arcs) {
     const r = radii[ring] * R;
@@ -548,13 +560,6 @@ function ringsOf(t, h) {
   if (h < n) clade(h);
   else for (let k = t.runFirst[h - n]; k <= t.runLast[h - n]; k++) clade(t.kids[k]);
   return on;
-}
-
-// Whether the item `outerItem` holds the item h, or is it: whether walking
-// out from h, half by half (see treeStructure's `outer`), comes to it.
-function holds(t, outerItem, h) {
-  for (; h >= 0; h = t.outer[h]) if (h === outerItem) return true;
-  return false;
 }
 
 // Add to `path` the arc of radius r round the centre from angle `from` to
@@ -853,30 +858,35 @@ function onScreen(t, hits, w, h, root) {
   const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
   // a line: clipped to the window, f from 0 to 1 along it, by each side's
   // bounds in turn (Liang–Barsky)
+  let f0, f1;
+  // one side's bound (p, q), narrowing f0 … f1; false: wholly outside it
+  const bound = (p, q) => {
+    if (p === 0) return q >= 0;
+    const f = q / p;
+    if (p < 0) f0 = Math.max(f0, f); else f1 = Math.min(f1, f);
+    return true;
+  };
   const lineIn = ({ x0, y0, x1, y1 }) => {
-    let f0 = 0, f1 = 1;
-    for (const [p, q] of [[x0 - x1, x0], [x1 - x0, w - x0], [y0 - y1, y0], [y1 - y0, h - y0]]) {
-      if (p === 0) { if (q < 0) return false; continue; }
-      const f = q / p;
-      if (p < 0) f0 = Math.max(f0, f); else f1 = Math.min(f1, f);
-    }
-    return f0 <= f1;
+    f0 = 0;
+    f1 = 1;
+    return bound(x0 - x1, x0) && bound(x1 - x0, w - x0) && bound(y0 - y1, y0) && bound(y1 - y0, h - y0) && f0 <= f1;
   };
   // an arc: an end in the window, or a crossing of a side at its angles
   const { X, Y } = hits;
   const on = (a, a0, a1) => (((a - a0) % TURN) + TURN) % TURN <= a1 - a0;
+  // sides x = c (the angle's sine (c - X) / r) and y = c (its cosine (Y - c) / r)
+  const sides = [[0, true], [w, true], [0, false], [h, false]];
+  // whether the arc's point at angle a, on the side, is at its angles and in the window
+  const crosses = (r, a, a0, a1, c, vertical) =>
+    on(a, a0, a1) && (vertical ? inside(c, Y - r * Math.cos(a)) : inside(X + r * Math.sin(a), c));
   const arcIn = ({ r, a0, a1 }) => {
     if (inside(X + r * Math.sin(a0), Y - r * Math.cos(a0))) return true;
     if (inside(X + r * Math.sin(a1), Y - r * Math.cos(a1))) return true;
-    // sides x = c (the angle's sine (c - X) / r) and y = c (its cosine (Y - c) / r)
-    for (const [c, vertical] of [[0, true], [w, true], [0, false], [h, false]]) {
+    for (const [c, vertical] of sides) {
       const d = vertical ? c - X : Y - c;
       if (Math.abs(d) > r) continue;
       const base = vertical ? Math.asin(d / r) : Math.acos(d / r);
-      for (const a of vertical ? [base, Math.PI - base] : [base, -base]) {
-        const x = X + r * Math.sin(a), y = Y - r * Math.cos(a);
-        if (on(a, a0, a1) && inside(vertical ? c : x, vertical ? y : c)) return true;
-      }
+      if (crosses(r, base, a0, a1, c, vertical) || crosses(r, vertical ? Math.PI - base : -base, a0, a1, c, vertical)) return true;
     }
     return false;
   };
@@ -1476,8 +1486,6 @@ canvas.addEventListener("click", (e) => {
   refreshControls();   // the rank types follow
   update();
 });
-canvas.addEventListener("pointermove", (e) =>
-  (canvas.style.cursor = labelAt(e) || treeAt(e.clientX, e.clientY) ? "pointer" : ""));
 
 // Pointing at the tree: the line or arc nearest the pointer (see treeAt)
 // stands for its item, whose clade the drawing strokes over the rest (see
@@ -1516,8 +1524,12 @@ function pinAt(x, y) {
 function pointAt() {
   // (a tree built again has other items: the pin goes)
   if (pinned && pinned.tree !== structure) pinned = null;
-  const at = pinned ?? (pointer && !labelAt({ clientX: pointer.x, clientY: pointer.y })
-    ? { hit: treeAt(pointer.x, pointer.y), ...pointer } : null);
+  // what is under the pointer, looked for once: a caption label or the tree,
+  // either of which a click acts on
+  const onLabel = pointer !== null && labelAt({ clientX: pointer.x, clientY: pointer.y }) !== undefined;
+  const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
+  canvas.style.cursor = onLabel || under ? "pointer" : "";
+  const at = pinned ?? (under ? { hit: under, ...pointer } : null);
   const hit = at?.hit ?? null, h = hit ? hit.h : null;
   if (h !== hovered) {
     hovered = h;
@@ -1640,9 +1652,12 @@ function hoverLines({ h, bundle }) {
 // name, 1 its WFO ID, 2 its authorship, 3 where it was published, 4 its
 // basionym, 5 its IPNI ID (less its prefix), 6 a page about it elsewhere
 // (* for POWO's for its IPNI ID); "" until the names have loaded, or if
-// none.
+// none. The last line asked for is kept split.
+let fieldsOf = { x: -1, fields: [] };
 function field(x, i) {
-  return names?.[x]?.split("\t")[i] ?? "";
+  if (!names) return "";
+  if (fieldsOf.x !== x) fieldsOf = { x, fields: names[x]?.split("\t") ?? [] };
+  return fieldsOf.fields[i] ?? "";
 }
 
 // The pages about the taxon a hit stands for, [label, url] (none for a run,
