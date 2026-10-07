@@ -84,9 +84,11 @@
     #controls header button:hover { color: #000; }
     #controls header span { color: #777; }
     /* two lines of context in the middle, one over the circle (the view)
-       and one under it (WFO); main.js sets their tops and text */
+       and one under it (WFO), on a white backing like the panels'; main.js
+       sets their tops and text */
     .context {
       position: fixed; left: 50%; transform: translateX(-50%); white-space: nowrap;
+      padding: 5px 8px; background: rgba(255, 255, 255, 0.9);
       font: 9px "IBM Plex Sans", system-ui, sans-serif; letter-spacing: 0.08em;
       text-transform: uppercase; color: #555; pointer-events: none;
     }

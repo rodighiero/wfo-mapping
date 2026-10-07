@@ -1107,19 +1107,20 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
   // the taxa on screen, per ring (null: no tree drawn, none)
   const shownCounts = treeHits && onScreen(structure, treeHits, w, h);
 
-  // The lines of context, centred over and under the circle (in the window;
-  // see wfoInfo for the one under it): over it, the view (the taxa on
-  // screen, as the caption counts them, all accepted; the ranks of those
-  // taxa; no synonyms nor unchecked names, the tree drawing none; set apart, the zoom). Both
-  // measured at once, then both placed.
+  // The lines of context, centred over and under the circle, each halfway
+  // between it and the window's edge (see wfoInfo for the one under it):
+  // over it, the view (the taxa on screen, as the caption counts them, all
+  // accepted; the ranks of those taxa; no synonyms nor unchecked names, the
+  // tree drawing none; set apart, the zoom). Both measured at once, then
+  // both placed.
   viewInfo.textContent = [
     `${num(shownCounts ? shownCounts.reduce((sum, c) => sum + c, 0) : 0)} taxa`,
     `${shownCounts ? shownCounts.filter((c) => c > 0).length : 0} of ${allRanks.length} ranks`,
     "0 synonyms", "0 unchecked",
   ].join(" · ") + ` — zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`;
   const viewH = viewInfo.offsetHeight, wfoH = wfoInfo.offsetHeight;
-  viewInfo.style.top = `${Math.max(cy - R - 8 - viewH, 8)}px`;
-  wfoInfo.style.top = `${Math.min(cy + R + 8, h - 8 - wfoH)}px`;
+  viewInfo.style.top = `${Math.max((cy - R - viewH) / 2, 0)}px`;
+  wfoInfo.style.top = `${Math.min((cy + R + h - wfoH) / 2, h - wfoH)}px`;
 
   captionHits = [];
   if (!settings.showRanks) return;
