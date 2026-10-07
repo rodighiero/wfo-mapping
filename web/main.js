@@ -67,16 +67,18 @@ const settings = {
 // it is. The settings, in CONTROLS, go in the panel on the left; the
 // filters, in FILTERS, in the one on the right, under the caption.
 // Sliders with `log` move in equal ratios, not equal steps, and round to one
-// decimal.
+// decimal; with `zero` too, their first step is 0. Every slider shows its
+// value with as many decimals as its step has (one for `log`), so the number
+// keeps its width while dragged.
 const CONTROLS = [
   { section: "Tree", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
-  { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.1 },
+  { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
   { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
   { key: "hoverWidth", label: "selection width", min: 0.1, max: 6, step: 0.1 },
-  { section: "Ring spacing", key: "innerRadius", label: "inner ring", min: 0.1, max: 0.8, step: 0.1 },
+  { section: "Ring spacing", key: "innerRadius", label: "inner ring", min: 0.1, max: 0.8, step: 0.01 },
   { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.1 },
   { section: "Ring graphic", key: "rankWidth", label: "ring width", min: 0.1, max: 3, step: 0.1 },
-  { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.1 },
+  { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
   { key: "colorGroups", label: "colors" },
@@ -905,11 +907,11 @@ function onScreen(t, hits, w, h, root) {
 // The tree's layout and its spans, kept while nothing they depend on changes
 // (the tree, the gaps), and when its items open, kept while the rings stay
 // put too, so zooming and panning only walk them again (see treeBranches).
-// Working out the openings takes a few hundred ms: while the gaps or the
-// rings keep changing (a slider dragged), the last ones stand in, and they
-// are worked out again once the sliders have stayed put for a moment.
-// Returns { spans, openings }.
-let kept = {}, changed = 0, timer;   // changed: when the rings or gaps last did
+// Working out the openings takes a few hundred ms: when the gaps or the
+// rings change (a slider dragged), the last ones stand in, from the first
+// change on, and they are worked out again once the sliders have stayed put
+// for a moment. Returns { spans, openings }.
+let kept = {}, timer, due = false;   // due: the sliders have stayed put, work them out
 function layoutOf(structure, radii) {
   if (kept.structure !== structure || kept.gapShare !== settings.gapShare) {
     const spans = nodeSpans(structure, treeLayout(structure, settings.gapShare));
@@ -917,14 +919,14 @@ function layoutOf(structure, radii) {
   }
   const key = radii.join();   // (a new layout has none)
   if (kept.key !== key) {
-    if (kept.openings && performance.now() - changed < 300) {
+    if (kept.openings && !due) {
       clearTimeout(timer);
-      timer = setTimeout(update, 300);
+      timer = setTimeout(() => { due = true; update(); }, 300);
     } else {
       kept.openings = treeOpenings(structure, kept.spans, radii);
       kept.key = key;
+      due = false;
     }
-    changed = performance.now();
   }
   return kept;
 }
@@ -1257,10 +1259,11 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
         Object.assign(input, { min: c.min, max: c.max, step: c.step, value: settings[c.key] });
       }
       output = document.createElement("output");
-      output.value = settings[c.key];
+      const digits = c.log ? 1 : Math.max(0, -Math.floor(Math.log10(c.step) + 1e-9));
+      output.value = settings[c.key].toFixed(digits);
       input.addEventListener("input", () => {
         settings[c.key] = toValue(Number(input.value));
-        output.value = settings[c.key];
+        output.value = settings[c.key].toFixed(digits);
         changed();
       });
     }

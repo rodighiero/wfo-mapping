@@ -57,10 +57,14 @@
     }
     .panel .slider input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
     /* the slider as the boxes: a hairline track, an empty black square to
-       drag along it */
+       drag along it, filled while dragged. Taller than it looks, to be
+       easier to catch, the margins taking back the extra height */
     .panel input[type="range"] {
-      appearance: none; -webkit-appearance: none; height: 10px; background: none; cursor: pointer;
+      appearance: none; -webkit-appearance: none; height: 16px; margin-block: -3px;
+      background: none; cursor: pointer;
     }
+    .panel input[type="range"]:active::-webkit-slider-thumb { background: #000; }
+    .panel input[type="range"]:active::-moz-range-thumb { background: #000; }
     .panel input[type="range"]::-webkit-slider-runnable-track { height: 0.75px; background: #999; }
     .panel input[type="range"]::-moz-range-track { height: 0.75px; background: #999; }
     .panel input[type="range"]::-webkit-slider-thumb {
