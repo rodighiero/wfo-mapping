@@ -37,7 +37,7 @@ const RANK_TYPES = [
 ];
 
 const settings = {
-  lineWidth: 0.3,       // px, every tree line
+  lineWidth: 0.3,       // px, every line: the tree's, the rings and the leaders
   hoverWidth: 1.6,      // px, the lines of the clade pointed at, and its ranks' rings and leaders (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
@@ -45,7 +45,6 @@ const settings = {
   gapShare: 0,          // share of the circle the gaps between major groups take (0: none)
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: rings, leaders and caption
-  rankWidth: 0.4,       // px, every ring and leader
   ringOpacity: 0.2,     // of the rings and their leaders to the caption, black (0: invisible)
   hiddenRanks: new Set(),   // ranks left out of the tree
   showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
@@ -71,13 +70,12 @@ const settings = {
 // value with as many decimals as its step has (one for `log`), so the number
 // keeps its width while dragged.
 const CONTROLS = [
-  { section: "Tree", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
+  { section: "Spacing", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
-  { key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
-  { key: "hoverWidth", label: "selection width", min: 0.1, max: 6, step: 0.1 },
-  { section: "Ring spacing", key: "innerRadius", label: "inner ring", min: 0.1, max: 0.8, step: 0.01 },
+  { key: "innerRadius", label: "inner ring", min: 0.1, max: 0.8, step: 0.01 },
   { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.1 },
-  { section: "Ring graphic", key: "rankWidth", label: "ring width", min: 0.1, max: 3, step: 0.1 },
+  { section: "Graphic", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
+  { key: "hoverWidth", label: "selection width", min: 0.1, max: 6, step: 0.1 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
@@ -907,29 +905,52 @@ function onScreen(t, hits, w, h, root) {
 // The tree's layout and its spans, kept while nothing they depend on changes
 // (the tree, the gaps), and when its items open, kept while the rings stay
 // put too, so zooming and panning only walk them again (see treeBranches).
-// Working out the openings takes a few hundred ms: when the gaps or the
+// Working out the openings takes most of a second: when the gaps or the
 // rings change (a slider dragged), the last ones stand in, from the first
-// change on, and they are worked out again once the sliders have stayed put
-// for a moment. Returns { spans, openings }.
-let kept = {}, timer, due = false;   // due: the sliders have stayed put, work them out
+// change on, and they are worked out again once the slider is let go, or,
+// moved from the keyboard, has stayed put for a moment. Openings worked out
+// for other gaps are scaled to these (`scale`, by which to multiply their
+// rooms): the gaps take their share of the circle from the clades, all
+// narrowed alike. Returns { spans, openings, scale }.
+let kept = {}, timer, due = false;   // due: the slider has settled, work them out
+let held = false;                    // a slider is held down
+const settle = () => {
+  if (held) return;
+  due = true;
+  update();
+};
 function layoutOf(structure, radii) {
+  const settled = due;
+  due = false;
   if (kept.structure !== structure || kept.gapShare !== settings.gapShare) {
     const spans = nodeSpans(structure, treeLayout(structure, settings.gapShare));
-    kept = { structure, gapShare: settings.gapShare, spans, openings: kept.structure === structure ? kept.openings : null };
+    const stale = kept.structure === structure;
+    kept = { structure, gapShare: settings.gapShare, spans, openings: stale ? kept.openings : null,
+      openingsShare: stale ? kept.openingsShare : settings.gapShare };
   }
-  const key = radii.join();   // (a new layout has none)
+  const key = radii.join() + "|" + settings.gapShare;   // (a new layout has none)
   if (kept.key !== key) {
-    if (kept.openings && !due) {
+    if (kept.openings && !settled) {
       clearTimeout(timer);
-      timer = setTimeout(() => { due = true; update(); }, 300);
+      timer = setTimeout(settle, 300);
     } else {
       kept.openings = treeOpenings(structure, kept.spans, radii);
+      kept.openingsShare = settings.gapShare;
       kept.key = key;
-      due = false;
     }
   }
+  kept.scale = (1 - settings.gapShare) / (1 - kept.openingsShare);
   return kept;
 }
+// a slider held keeps the openings from being worked out; let go, they are
+// (see layoutOf)
+window.addEventListener("pointerdown", (e) => (held = e.target instanceof HTMLInputElement && e.target.type === "range"));
+window.addEventListener("pointerup", () => {
+  if (!held) return;
+  held = false;
+  clearTimeout(timer);
+  settle();
+});
 
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
 // at any zoom, so zooming in separates them instead of thickening them, and
@@ -1031,7 +1052,7 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox, filtersBox) 
   // a ring's color, or a leader's, black at its opacity or, when marked,
   // light grey; and its width, when marked the selection's
   const rankColor = (opacity, mark) => (mark ? HOVER_RANK_GREY : `rgba(0, 0, 0, ${opacity})`);
-  const rankWidth = (mark) => (mark ? settings.hoverWidth : settings.rankWidth);
+  const rankWidth = (mark) => (mark ? settings.hoverWidth : settings.lineWidth);
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
@@ -1085,12 +1106,13 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox, filtersBox) 
   if (settings.showRanks) drawLeaders();
   const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
   // twice the zoom where every taxon has a line of its own (see maxZoom)
-  deepest = layout.openings.least > 0 ? (2 * settings.lineGap) / (R * layout.openings.least) : 0;
+  deepest = layout.openings.least > 0 ? (2 * settings.lineGap) / (R * layout.openings.least * layout.scale) : 0;
   if (settings.showTree) {
     // the branches at this zoom, walked only where some of them may show: a
-    // line needs a line gap of room on screen
+    // line needs a line gap of room on screen (in the openings' rooms, see
+    // layoutOf's `scale`)
     const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
-    const branches = treeBranches(structure, layout.spans, layout.openings, settings.lineGap / (R * view.k), seen);
+    const branches = treeBranches(structure, layout.spans, layout.openings, settings.lineGap / (R * view.k * layout.scale), seen);
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
     treeHits = drawTree(ctx, structure, branches, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
