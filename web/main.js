@@ -866,66 +866,51 @@ function below(list, v, lo = 0, hi = list.length) {
   return lo;
 }
 
-// The taxa on screen, per ring: those whose place on their ring, where their
-// line meets it, falls in the w × h window (see viewWindow) and
-// under none of `covers`, the boxes [x0, y0, x1, y1] the caption and the
-// panel hide. A clade's taxa lie in its sector, its angles from its ring out
-// to its deepest: a clade whose sector's bounding box misses the window, or
-// lies under a cover, is skipped; one whose box is in the window clear of
-// every cover is counted without walking it; with the whole circle so,
-// every taxon of the tree is.
-function onScreen(t, { a0, a1, line }, R, radii, win, w, h, covers) {
-  const counts = new Uint32Array(radii.length);
-  // where a box [x0, y0, x1, y1] is: 1 in sight, -1 out of it, 0 both
-  const sight = (x0, y0, x1, y1) => {
-    if (x1 < 0 || x0 > w || y1 < 0 || y0 > h) return -1;
-    let clear = x0 >= 0 && x1 <= w && y0 >= 0 && y1 <= h;
-    for (let i = 0; i < covers.length; i++) {
-      const c = covers[i];
-      if (x0 >= c[0] && x1 <= c[2] && y0 >= c[1] && y1 <= c[3]) return -1;
-      if (x1 >= c[0] && x0 <= c[2] && y1 >= c[1] && y0 <= c[3]) clear = false;
+// The taxa on screen, per ring: those the pointer can pick (see treeAt),
+// a node's line or arc drawn (see drawTree) with some of it in the w × h
+// window, the panel and the caption over it or not. A bundle's line counts
+// its node, not what it holds; a run, no taxon, counts none; nor does the
+// root, which has no line.
+function onScreen(t, hits, w, h) {
+  const counts = new Uint32Array(t.atRing.length), n = t.ring.length, seen = new Set();
+  const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
+  // a line: clipped to the window, f from 0 to 1 along it, by each side's
+  // bounds in turn (Liang–Barsky)
+  const lineIn = ({ x0, y0, x1, y1 }) => {
+    let f0 = 0, f1 = 1;
+    for (const [p, q] of [[x0 - x1, x0], [x1 - x0, w - x0], [y0 - y1, y0], [y1 - y0, h - y0]]) {
+      if (p === 0) { if (q < 0) return false; continue; }
+      const f = q / p;
+      if (p < 0) f0 = Math.max(f0, f); else f1 = Math.min(f1, f);
     }
-    return clear ? 1 : 0;
+    return f0 <= f1;
   };
-  // (the points as win.moveTo puts them)
-  const { k, X, Y } = win, kR = k * R;
-  if (sight(X - kR, Y - kR, X + kR, Y + kR) > 0) {
-    t.atRing.forEach((rows, ring) => (counts[ring] = rows.length));
-    return counts;
-  }
-  // the sector's box, from its corners and the outer arc's points furthest
-  // up, right, down and left: where it is (see sight)
-  const QUARTER = TURN / 4;
-  const boxIn = (x) => {
-    const kr0 = k * (radii[t.ring[x]] * R), kr1 = k * (radii[t.maxRing[x]] * R);
-    const sa = Math.sin(a0[x]), ca = Math.cos(a0[x]), sb = Math.sin(a1[x]), cb = Math.cos(a1[x]);
-    // from the centre, y up
-    let x0 = Math.min(kr0 * sa, kr0 * sb, kr1 * sa, kr1 * sb), x1 = Math.max(kr0 * sa, kr0 * sb, kr1 * sa, kr1 * sb);
-    let y0 = Math.min(kr0 * ca, kr0 * cb, kr1 * ca, kr1 * cb), y1 = Math.max(kr0 * ca, kr0 * cb, kr1 * ca, kr1 * cb);
-    for (let a = Math.ceil(a0[x] / QUARTER) * QUARTER; a < a1[x]; a += QUARTER) {
-      const px = kr1 * Math.sin(a), py = kr1 * Math.cos(a);
-      x0 = Math.min(x0, px); x1 = Math.max(x1, px);
-      y0 = Math.min(y0, py); y1 = Math.max(y1, py);
-    }
-    return sight(X + x0, Y - y1, X + x1, Y - y0);
-  };
-  for (const stack = [0]; stack.length;) {
-    const x = stack.pop(), r = radii[t.ring[x]] * R;
-    // past the window, and so is everything below
-    if (!win.meets(r, radii[t.maxRing[x]] * R, a0[x], a1[x])) continue;
-    const box = t.first[x] < t.first[x + 1] ? boxIn(x) : 0;
-    if (box < 0) continue;
-    if (box > 0) {
-      // the clade's rows, x … end[x] - 1
-      for (let ring = t.ring[x]; ring <= t.maxRing[x]; ring++) {
-        counts[ring] += below(t.atRing[ring], t.end[x]) - below(t.atRing[ring], x);
+  // an arc: an end in the window, or a crossing of a side at its angles
+  const { X, Y } = hits;
+  const on = (a, a0, a1) => (((a - a0) % TURN) + TURN) % TURN <= a1 - a0;
+  const arcIn = ({ r, a0, a1 }) => {
+    if (inside(X + r * Math.sin(a0), Y - r * Math.cos(a0))) return true;
+    if (inside(X + r * Math.sin(a1), Y - r * Math.cos(a1))) return true;
+    // sides x = c (the angle's sine (c - X) / r) and y = c (its cosine (Y - c) / r)
+    for (const [c, vertical] of [[0, true], [w, true], [0, false], [h, false]]) {
+      const d = vertical ? c - X : Y - c;
+      if (Math.abs(d) > r) continue;
+      const base = vertical ? Math.asin(d / r) : Math.acos(d / r);
+      for (const a of vertical ? [base, Math.PI - base] : [base, -base]) {
+        const x = X + r * Math.sin(a), y = Y - r * Math.cos(a);
+        if (on(a, a0, a1) && inside(vertical ? c : x, vertical ? y : c)) return true;
       }
-      continue;
     }
-    const px = X + k * r * Math.sin(line[x]), py = Y - k * r * Math.cos(line[x]);
-    if (sight(px, py, px, py) > 0) counts[t.ring[x]]++;
-    for (let j = t.first[x]; j < t.first[x + 1]; j++) stack.push(t.kids[j]);
-  }
+    return false;
+  };
+  const add = (hit, isIn) => {
+    if (hit.h < n && !seen.has(hit.h) && isIn(hit)) {
+      seen.add(hit.h);
+      counts[t.ring[hit.h]]++;
+    }
+  };
+  for (const hit of hits.lines) add(hit, lineIn);
+  for (const hit of hits.arcs) add(hit, arcIn);
   return counts;
 }
 
@@ -1119,23 +1104,18 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
     treeHits = drawTree(ctx, structure, branches, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
   } else treeHits = null;
 
-  // the taxa on screen, out from under the panel and the caption (when
-  // shown), per ring
-  const covers = [[panelBox.left, panelBox.top, panelBox.right, panelBox.bottom]];
-  if (settings.showRanks) covers.push([backing[0], backing[1], backing[0] + backing[2], backing[1] + backing[3]]);
-  const shownCounts = onScreen(structure, layout.spans, R, radii, win, w, h, covers);
+  // the taxa on screen, per ring (null: no tree drawn, none)
+  const shownCounts = treeHits && onScreen(structure, treeHits, w, h);
 
   // The lines of context, centred over and under the circle (in the window;
   // see wfoInfo for the one under it): over it, the view (the taxa on
-  // screen, as the caption counts them, all accepted, the tree drawing no
-  // synonyms nor unchecked names; the ranks and groups shown; the zoom).
-  // Both measured at once, then both placed.
-  const groupsShown = data.inf.groups.filter((name) => !settings.hiddenGroups.has(name)).length;
+  // screen, as the caption counts them, all accepted; the ranks of those
+  // taxa; no synonyms nor unchecked names, the tree drawing none; the zoom). Both
+  // measured at once, then both placed.
   viewInfo.textContent = [
-    `${num(shownCounts.reduce((sum, c) => sum + c, 0))} taxa`,
+    `${num(shownCounts ? shownCounts.reduce((sum, c) => sum + c, 0) : 0)} taxa`,
+    `${shownCounts ? shownCounts.filter((c) => c > 0).length : 0} of ${allRanks.length} ranks`,
     "0 synonyms", "0 unchecked",
-    `${allRanks.filter((rank) => !rank.hidden).length} of ${allRanks.length} ranks`,
-    `${groupsShown} of ${data.inf.groups.length} groups`,
     `zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`,
   ].join(" · ");
   const viewH = viewInfo.offsetHeight, wfoH = wfoInfo.offsetHeight;
@@ -1171,7 +1151,7 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox) {
     ctx.fillText(rank.name, lx + LABEL_BOX + BOX_PAD, y + baseline);
     ctx.font = COUNT_FONT;
     ctx.textAlign = "right";
-    ctx.fillText(countText(rank.ring === undefined ? null : shownCounts[rank.ring], rank.count), x + captionW, y + baseline);
+    ctx.fillText(countText(rank.ring === undefined || !shownCounts ? null : shownCounts[rank.ring], rank.count), x + captionW, y + baseline);
     captionHits.push({ rank, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + rowH });
   });
 }
@@ -1412,8 +1392,7 @@ const update = () => {
 const panel = document.getElementById("controls");
 const viewInfo = document.getElementById("view-info"), wfoInfo = document.getElementById("wfo-info");
 // the line of context under the circle (see draw): WFO, the release and its
-// DOI; its names by status, which add up to all it lists; its ranks and
-// groups
+// DOI; its names by status, which add up to all it lists; its ranks
 const [release, doi] = data.inf.source.split(/,\s*/);
 wfoInfo.textContent = [
   release, doi,
@@ -1421,7 +1400,6 @@ wfoInfo.textContent = [
   `${num(data.inf.names.synonym)} synonyms`,
   `${num(data.inf.names.unchecked)} unchecked`,
   `${presentRanks(data).length} ranks`,
-  `${data.inf.groups.length} groups`,
 ].join(" · ");
 const refreshControls = buildControls(panel, update,
   { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } });
