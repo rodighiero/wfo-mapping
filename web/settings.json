@@ -3,7 +3,7 @@
   "hoverWidth": 1,
   "mainGap": 3.5,
   "innerRadius": 0.2,
-  "lineGap": 2,
+  "lineGap": 2.5,
   "gapShare": 0,
   "showTree": true,
   "showRanks": true,
