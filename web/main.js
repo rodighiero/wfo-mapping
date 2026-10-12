@@ -9,8 +9,9 @@
 // gap of room at its end: clades without the room for lines of their own
 // share one, in bundles that zooming in splits, the largest first, each
 // opening narrowing the rest, so that no clade keeps room it does not draw
-// in (see treeOrder and treeFlow); zooming keeps the taxon under the pointer
-// in place as the tree flows round it. Gaps keep the major groups apart (see
+// in (see treeOrder and treeFlow); zooming magnifies the tree, and once it
+// stops for a moment the tree flows again for the new zoom, the taxon under
+// the pointer kept in place (see zoomAt). Gaps keep the major groups apart (see
 // treeLayout). Every parameter in `settings`
 // can be changed from the panels, the settings at the bottom left and the
 // filters at the bottom right, and which ranks are shown by clicking their labels in the
@@ -831,9 +832,11 @@ function onScreen(t, hits, w, h, root) {
 
 // The tree's order (see treeOrder), kept while the tree stays the same; its
 // room (see treeRoom), while the rings do too; and how many items are open,
-// those whose lines need no more room than the circle has on screen, and
-// where they go (see treeFlow), worked out again only when that many change
-// or the gaps do. Returns them, with `deepest`, twice the zoom where every
+// those whose lines need no more room than the circle has on screen at the
+// zoom the tree flows for (`flowZoom`, see zoomAt), and where they go (see
+// treeFlow), worked out again only when that many change or the gaps do;
+// when the zoom has stayed put (`moveNext`, see zoomAt), with the flow it
+// had kept (`prev`) for the tree to move from it (`move`, see treeMove). Returns them, with `deepest`, twice the zoom where every
 // item is open.
 let kept = {};
 function layoutOf(structure, radii, R) {
@@ -847,11 +850,20 @@ function layoutOf(structure, radii, R) {
   if (kept.radii !== key) [kept.radii, kept.room, kept.p] = [key, treeRoom(structure, kept.order, radii), -1];
   // the room on screen, in line gaps at the outer radius: the circle less its gaps
   const room = ((1 - settings.gapShare) * TURN * R) / settings.lineGap;
-  const p = Math.max(kept.forced, below(kept.room.need, room * view.k) - 1);
-  if (p !== kept.p || kept.share !== settings.gapShare) {
+  const p = Math.max(kept.forced, below(kept.room.need, room * flowZoom) - 1);
+  const again = p !== kept.p || kept.share !== settings.gapShare;
+  if (moveNext && kept.p >= 0 && kept.share === settings.gapShare) {
+    // (as many open, only the view's turn moves it)
+    const items = structure.lo.length, F = Float64Array;
+    kept.prev ??= { a0: new F(items), a1: new F(items), mid: new F(items), line: new F(structure.ring.length) };
+    for (const key of ["a0", "a1", "mid", "line"]) kept.prev[key].set(kept.flow[key]);
+    kept.move = { pOld: kept.p, pNew: p, shift: 0, start: performance.now() };
+  } else if (again) kept.move = null;
+  if (again) {
     treeFlow(structure, kept, kept.room, p, settings.gapShare, kept.flow);
     [kept.p, kept.share] = [p, settings.gapShare];
   }
+  moveNext = false;
   kept.deepest = (2 * kept.room.need[kept.order.length]) / room;
   return kept;
 }
@@ -885,12 +897,50 @@ function anchorTurn({ a, chain }) {
   return a - (a0[h] + f * (a1[h] - a0[h]));
 }
 let anchor = null;   // what the next drawing keeps under the pointer (see zoomAt)
+let flowZoom = 1;    // the zoom the tree flows for (see layoutOf)
+let moveNext = false;   // the next flow moves the tree there (see layoutOf)
+let upright = false;    // the next drawing turns the tree back upright (see zoomAt)
+
+// The tree part of the way, `e` (0 to 1), from how it flowed (`prev`, with
+// pOld items open, its angles turned by `shift` into the view's turn now)
+// to how it flows now (pNew open): drawn with the items open in either, each
+// line moving from where it was to where it goes, those in one only growing
+// out of, or folding into, the bundle that holds them in the other. Into
+// `blend`'s arrays, as treeFlow's (see treeBranches), the sectors taking in
+// both, for what is on screen. Returns them, and how many are open.
+function treeMove(t, { order, openAt, flow, prev, move: { pOld, pNew, shift } }, e, blend) {
+  const n = t.ring.length, P = Math.max(pOld, pNew), { from, to, a0, a1, mid, line } = blend;
+  [from[0], to[0]] = [prev.mid[0] + shift, flow.mid[0]];
+  // half c of h, open in P: where it was (or where h's bundle was) and goes
+  const half = (h, c) => {
+    const inOld = openAt[h] < pOld, inNew = openAt[h] < pNew;
+    const o = inOld ? prev.mid[c] + shift : from[h], m = inNew ? flow.mid[c] : to[h];
+    from[c] = o;
+    to[c] = m;
+    mid[c] = o + (m - o) * e;
+    a0[c] = Math.min(inOld ? prev.a0[c] + shift : o, inNew ? flow.a0[c] : m);
+    a1[c] = Math.max(inOld ? prev.a1[c] + shift : o, inNew ? flow.a1[c] : m);
+    if (c < n && openAt[c] < P) {
+      const lo = openAt[c] < pOld ? prev.line[c] + shift : o, ln = openAt[c] < pNew ? flow.line[c] : m;
+      line[c] = lo + (ln - lo) * e;
+    }
+  };
+  for (let i = 0; i < P; i++) {
+    const h = order[i];
+    half(h, t.lo[h]);
+    if (t.hi[h] >= 0) half(h, t.hi[h]);
+  }
+  return { flow: blend, p: P };
+}
+const MOVE_TIME = 350;   // ms, of the tree moving to how it flows again
+// (slow at both ends)
+const ease = (e) => (e < 0.5 ? 4 * e * e * e : 1 - (2 - 2 * e) ** 3 / 2);
 
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
 // at any zoom, so zooming in separates them instead of thickening them, and
 // so does the line gap, so zooming in splits bundles into finer branches.
-// rot: the turn of the tree on screen, clockwise, with which zooming keeps
-// the taxon under the pointer in place as the tree flows again.
+// rot: the turn of the tree on screen, clockwise, with which the tree,
+// flowing again for a new zoom, keeps the taxon under the pointer in place.
 const view = { k: 1, x: 0, y: 0, rot: 0 };
 let deepest = 0;   // twice the zoom where every taxon has a line of its own (see maxZoom)
 
@@ -983,8 +1033,26 @@ function draw(canvas, allRanks, radii, structure, panelBox, filtersBox) {
   // the tree at this zoom (see layoutOf), turned to keep what was under the
   // pointer there (see zoomAt)
   const layout = layoutOf(structure, radii, R);
-  if (anchor) view.rot += anchorTurn(anchor);
-  anchor = null;
+  if (anchor || upright) {
+    const turn = anchor ? anchorTurn(anchor) : -(turnFrom(view.rot + Math.PI, 0) - Math.PI);
+    view.rot = upright ? 0 : view.rot + turn;
+    if (layout.move) layout.move.shift = -turn;
+  }
+  [anchor, upright] = [null, false];
+  // the tree part of the way there while it moves (see treeMove), drawn
+  // again next frame
+  let flowNow = layout.flow, pNow = layout.p;
+  if (layout.move) {
+    const e = (performance.now() - layout.move.start) / MOVE_TIME;
+    if (e >= 1) layout.move = null;
+    else {
+      const items = structure.lo.length, F = Float64Array;
+      layout.blend ??= { from: new F(items), to: new F(items), a0: new F(items), a1: new F(items), mid: new F(items),
+        line: new F(structure.ring.length) };
+      ({ flow: flowNow, p: pNow } = treeMove(structure, layout, ease(e), layout.blend));
+      update();
+    }
+  }
   deepest = layout.deepest;
   const win = viewWindow(w, h, cx, cy);
 
@@ -1053,7 +1121,7 @@ function draw(canvas, allRanks, radii, structure, panelBox, filtersBox) {
   if (settings.showTree) {
     // the branches at this zoom, walked only where some of them may show
     const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
-    const branches = treeBranches(structure, layout.flow, layout.openAt, layout.p, seen);
+    const branches = treeBranches(structure, flowNow, layout.openAt, pNow, seen);
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
     treeHits = drawTree(ctx, structure, branches, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
@@ -1392,6 +1460,12 @@ Promise.all([NAME_FONT, MAIN_FONT, COUNT_FONT].map((font) => document.fonts.load
 // pointing at the tree names what is there (see pointAt). Chrome and Firefox report a pinch as a wheel event with
 // ctrlKey set; Safari sends its own gesture events, so while one is under way
 // its wheel events are ignored to keep from zooming twice.
+// Zooming magnifies the tree as it flows; once the zoom has stayed put for
+// FLOW_DELAY, the tree flows again for it, moving there over MOVE_TIME (see
+// treeMove), the taxon under the pointer where the zoom ended kept in place,
+// or, all the way out, turning back upright. All the way out, it flows for 1× at once.
+const FLOW_DELAY = 400;   // ms
+let flowTimer;
 // The deepest zoom: twice the one where the last taxon gets a line of its
 // own, so that every taxon has one with room round it (`deepest`, from the
 // last drawing); at least 200×, for a tree small enough to show every tip
@@ -1400,12 +1474,22 @@ Promise.all([NAME_FONT, MAIN_FONT, COUNT_FONT].map((font) => document.fonts.load
 const maxZoom = () => Math.max(200, deepest);
 function zoomAt(px, py, factor) {
   const k = Math.max(1, Math.min(view.k * factor, Math.max(maxZoom(), view.k)));
-  // (the first since the last drawing: the tree as drawn)
-  anchor ??= anchorAt(px, py);
   view.x = px - (px - view.x) * (k / view.k);
   view.y = py - (py - view.y) * (k / view.k);
   view.k = k;
-  if (k === 1) [view.x, view.y, view.rot, anchor] = [0, 0, 0, null];
+  if (k === 1) view.x = view.y = 0;
+  clearTimeout(flowTimer);
+  flowTimer = setTimeout(() => {
+    // (all the way out, the tree turns back upright, as it was at first)
+    if (view.k === 1) {
+      if (flowZoom === 1 && view.rot === 0) return;
+      upright = true;
+    } else if (flowZoom === view.k) return;
+    else anchor = anchorAt(px, py);
+    flowZoom = view.k;
+    moveNext = true;
+    update();
+  }, FLOW_DELAY);
   update();
 }
 let gesture = null;
@@ -1634,6 +1718,7 @@ function field(x, i) {
 canvas.addEventListener("dblclick", (e) => {
   if (labelAt(e)) return;
   pinned = null;
-  [view.k, view.x, view.y, view.rot, anchor] = [1, 0, 0, 0, null];
+  clearTimeout(flowTimer);
+  [view.k, view.x, view.y, view.rot, flowZoom, anchor, upright] = [1, 0, 0, 0, 1, null, false];
   update();
 });
