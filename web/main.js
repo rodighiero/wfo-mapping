@@ -666,9 +666,11 @@ function nodeSpans(t, { place, tipAngle }) {
 // middle of its sector, keeps a line gap from every line drawn beside it,
 // measured at the outer end of the stretch the two share (lines close in
 // toward the centre as radial lines do). It opens once one of its halves
-// shows and, for a node, its own line, which then stops at its ring, keeps
-// that gap too; a half that has not the room yet waits for it, a gap of a
-// few line gaps at most, its line being in the middle of it. Lines nearer
+// shows. A node's own line, which then stops at its ring, is not held to the
+// gap: near the centre, where an inner ring is, lines close in anyway, and
+// holding it there would keep the whole clade one line in a wide sector long
+// after its halves had the room. A half that has not the room yet waits for
+// it, a gap of a few line gaps at most, its line being in the middle of it. Lines nearer
 // the centre come first: while one waits, its place is kept from lines that
 // start further out, so that a clade is not crowded out by the detail of
 // its neighbour's. Worked out from the whole view in, one item at a time in
@@ -775,14 +777,13 @@ function treeOpenings(t, { a0: s0, a1: s1, mid, line }, radii, share) {
   // the room an item's line needs to show, with what is drawn now (lines
   // outside it, its other half included if it shows)
   const showRoom = (c) => nearest(c, mid[c], from[c], deep[c]);
-  // the room item h needs to open: its own line, out to its ring, and the
-  // halves' (whichever has more room; each half's is kept in `halfRoom`)
+  // the room item h needs to open: its halves' (whichever has more room;
+  // each half's is kept in `halfRoom`)
   const halfRoom = [0, 0];
   const openRoom = (h) => {
-    const own = h === 0 || h >= n ? Infinity : nearest(h, line[h], from[h], t.ring[h]);
     halfRoom[0] = lo[h] >= 0 ? showRoom(lo[h]) : -Infinity;
     halfRoom[1] = hi[h] >= 0 ? showRoom(hi[h]) : -Infinity;
-    return Math.min(own, Math.max(halfRoom[0], halfRoom[1]));
+    return Math.max(halfRoom[0], halfRoom[1]);
   };
 
   // what may show or open next, the most room first: a binary heap of
