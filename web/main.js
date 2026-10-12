@@ -88,6 +88,8 @@ const FILTERS = [
 const LOG_STEPS = 1000;     // slider positions of a log control
 
 const TURN = 2 * Math.PI;   // a full turn, in radians
+// How far round from angle `from` the angle a is, clockwise: 0 to a turn.
+const turnFrom = (a, from) => (((a - from) % TURN) + TURN) % TURN;
 const BLACK = "#000";       // the tree and the caption
 // The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
 // lightness 0.60 and chroma 0.105, so they differ in hue alone and none
@@ -312,7 +314,7 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
   // The bundles: each node's children halved, and the halves halved again,
   // each time where the tips on the two sides come nearest to even, down to
   // single children. A half of one child is that child; a longer one is a
-  // run, numbered from n on, of kids[runFirst] … kids[runLast]. Nodes and
+  // run, numbered from n on, of kids[runFirst] … kids[runEnd - 1]. Nodes and
   // runs are items, numbered as one.
   // lo, hi: an item's two halves, a node's those of all its children (-1:
   // none; a node with one child has it as lo); outer: the item it is a half
@@ -324,7 +326,7 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
   const cap = n + kids.length;
   const lo = new Int32Array(cap).fill(-1), hi = new Int32Array(cap).fill(-1);
   const outer = new Int32Array(cap).fill(-1), from = new Int16Array(cap);
-  let runFirst = new Uint32Array(kids.length), runLast = new Uint32Array(kids.length), runs = 0;
+  let runFirst = new Uint32Array(kids.length), runEnd = new Uint32Array(kids.length), runs = 0;
   // where to halve kids[k0] … kids[k1 - 1]: the k that evens the tips best,
   // the first from k0 + 1 with at[k] ≥ mid (at most k1 - 1) or the one before
   const half = (k0, k1) => {
@@ -337,7 +339,7 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
     let x = kids[k0];
     if (k1 - k0 > 1) {
       runFirst[runs] = k0;
-      runLast[runs] = k1 - 1;
+      runEnd[runs] = k1;
       x = n + runs++;
     }
     outer[x] = h;
@@ -357,9 +359,9 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
     if (k1 - k0 === 1) lo[x] = item(x, k0, k1);
     if (k1 - k0 < 2) continue;
     split(x, k0, k1);
-    for (; r < runs; r++) split(n + r, runFirst[r], runLast[r] + 1);
+    for (; r < runs; r++) split(n + r, runFirst[r], runEnd[r]);
   }
-  [runFirst, runLast] = [runFirst.slice(0, runs), runLast.slice(0, runs)];
+  [runFirst, runEnd] = [runFirst.slice(0, runs), runEnd.slice(0, runs)];
   // per item, its deepest ring and its group (a run's: none if its
   // children's differ); a run's halves are numbered after it, so walking
   // backwards completes them first
@@ -372,7 +374,7 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
     group[h] = group[a] === group[b] ? group[a] : inf.no_group;
   }
   return { ring, maxRing, tips, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
-    outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runLast, group,
+    outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runEnd, group,
     noGroup: inf.no_group, end, atRing };
 }
 
@@ -486,6 +488,7 @@ function treeBranches(t, { a0, a1, mid, line }, { shows, opens }, need, seen) {
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1 }, and `arcs`, each { h, r, a0, a1 }, in
 // screen px.
+let cladeKept = {};   // drawTree's answers, { t, hovered, answers }
 function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovered) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
@@ -499,8 +502,12 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
   // whether h is in the hovered clade: whether walking out from h, half by
   // half (see treeStructure's `outer`), comes to it; each item's answer kept
   // (0: not yet known, 1: in, 2: not), so that each walk out stops where an
-  // earlier one went
-  const inClade = hovered === null ? null : new Uint8Array(t.lo.length);
+  // earlier one went; kept from one drawing to the next while the tree and
+  // the item hovered stay the same
+  if (hovered !== null && (cladeKept.t !== t || cladeKept.hovered !== hovered)) {
+    cladeKept = { t, hovered, answers: new Uint8Array(t.lo.length) };
+  }
+  const inClade = hovered === null ? null : cladeKept.answers;
   const clade = (h) => {
     if (inClade === null) return false;
     let g = h;
@@ -512,8 +519,9 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
   // (the root's, at the centre, is none)
   for (const [ring, from, to, group, h] of arcs) {
     const r = radii[ring] * R;
-    addArc(into(clade(h) ? highlights : paths, colorFor(group)), win, r, from, to);
-    if (r > 0 && r >= win.rMin && r <= win.rMax) hits.arcs.push({ h, r: win.k * r, a0: from, a1: to });
+    if (addArc(into(clade(h) ? highlights : paths, colorFor(group)), win, r, from, to)) {
+      hits.arcs.push({ h, r: win.k * r, a0: from, a1: to });
+    }
   }
   for (const [a, from, to, group, h] of lines) {
     if (lineage.has(h)) angleOf.set(h, a);
@@ -562,7 +570,7 @@ function ringsOf(t, h) {
     }
   };
   if (h < n) clade(h);
-  else for (let k = t.runFirst[h - n]; k <= t.runLast[h - n]; k++) clade(t.kids[k]);
+  else for (let k = t.runFirst[h - n]; k < t.runEnd[h - n]; k++) clade(t.kids[k]);
   return on;
 }
 
@@ -573,14 +581,16 @@ function ringsOf(t, h) {
 // circle by up to 0.03% of its radius (18 px on a ring 66,000 px in radius,
 // 330 px at 200×), and deep in a zoom the centre an arc needs is millions of
 // px off screen, past what single precision keeps exact.
+// Returns whether its circle meets the window at all.
 function addArc(path, win, r, from, to) {
-  if (!(r > 0 && r >= win.rMin && r <= win.rMax)) return;
+  if (!(r > 0 && r >= win.rMin && r <= win.rMax)) return false;
   const step = Math.sqrt(0.4 / (r * win.k));   // the angle of a chord 0.05 px off
   for (const [a, b] of win.clip(from, to)) {
     const n = Math.max(1, Math.ceil((b - a) / step));
     win.moveTo(path, r, a);
     for (let i = 1; i <= n; i++) win.lineTo(path, r, a + ((b - a) * i) / n);
   }
+  return true;
 }
 
 // Measure the caption: per label, its font and indent (its show/hide box and
@@ -626,9 +636,12 @@ function nodeSpans(t, { place, tipAngle }) {
   const line = new Float64Array(n);
   [a0[0], a1[0]] = place.get(0);
   for (let x = 0; x < n; x++) {   // parents first
+    // (the layout places only the children of the root and of nodes above
+    // the groups)
+    const placed = x === 0 || t.group[x] === t.noGroup;
     let cursor = a0[x];
     for (let k = t.first[x]; k < t.first[x + 1]; k++) {
-      const c = t.kids[k], p = place.get(c);
+      const c = t.kids[k], p = placed ? place.get(c) : undefined;
       a0[c] = p ? p[0] : cursor;
       a1[c] = cursor = p ? p[1] : cursor + t.tips[c] * tipAngle;
     }
@@ -640,7 +653,7 @@ function nodeSpans(t, { place, tipAngle }) {
   for (let h = 0; h < items; h++) {
     if (h >= n) {
       a0[h] = a0[t.kids[t.runFirst[h - n]]];
-      a1[h] = a1[t.kids[t.runLast[h - n]]];
+      a1[h] = a1[t.kids[t.runEnd[h - n] - 1]];
     }
     mid[h] = (a0[h] + a1[h]) / 2;
   }
@@ -662,8 +675,11 @@ function nodeSpans(t, { place, tipAngle }) {
 // the order they find the room, each against the lines drawn (or waiting)
 // by then, so that what shows or opens stays so and nothing shows before
 // the item it is in opens. Returns `shows`
-// and `opens`, per item, and `least`, where the last item shows or opens.
-function treeOpenings(t, { a0: s0, a1: s1, mid, line }, radii) {
+// and `opens`, per item, and `least`, where the last item shows or opens,
+// each as the room it would be with no gaps, the gaps' `share` of the circle
+// given back to the clades: the gaps narrow all clades alike, so openings
+// worked out for one share hold for another (see layoutOf).
+function treeOpenings(t, { a0: s0, a1: s1, mid, line }, radii, share) {
   // per item (see treeStructure): its sector, its line as a bundle (in the
   // middle of the sector) and, for a node, once open (see nodeSpans), the ring
   // its lines start from and the deepest it reaches, and the item it is a
@@ -826,9 +842,9 @@ function treeOpenings(t, { a0: s0, a1: s1, mid, line }, radii) {
     }
     opens[h] = k;
     // its halves (their room from openRoom, just now): the roomier shows
-    // (the first round the circle if equal), and the other too if it has the
-    // room beside it, else it waits for it
-    const [a, b] = halfRoom[1] > halfRoom[0] && !same(halfRoom[0], halfRoom[1]) ? [hi[h], lo[h]] : [lo[h], hi[h]];
+    // (the first round the circle if equal, as the heap would take them), and
+    // the other too if it has the room beside it, else it waits for it
+    const [a, b] = hi[h] >= 0 && ahead(halfRoom[1], hi[h], halfRoom[0], lo[h]) ? [hi[h], lo[h]] : [lo[h], hi[h]];
     shows[a] = k;
     if (b >= 0) {
       const r = Math.min(halfRoom[a === lo[h] ? 1 : 0], Math.abs(mid[a] - mid[b]) * radii[Math.min(deep[a], deep[b])]);
@@ -838,7 +854,11 @@ function treeOpenings(t, { a0: s0, a1: s1, mid, line }, radii) {
     canOpen(a, k);
     if (b >= 0 && shows[b] > 0) canOpen(b, k);
   }
-  return { shows, opens, least };
+  for (let h = 0; h < items; h++) {
+    shows[h] /= 1 - share;
+    opens[h] /= 1 - share;
+  }
+  return { shows, opens, least: least / (1 - share) };
 }
 
 // How many of the sorted `list` are below v; with lo and hi, the index of
@@ -877,7 +897,7 @@ function onScreen(t, hits, w, h, root) {
   };
   // an arc: an end in the window, or a crossing of a side at its angles
   const { X, Y } = hits;
-  const on = (a, a0, a1) => (((a - a0) % TURN) + TURN) % TURN <= a1 - a0;
+  const on = (a, a0, a1) => turnFrom(a, a0) <= a1 - a0;
   // sides x = c (the angle's sine (c - X) / r) and y = c (its cosine (Y - c) / r)
   const sides = [[0, true], [w, true], [0, false], [h, false]];
   // whether the arc's point at angle a, on the side, is at its angles and in the window
@@ -913,9 +933,8 @@ function onScreen(t, hits, w, h, root) {
 // rings change (a slider dragged), the last ones stand in, from the first
 // change on, and they are worked out again once the slider is let go, or,
 // moved from the keyboard, has stayed put for a moment. Openings worked out
-// for other gaps are scaled to these (`scale`, by which to multiply their
-// rooms): the gaps take their share of the circle from the clades, all
-// narrowed alike. Returns { spans, openings, scale }.
+// for other gaps still hold, their rooms being those with no gaps (see
+// treeOpenings). Returns { spans, openings }.
 let kept = {}, timer, due = false;   // due: the slider has settled, work them out
 let held = false;                    // a slider is held down
 const settle = () => {
@@ -928,9 +947,7 @@ function layoutOf(structure, radii) {
   due = false;
   if (kept.structure !== structure || kept.gapShare !== settings.gapShare) {
     const spans = nodeSpans(structure, treeLayout(structure, settings.gapShare));
-    const stale = kept.structure === structure;
-    kept = { structure, gapShare: settings.gapShare, spans, openings: stale ? kept.openings : null,
-      openingsShare: stale ? kept.openingsShare : settings.gapShare };
+    kept = { structure, gapShare: settings.gapShare, spans, openings: kept.structure === structure ? kept.openings : null };
   }
   const key = radii.join() + "|" + settings.gapShare;   // (a new layout has none)
   if (kept.key !== key) {
@@ -938,12 +955,10 @@ function layoutOf(structure, radii) {
       clearTimeout(timer);
       timer = setTimeout(settle, 300);
     } else {
-      kept.openings = treeOpenings(structure, kept.spans, radii);
-      kept.openingsShare = settings.gapShare;
+      kept.openings = treeOpenings(structure, kept.spans, radii, settings.gapShare);
       kept.key = key;
     }
   }
-  kept.scale = (1 - settings.gapShare) / (1 - kept.openingsShare);
   return kept;
 }
 // a slider held keeps the openings from being worked out; let go, they are
@@ -993,7 +1008,7 @@ function viewWindow(w, h, cx, cy) {
     aMin = mid + Math.min(...off);
     aSpan = Math.max(...off) - Math.min(...off);
   }
-  const fromMin = (a) => (((a - aMin) % TURN) + TURN) % TURN;
+  const fromMin = (a) => turnFrom(a, aMin);
   const spans = (start, end) => {
     const s = fromMin(start);
     return s <= aSpan || s + (end - start) >= TURN;
@@ -1111,14 +1126,16 @@ function draw(canvas, allRanks, radii, structure, layout, panelBox, filtersBox) 
   // the leaders behind the tree, like the rings
   if (settings.showRanks) drawLeaders();
   const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
+  // the openings' rooms are those with no gaps (see treeOpenings): a room of
+  // the radius on screen, R × zoom, is one of `unit` in theirs
+  const unit = R * (1 - settings.gapShare);
   // twice the zoom where every taxon has a line of its own (see maxZoom)
-  deepest = layout.openings.least > 0 ? (2 * settings.lineGap) / (R * layout.openings.least * layout.scale) : 0;
+  deepest = layout.openings.least > 0 ? (2 * settings.lineGap) / (unit * layout.openings.least) : 0;
   if (settings.showTree) {
     // the branches at this zoom, walked only where some of them may show: a
-    // line needs a line gap of room on screen (in the openings' rooms, see
-    // layoutOf's `scale`)
+    // line needs a line gap of room on screen
     const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
-    const branches = treeBranches(structure, layout.spans, layout.openings, settings.lineGap / (R * view.k * layout.scale), seen);
+    const branches = treeBranches(structure, layout.spans, layout.openings, settings.lineGap / (unit * view.k), seen);
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
     treeHits = drawTree(ctx, structure, branches, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
@@ -1596,19 +1613,22 @@ function pointAt() {
 function treeAt(x, y) {
   if (!treeHits) return null;
   let best = null, least = Math.max(HOVER_REACH, settings.lineGap / 2);
+  // (the lines' distances compared squared)
+  let least2 = least * least;
   for (const hit of treeHits.lines) {
     const dx = hit.x1 - hit.x0, dy = hit.y1 - hit.y0, length2 = dx * dx + dy * dy;
     // the nearest point of the line, f of the way along it
     const f = length2 > 0 ? Math.max(0, Math.min(1, ((x - hit.x0) * dx + (y - hit.y0) * dy) / length2)) : 0;
-    const d = Math.hypot(x - hit.x0 - f * dx, y - hit.y0 - f * dy);
-    if (d < least) [best, least] = [hit, d];
+    const ex = x - hit.x0 - f * dx, ey = y - hit.y0 - f * dy, d2 = ex * ex + ey * ey;
+    if (d2 < least2) [best, least2] = [hit, d2];
   }
+  least = Math.min(least, Math.sqrt(least2));
   // an arc only beside it, at its angles: from the centre, the angle as the
   // layout's (clockwise from the top)
   const ax = x - treeHits.X, ay = y - treeHits.Y, r = Math.hypot(ax, ay), a = Math.atan2(ax, -ay);
   for (const hit of treeHits.arcs) {
     const d = Math.abs(r - hit.r);
-    if (d < least && (((a - hit.a0) % TURN) + TURN) % TURN <= hit.a1 - hit.a0) [best, least] = [hit, d];
+    if (d < least && turnFrom(a, hit.a0) <= hit.a1 - hit.a0) [best, least] = [hit, d];
   }
   return best;
 }
@@ -1665,7 +1685,7 @@ function hoverLines({ h }) {
       .filter(Boolean).join(" · "), "id"]);
     lines.push(["curator", inf.sources[source[h]], "id"]);
   } else {
-    const k0 = t.runFirst[h - n], k1 = t.runLast[h - n] + 1;
+    const k0 = t.runFirst[h - n], k1 = t.runEnd[h - n];
     const levels = new Set();
     let species = 0;
     for (let k = k0; k < k1; k++) {
