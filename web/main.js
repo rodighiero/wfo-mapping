@@ -28,17 +28,6 @@ const DATA = "../data/";
 // ring spacings), semibold and flush in the caption.
 const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
 
-// The kinds of rank, [label, test on the rank's name]: the principal ranks;
-// the secondary ones between them; those made from another with "sub" or
-// "super"; and the historical ones the Code no longer lists (any other).
-const SECONDARY_RANKS = ["tribe", "section", "series", "variety", "form"];
-const RANK_TYPES = [
-  ["principal", (name) => MAIN_RANKS.includes(name)],
-  ["secondary", (name) => SECONDARY_RANKS.includes(name)],
-  ["sub/super", (name) => /^(sub|super)/.test(name)],
-  ["historical", (name) => !RANK_TYPES.slice(0, -1).some(([, test]) => test(name))],
-];
-
 const settings = {
   lineWidth: 0.3,       // px, every line: the tree's, the rings and the leaders
   hoverWidth: 1.6,      // px, the lines of the clade pointed at, and its ranks' rings and leaders (see pointAt)
@@ -55,9 +44,7 @@ const settings = {
   colorGroups: false,   // each major group's lines in its color
 };
 
-// A control with `types` is a row of checkboxes over the ranks present, one
-// per kind of rank that has any (unticking hides them all, ticking shows them;
-// half-ticked when only some are hidden). A control with `options` is a row
+// A control with `options` is a row
 // of radio buttons, with `hides` a row of
 // checkboxes, one per name in that list of the data (ticked: shown; its
 // setting is the Set of unticked ones, never all), with `min` a slider, else
@@ -75,18 +62,17 @@ const settings = {
 const CONTROLS = [
   { section: "Spacing", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
-  { key: "innerRadius", label: "inner ring", min: 0.1, max: 0.8, step: 0.01 },
-  { key: "mainGap", label: "main rank space", min: 0, max: 9, step: 0.1 },
-  { section: "Graphic", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
-  { key: "hoverWidth", label: "selection width", min: 0.1, max: 6, step: 0.1 },
+  { key: "innerRadius", label: "inner ring radius", min: 0.1, max: 0.8, step: 0.01 },
+  { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.1 },
+  { section: "Style", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
+  { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
-  { key: "colorGroups", label: "colors" },
+  { key: "colorGroups", label: "group colors" },
 ];
 const FILTERS = [
-  { section: "Rank types", key: "hiddenRanks", types: RANK_TYPES },
-  { section: "Groups", key: "hiddenGroups", hides: "groups" },
+  { section: "Major groups", key: "hiddenGroups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
@@ -1232,26 +1218,13 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
     // kind: "check" (the box before its label), "slider" or "list" (the label
     // above its choices)
     let input, output, kind = "list";
-    if (c.options || c.types || c.hides) input = Object.assign(document.createElement("span"), { className: "choices" });
+    if (c.options || c.hides) input = Object.assign(document.createElement("span"), { className: "choices" });
     if (c.options) {
       // all the choices in view, one radio button each
       for (const [value, text] of c.options) {
         const [radio] = choice(input, "radio", text);
         Object.assign(radio, { name: c.key, value, checked: settings[c.key] === value });
         radio.addEventListener("change", () => { settings[c.key] = value; changed(); });
-      }
-    } else if (c.types) {
-      // the first rank, the root's, is never hidden, so it is left out
-      for (const [text, test] of c.types) {
-        const members = lists.ranks.slice(1).filter(test);
-        if (!members.length) continue;
-        const [box] = choice(input, "checkbox", text);
-        box.addEventListener("change", () => { show(c.key, members, box.checked); changed(); });
-        syncs.push(() => {
-          const hidden = members.filter((name) => settings[c.key].has(name)).length;
-          box.checked = hidden === 0;
-          box.indeterminate = hidden > 0 && hidden < members.length;
-        });
       }
     } else if (c.hides) {
       // one checkbox per name, all in view; the last one ticked stays ticked
@@ -1440,7 +1413,7 @@ wfoInfo.textContent = [
 ].join(" — ");
 // The two panels; a change in either ticks both again (the settings'
 // colors checkbox colors the filters' group names), then redraws.
-const lists = { groups: data.inf.groups, ranks: presentRanks(data).map((rank) => rank.name), colors: { groups: groupColors } };
+const lists = { groups: data.inf.groups, colors: { groups: groupColors } };
 const onControl = () => { refreshControls(); update(); };
 const refreshes = [buildControls(panel, "Settings", CONTROLS, onControl, lists, true),
   buildControls(filters, "Filters", FILTERS, onControl, lists)];
@@ -1534,7 +1507,6 @@ canvas.addEventListener("click", (e) => {
     return;
   }
   hit.rank.toggle();
-  refreshControls();   // the rank types follow
   update();
 });
 
