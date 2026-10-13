@@ -1,9 +1,11 @@
-// WFO radial tree — a radial dendrogram on rank rings.
-// One ring per rank present in the data but the first: kingdom is the centre,
-// left empty unless shown (its lines then reach in to it), and the tree
-// starts at the inner ring, the rings out to the rim
-// spaced in one of several ways (see ringRadii). Every taxon sits on its
-// rank's ring, its line meeting the ring in the middle of the arc over its
+// WFO radial tree — a radial dendrogram on rank rings, or by depth.
+// With the rank layout, one ring per rank present in the data but the first:
+// kingdom is the centre, left empty unless shown (its lines then reach in to
+// it), and the tree starts at the inner ring, the rings out to the rim (see
+// ringRadii); every taxon sits on its rank's ring. With the depth layout,
+// every taxon sits one ring out from its parent, whatever its rank, the rings
+// equally spaced, so that every branch is one step long (see treeStructure).
+// Each taxon's line meets its ring in the middle of the arc over its
 // children, and each clade's children go largest first (see ladderOrder).
 // The circle is shared out by the lines drawn at the zoom, each with a line
 // gap of room at its end: clades without the room for lines of their own
@@ -30,6 +32,7 @@ const DATA = "../data/";
 const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
 
 const settings = {
+  layout: "ranks",      // where the taxa sit: one of LAYOUTS
   lineWidth: 0.3,       // px, every line: the tree's, the rings and the leaders
   hoverWidth: 1.6,      // px, the lines of the clade pointed at, and its ranks' rings and leaders (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
@@ -45,11 +48,19 @@ const settings = {
   colorGroups: false,   // each major group's lines in its color
 };
 
+// The layouts, [value, label]: each taxon on its rank's ring, or one ring out
+// from its parent (see treeStructure).
+const LAYOUTS = [
+  ["ranks", "rank rings"],
+  ["depth", "depth"],
+];
+
 // A control with `options` is a row
 // of radio buttons, with `hides` a row of
 // checkboxes, one per name in that list of the data (ticked: shown; its
 // setting is the Set of unticked ones, never all), with `min` a slider, else
-// a checkbox.
+// a checkbox. A control with `when` is greyed out, and changes nothing, while
+// `when()` is false.
 // A control with `section` starts a new titled section of its panel, which
 // the controls after it join; with `below` too, the section follows the one
 // before it without a rule between them (as the first follows the panel's
@@ -60,10 +71,11 @@ const settings = {
 // value with as many decimals as its step has (one for `log`), so the number
 // keeps its width while dragged.
 const CONTROLS = [
+  { section: "Layout", key: "layout", options: LAYOUTS },
   { section: "Spacing", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
   { key: "innerRadius", label: "inner ring radius", min: 0.1, max: 0.8, step: 0.01 },
-  { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.1 },
+  { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.1, when: () => settings.layout === "ranks" },
   { section: "Style", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
   { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
@@ -189,11 +201,12 @@ function ladderOrder({ inf, parent, n_leaves }) {
 
 // Ranks present in the data, coarse → fine, with how many taxa each holds,
 // whether it is a main rank (one of MAIN_RANKS), whether it is hidden, its
-// ring in the tree (undefined when it has none), and `toggle()`, which shows
-// or hides it. The first, the root's, is hidden unless settings.showRoot,
-// but keeps its ring, the centre: its lines from the centre are then left
-// out, the root kept. This is the one place that tells the first rank from
-// the others. The taxa are counted once per data.
+// place among the ranks in the tree (`index`, undefined when it has none;
+// with the rank layout, its ring), and `toggle()`, which shows or hides it.
+// The first, the root's, is hidden unless settings.showRoot, but stays in the
+// tree, at the centre: its lines from the centre are then left out, the root
+// kept. This is the one place that tells the first rank from the others. The
+// taxa are counted once per data.
 const rankCounts = new WeakMap();   // level column → taxa per rank
 function presentRanks({ inf, level }) {
   if (!rankCounts.has(level)) {
@@ -207,40 +220,41 @@ function presentRanks({ inf, level }) {
       hidden: settings.hiddenRanks.has(name) }))
     .filter((r) => r.count > 0);
   ranks[0].hidden = !settings.showRoot;
-  let ring = 0;
+  let index = 0;
   ranks.forEach((rank, i) => {
-    if (i === 0 || !rank.hidden) rank.ring = ring++;
+    if (i === 0 || !rank.hidden) rank.index = index++;
     rank.toggle = i === 0 ? () => (settings.showRoot = !settings.showRoot)
       : () => settings.hiddenRanks[rank.hidden ? "delete" : "add"](rank.name);
   });
   return ranks;
 }
 
-// Radius of each ring as a fraction of the outer radius: kingdom at the
-// centre (0), the first ring round it at settings.innerRadius and the last on
-// the rim (1). The band between the first ring and
-// the rim is shared out in steps of equal distance: one per ring after the
-// first, and settings.mainGap more into a main rank.
-function ringRadii(ranks) {
-  const rings = ranks.slice(1);   // the centre aside
-  if (!rings.length) return [0];
-  // each ring's place in the band, the first at 0
+// Radius of each of the tree's `rings` (see treeStructure) as a fraction of
+// the outer radius: the root at the centre (0), the first ring round it at
+// settings.innerRadius and the last on the rim (1). The band between the
+// first ring and the rim is shared out in steps of equal distance: one per
+// ring after the first and, with the rank layout (ring i: ranks[i]'s),
+// settings.mainGap more into a main rank.
+function ringRadii(ranks, rings) {
+  if (rings < 2) return [0];
+  // each ring's place in the band, the centre aside, the first at 0
   const p = [0];
-  for (let i = 1; i < rings.length; i++) {
-    const step = rings[i].main ? 1 + settings.mainGap : 1;
-    p.push(p[i - 1] + step);
+  for (let i = 2; i < rings; i++) {
+    const step = settings.layout === "ranks" && ranks[i].main ? 1 + settings.mainGap : 1;
+    p.push(p[p.length - 1] + step);
   }
   // from the share of the band inside each ring (first ring 0, rim 1) to its
   // radius; a lone ring goes on the rim
   const span = p[p.length - 1];
-  const inner = rings.length > 1 ? settings.innerRadius : 1;
+  const inner = rings > 2 ? settings.innerRadius : 1;
   return [0, ...p.map((x) => {
     const t = span > 0 ? x / span : 1;
     return inner + t * (1 - inner);
   })];
 }
 
-// The tree over the shown ranks: per node its ring and the deepest ring in
+// The tree over the shown ranks: per node its rank (its place in `ranks`),
+// its ring and the deepest ring in
 // its subtree, its tips, its children in drawing order (see ladderOrder),
 // and the bundles they make, halved and halved again (see treeBranches). Rows are in tree order (parents first, each clade
 // contiguous: rows x … end[x] - 1); row 0 is the root. A node at a rank not
@@ -250,12 +264,14 @@ function ringRadii(ranks) {
 // group of `hiddenGroups` is left out with its subtree (a group is a
 // whole subtree); a node of no group is kept when something below it is, or
 // when nothing below it belongs to a group; nothing is kept below a node left
-// out, and the root is always kept. And per ring, the rows of its nodes, in
-// order (`atRing`), to count a clade's taxa without walking it.
-function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks, hiddenGroups) {
+// out, and the root is always kept. A node's ring is its rank's, or with
+// `depth`, one out from its parent's (the root's: the centre, 0), so that
+// a ring holds taxa of any rank; `rings`, how many there are. And per rank,
+// the rows of its nodes, in order (`atRank`), to count its taxa.
+function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks, hiddenGroups, depth) {
   const n = inf.count;
-  const ringOf = new Int16Array(inf.ranks.length + 1).fill(-1);   // -1: hidden
-  ranks.forEach((rank, i) => (ringOf[rank.level] = i));
+  const rankOf = new Int16Array(inf.ranks.length + 1).fill(-1);   // -1: hidden
+  ranks.forEach((rank, i) => (rankOf[rank.level] = i));
   const groupShown = inf.groups.map((name) => !hiddenGroups.has(name));
   const keep = new Uint8Array(n), grouped = new Uint8Array(n);   // grouped: it or a descendant has a group
   const end = new Uint32Array(n);
@@ -272,16 +288,18 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
     if (end[i] > end[p]) end[p] = end[i];
   }
   keep[0] = 1;
-  const ring = new Int16Array(n), nodeMax = new Int16Array(n);
+  const rank = new Int16Array(n), ring = new Int16Array(n), nodeMax = new Int16Array(n);
   const shown = new Int32Array(n);   // nearest shown ancestor-or-self
   const up = new Int32Array(n);      // parent among the shown nodes (-1: none)
   for (let i = 0; i < n; i++) {
     if (parent[i] >= 0 && !keep[parent[i]]) keep[i] = 0;
-    ring[i] = nodeMax[i] = keep[i] ? ringOf[level[i]] : -1;
+    rank[i] = ring[i] = nodeMax[i] = keep[i] ? rankOf[level[i]] : -1;
     if (!keep[i]) { shown[i] = up[i] = -1; continue; }   // nor anything below
     const p = parent[i] >= 0 ? shown[parent[i]] : -1;
-    shown[i] = ring[i] >= 0 ? i : p;
-    up[i] = ring[i] >= 0 ? p : -1;
+    shown[i] = rank[i] >= 0 ? i : p;
+    up[i] = rank[i] >= 0 ? p : -1;
+    // (parents come first: the parent's ring is known)
+    if (depth && up[i] >= 0) ring[i] = nodeMax[i] = ring[up[i]] + 1;
   }
   const { first, kids } = childLists(up, n, ladderOrder({ inf, parent, n_leaves }));
   // children come after their parent, so walking backwards completes each
@@ -295,8 +313,9 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
     tips[p] += tips[i];
     if (nodeMax[i] > nodeMax[p]) nodeMax[p] = nodeMax[i];
   }
-  const byRing = childLists(ring, ranks.length);
-  const atRing = ranks.map((_, r) => byRing.kids.subarray(byRing.first[r], byRing.first[r + 1]));
+  const byRank = childLists(rank, ranks.length);
+  const atRank = ranks.map((_, r) => byRank.kids.subarray(byRank.first[r], byRank.first[r + 1]));
+  const rings = depth ? nodeMax[0] + 1 : ranks.length;
   // The bundles: each node's children halved, and the halves halved again,
   // each time where the tips on the two sides come nearest to even, down to
   // single children. A half of one child is that child; a longer one is a
@@ -359,9 +378,9 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
     maxRing[h] = Math.max(maxRing[a], maxRing[b]);
     group[h] = group[a] === group[b] ? group[a] : inf.no_group;
   }
-  return { ring, maxRing, tips, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
+  return { rank, ring, rings, maxRing, tips, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
     outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runEnd, group,
-    noGroup: inf.no_group, end, atRing };
+    noGroup: inf.no_group, end, atRank };
 }
 
 // The tree's layout: where each clade goes, in radians clockwise from the
@@ -524,7 +543,7 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
 // The rings of the taxa on the way to item h, 1 each: its own (a node's)
 // and those of the nodes it is in; none for null.
 function ringsOf(t, h) {
-  const on = new Uint8Array(t.atRing.length), n = t.ring.length;
+  const on = new Uint8Array(t.rings), n = t.ring.length;
   for (let g = h ?? -1; g >= 0; g = t.outer[g]) if (g < n) on[t.ring[g]] = 1;
   return on;
 }
@@ -731,14 +750,14 @@ function below(list, v, lo = 0, hi = list.length) {
   return lo;
 }
 
-// The taxa on screen, per ring: those the pointer can pick (see treeAt),
+// The taxa on screen, per rank: those the pointer can pick (see treeAt),
 // a node's line or arc drawn (see drawTree) with some of it in the w × h
 // window, the panel and the caption over it or not. A bundle's line counts
 // its node, not what it holds; a run, no taxon, counts none. The root has
 // no line: with `root` (its rank shown, its children's lines reaching in to
 // the centre) it counts where they meet, the centre, is in the window.
 function onScreen(t, hits, w, h, root) {
-  const counts = new Uint32Array(t.atRing.length), n = t.ring.length, seen = new Set();
+  const counts = new Uint32Array(t.atRank.length), n = t.ring.length, seen = new Set();
   const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
   // a line: clipped to the window, f from 0 to 1 along it, by each side's
   // bounds in turn (Liang–Barsky)
@@ -777,12 +796,12 @@ function onScreen(t, hits, w, h, root) {
   const add = (hit, isIn) => {
     if (hit.h < n && !seen.has(hit.h) && isIn(hit)) {
       seen.add(hit.h);
-      counts[t.ring[hit.h]]++;
+      counts[t.rank[hit.h]]++;
     }
   };
   for (const hit of hits.lines) add(hit, lineIn);
   for (const hit of hits.arcs) add(hit, arcIn);
-  if (root && inside(X, Y)) counts[t.ring[0]]++;
+  if (root && inside(X, Y)) counts[t.rank[0]]++;
   return counts;
 }
 
@@ -957,14 +976,16 @@ let captionHits = [];
 let treeHits = null, hovered = null;
 // Where the last drawing put the rings and their leaders, { X, Y, radii,
 // leaders: [{ ring, sx, y, x1 }] } in screen px (null: none drawn; see
-// draw's drawLeaders), and the ring of the rank the pointer is on, by its
-// ring, its leader or its caption label (null: none; see ringAt).
+// draw's drawLeaders; no leaders with the depth layout), and the ring the
+// pointer is on, by the ring, its leader or its rank's caption label (null:
+// none; see ringAt).
 let ringHits = null, hoveredRank = null;
 // The caption's measurements (see measureCaption), kept until the fonts load.
 let caption = null;
 
-// allRanks: every rank present, for the caption and, those with a ring, the
-// rings and the tree (radii: theirs); the tree's `layout` (see layoutOf).
+// allRanks: every rank present, for the caption and, those in the tree, its
+// leaders; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
+// layoutOf).
 // The canvas fills the window, the settings panel floating over it, in
 // `panelBox` (its bounding rectangle).
 function draw(canvas, allRanks, radii, structure, panelBox) {
@@ -1021,7 +1042,7 @@ function draw(canvas, allRanks, radii, structure, panelBox) {
   // pointed at's, whose rings and leaders stand out
   const marked = ringsOf(structure, hovered);
   if (hoveredRank !== null && hoveredRank < marked.length) marked[hoveredRank] = 1;
-  const markedRank = (rank) => rank.ring !== undefined && marked[rank.ring] === 1;
+  const markedRank = (rank) => rank.index !== undefined && marked[rank.index] === 1;
   // a ring's color, or a leader's, black at its opacity or, when marked,
   // black; and its width, when marked the highlight's
   const rankColor = (opacity, mark) => (mark ? BLACK : `rgba(0, 0, 0, ${opacity})`);
@@ -1059,14 +1080,17 @@ function draw(canvas, allRanks, radii, structure, panelBox) {
   // a leader from where each ring crosses the horizontal radius on the right
   // (wherever the zoom puts it) up or down to its label's row, then along the
   // row under the label, as an underline, out to the caption's right edge.
-  // In screen px, like the caption.
+  // In screen px, like the caption. Only with the rank layout: by depth, a
+  // ring is no rank's.
+  const leaders = settings.layout === "ranks";
   const drawLeaders = () => {
+    if (!leaders) return;
     allRanks.forEach((rank, i) => {
       // no ring to lead from: a hidden rank (the root's leads from the centre)
       if (rank.hidden) return;
       ctx.strokeStyle = rankColor(settings.ringOpacity, markedRank(rank));
       ctx.lineWidth = rankWidth(markedRank(rank));
-      const sx = win.X + win.k * radii[rank.ring] * R, y = rowY(i) + baseline + UNDERLINE_GAP;
+      const sx = win.X + win.k * radii[rank.index] * R, y = rowY(i) + baseline + UNDERLINE_GAP;
       ctx.beginPath();
       ctx.moveTo(sx, win.Y);
       ctx.lineTo(sx, y);
@@ -1074,9 +1098,9 @@ function draw(canvas, allRanks, radii, structure, panelBox) {
       ctx.stroke();
     });
   };
-  if (ringHits) {
+  if (ringHits && leaders) {
     ringHits.leaders = allRanks.flatMap((rank, i) => (rank.hidden ? []
-      : [{ ring: rank.ring, sx: win.X + win.k * radii[rank.ring] * R, y: rowY(i) + baseline + UNDERLINE_GAP, x1: x + captionW }]));
+      : [{ ring: rank.index, sx: win.X + win.k * radii[rank.index] * R, y: rowY(i) + baseline + UNDERLINE_GAP, x1: x + captionW }]));
   }
 
   // the leaders behind the tree, like the rings
@@ -1141,7 +1165,7 @@ function draw(canvas, allRanks, radii, structure, panelBox) {
     ctx.fillText(rank.name, lx + LABEL_BOX + BOX_PAD, y + baseline);
     ctx.font = COUNT_FONT;
     ctx.textAlign = "right";
-    ctx.fillText(rank.ring === undefined ? "–" : num(structure.atRing[rank.ring].length), x + captionW, y + baseline);
+    ctx.fillText(rank.index === undefined ? "–" : num(structure.atRank[rank.index].length), x + captionW, y + baseline);
     captionHits.push({ rank, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + rowH });
   });
 }
@@ -1257,6 +1281,12 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
     else row.append(input);
     if (output) row.append(output);
     section.append(row);
+    if (c.when) {
+      syncs.push(() => {
+        input.disabled = !c.when();
+        row.classList.toggle("off", input.disabled);
+      });
+    }
   }
   refresh();
 
@@ -1364,11 +1394,14 @@ const update = () => {
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
-    const allRanks = presentRanks(data), ranks = allRanks.filter((rank) => rank.ring !== undefined);
-    const key = ranks.map((rank) => rank.level).join() + "|" + [...settings.hiddenGroups].sort().join();
+    const allRanks = presentRanks(data), ranks = allRanks.filter((rank) => rank.index !== undefined);
+    const depth = settings.layout === "depth";
+    const key = `${ranks.map((rank) => rank.level).join()}|${[...settings.hiddenGroups].sort().join()}|${depth}`;
     // (the item pointed at is another tree's: none, until drawing looks again)
-    if (key !== structureOf) [structure, structureOf, hovered] = [treeStructure(data, ranks, settings.hiddenGroups), key, null];
-    const radii = ringRadii(ranks);
+    if (key !== structureOf) {
+      [structure, structureOf, hovered] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null];
+    }
+    const radii = ringRadii(ranks, structure.rings);
     draw(canvas, allRanks, radii, structure, panel.getBoundingClientRect());
     // (the tree may have moved under the pointer)
     pointAt();
@@ -1527,9 +1560,10 @@ function pointAt() {
   const onLabel = label !== undefined;
   const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = onLabel || under ? "pointer" : "";
-  // a rank: by its label, or by its ring where no line of the tree is
-  // nearer (none while an item is pinned)
-  const rank = pointer === null || pinned ? null : onLabel ? (label.rank.ring ?? null)
+  // a ring: a rank's by its label (with the rank layout), or by the ring where
+  // no line of the tree is nearer (none while an item is pinned)
+  const byLabel = () => (settings.layout === "ranks" ? (label.rank.index ?? null) : null);
+  const rank = pointer === null || pinned ? null : onLabel ? byLabel()
     : under ? null : ringAt(pointer.x, pointer.y);
   if (rank !== hoveredRank) {
     hoveredRank = rank;

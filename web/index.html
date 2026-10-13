@@ -74,6 +74,9 @@
       border: 0.75px solid #000; border-radius: 0; background: #fff;
     }
     .panel output { font-family: "IBM Plex Mono", ui-monospace, monospace; color: #555; }
+    /* a control that does nothing in the current layout: faded, not to be caught */
+    .panel .control.off { opacity: 0.35; }
+    .panel .control.off input { cursor: default; }
     /* list: the label, then one choice per line */
     .panel .list > label { display: block; margin-bottom: 3px; color: #555; }
     .panel .choices { display: flex; flex-direction: column; gap: 2px; }
