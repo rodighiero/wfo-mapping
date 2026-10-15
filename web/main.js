@@ -354,7 +354,8 @@ function ringRadii(ranks, rings) {
 // out, and the root is always kept. A node's ring is its rank's, or with
 // `depth`, one out from its parent's (the root's: the centre, 0), so that
 // a ring holds taxa of any rank; `rings`, how many there are. And per rank,
-// the rows of its nodes, in order (`atRank`), to count its taxa. Per item and
+// the rows of its nodes, in order (`atRank`), to count its taxa; per node, its
+// parent among the shown nodes (`up`, -1: none). Per item and
 // kind of TRAITS (`traits[kind]`), the value most of its species with any
 // have (`top`, K: none) and the share of those that do (`share`, 0 when
 // another value has as many); a taxon with no species in it, below a
@@ -506,7 +507,7 @@ function treeStructure(data, ranks, hiddenGroups, depth) {
   }
   return { rank, ring, rings, maxRing, tips, traits, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
     outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runEnd, group,
-    noGroup: inf.no_group, end, atRank };
+    noGroup: inf.no_group, end, up, atRank };
 }
 
 // The tree's layout: where each clade goes, in radians clockwise from the
@@ -613,8 +614,8 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // that line to the next one out; nothing it holds.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
-// than h's own line, x0, y0, x1, y1 }, and `arcs`, each { h, r, a0, a1 }, in
-// screen px (the angles as on screen, the view's turn added).
+// than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
+// a0, a1 }, in screen px (the angles as on screen, the view's turn added).
 function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovered) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
@@ -643,7 +644,7 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
     const sa = win.k * Math.sin(a + win.rot), ca = win.k * Math.cos(a + win.rot);
     // (a bundle: a run, or a node drawn out past its ring)
     const bundle = h >= n || to > t.ring[h];
-    hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca });
+    hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca, a: a + win.rot });
   }
   // the lineage's arcs, from the hovered line in: each node's, on its ring,
   // from its line to the last one found further out (runs, open, have none)
@@ -876,13 +877,16 @@ function below(list, v, lo = 0, hi = list.length) {
   return lo;
 }
 
-// The taxa on screen, per rank: those the pointer can pick (see treeAt),
-// a node's line or arc drawn (see drawTree) with some of it in the w × h
-// window, the panel and the caption over it or not. A bundle's line counts
-// its node, not what it holds; a run, no taxon, counts none. The root has
-// no line: with `root` (its rank shown, its children's lines reaching in to
-// the centre) it counts where they meet, the centre, is in the window.
-function onScreen(t, hits, w, h, root) {
+// The taxa on screen, per rank, each counted on its own however the tree
+// draws it, when any of it is in the w × h window, the panel and the caption
+// over it or not: a node with a line of its own, when some of its line or
+// arc (see drawTree) is; one in a bundle, when some of its stretch of the
+// bundle's line is, from its parent's ring out to its own (where its own
+// line would go, the bundle opened). A run, no taxon, counts none itself. The root has no line: with `root` (its rank
+// shown, its children's lines reaching in to the centre) it counts where
+// they meet, the centre, is in the window. ringR: each ring's radius on
+// screen, in px.
+function onScreen(t, hits, w, h, root, ringR) {
   const counts = new Uint32Array(t.atRank.length), n = t.ring.length, seen = new Set();
   const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
   // a line: clipped to the window, f from 0 to 1 along it, by each side's
@@ -925,7 +929,28 @@ function onScreen(t, hits, w, h, root) {
       counts[t.rank[hit.h]]++;
     }
   };
-  for (const hit of hits.lines) add(hit, lineIn);
+  // a bundle: the taxa it holds (a node's clade, or a run's children's,
+  // contiguous rows, those of the tree its shown ones) whose stretches of
+  // its line meet the part of it in the window, from ra to rb from the
+  // centre (the line is radial: the distance goes evenly along it)
+  const holds = (hit) => {
+    if (!lineIn(hit)) return;
+    const { h: x, x0, y0, x1, y1 } = hit;
+    const r0 = Math.hypot(x0 - X, y0 - Y), r1 = Math.hypot(x1 - X, y1 - Y);
+    // (a hair of slack for rounding, a ring on the window's edge counted)
+    const ra = r0 + f0 * (r1 - r0) - 1e-6, rb = r0 + f1 * (r1 - r0) + 1e-6;
+    const clade = (c) => {
+      for (let i = c; i < t.end[c]; i++) {
+        if (t.ring[i] >= 0 && ringR[t.ring[i]] >= ra && ringR[t.ring[t.up[i]]] <= rb) counts[t.rank[i]]++;
+      }
+    };
+    if (x < n) clade(x);
+    else for (let k = t.runFirst[x - n]; k < t.runEnd[x - n]; k++) clade(t.kids[k]);
+  };
+  for (const hit of hits.lines) {
+    if (hit.bundle) holds(hit);
+    else add(hit, lineIn);
+  }
   for (const hit of hits.arcs) add(hit, arcIn);
   if (root && inside(X, Y)) counts[t.rank[0]]++;
   return counts;
@@ -1259,12 +1284,12 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
   // over the circle
-  const shownCounts = treeHits && onScreen(structure, treeHits, w, h, !allRanks[0].hidden);
+  const shownCounts = treeHits && onScreen(structure, treeHits, w, h, !allRanks[0].hidden, radii.map((r) => r * R * win.k));
 
   // The lines of context, centred over and under the circle, each halfway
   // between it and the window's edge (see wfoInfo for the one under it):
-  // over it, the view (the taxa on screen, those the pointer can pick, all
-  // accepted; the ranks of those taxa; no synonyms nor unchecked names, the
+  // over it, the view (the taxa on screen, each on its own, bundled or not,
+  // all accepted; the ranks of those taxa; no synonyms nor unchecked names, the
   // tree drawing none; set apart, the zoom). Both measured at once, then
   // both placed.
   viewInfo.textContent = [
