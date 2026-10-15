@@ -7,7 +7,7 @@ node. The result is the one file the radial tree is drawn from:
     data/tree_dataset.parquet   one row per accepted taxon, in tree order:
         taxonID, label, author, published, rank, level, group, parent, depth,
         n_descendants, n_leaves, n_species, n_synonyms,
-        status, source, created, modified, references, ipni, basionym
+        status, source, created, modified, references, ipni, basionym, biome
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
 The file also keeps, as `wfo_names` in its metadata (DataFrame.attrs), how
@@ -37,8 +37,13 @@ a contiguous run of rows, so the radial layout can read the rows top to bottom.
               the size WFO itself reports for a clade.
 `n_synonyms` = number of WFO synonyms that point to this taxon (its own other
                names, not its subtree's) — synonyms are not nodes of the tree.
+`biome`  = a species' biome in Kew's WCVP, by its IPNI identifier (wet tropical,
+           temperate, …); an infraspecific taxon has its species'. Empty for
+           any other taxon, and for a species WCVP gives none (mosses and
+           liverworts, not vascular, all of them).
 
 Reads:  data/wfo_classification.csv   (from data/wfo_download.py)
+        data/wcvp_climate.csv         (from data/wcvp_download.py)
 Writes: data/tree_dataset.parquet
 
 Usage: uv run data/tree_build.py
@@ -51,6 +56,7 @@ import pandas as pd
 
 DATA       = Path(__file__).parent
 SRC        = DATA / "wfo_classification.csv"
+CLIMATE    = DATA / "wcvp_climate.csv"
 DATASET_OUT = DATA / "tree_dataset.parquet"
 
 USECOLS = ["taxonID", "scientificName", "scientificNameAuthorship", "namePublishedIn",
@@ -167,13 +173,36 @@ def build(df: pd.DataFrame):
         n_desc[node] = 1 + sum(n_desc[k] for k in kids)
         n_leaf[node] = 1 if not kids else sum(n_leaf[k] for k in kids)
         n_sp[node]   = int(is_species[node]) + sum(n_sp[k] for k in kids)
-    return root, walk, depth, n_desc, n_leaf, n_sp
+    return root, walk, depth, n_desc, n_leaf, n_sp, children
+
+
+def biomes(walk, children, ipni, rank) -> dict[str, str]:
+    """Each species' biome in WCVP (see data/wcvp_download.py), by its IPNI
+    identifier, and every infraspecific taxon under it its species'."""
+    if not CLIMATE.exists():
+        raise SystemExit(f"{CLIMATE} is missing: run data/wcvp_download.py first")
+    climate = pd.read_csv(CLIMATE, dtype=str).set_index("ipni_id")["climate"]
+    climate = climate.to_dict()
+    biome = {}
+    # (parents come first in the walk: a species before what is under it)
+    for node in walk:
+        if rank[node] != "species":
+            continue
+        b = climate.get(ipni[node].removeprefix("urn:lsid:ipni.org:names:"))
+        if not b:
+            continue
+        stack = [node]
+        while stack:
+            x = stack.pop()
+            biome[x] = b
+            stack.extend(children.get(x, ()))
+    return biome
 
 
 def main() -> None:
     df, names = load_accepted(SRC)
     print("Building tree …")
-    root, walk, depth, n_desc, n_leaf, n_sp = build(df)
+    root, walk, depth, n_desc, n_leaf, n_sp, children = build(df)
     print(f"  root: {df.set_index('taxonID').loc[root, 'scientificName']}  "
           f"[{df.set_index('taxonID').loc[root, 'taxonRank']}]")
     print(f"  max depth: {max(depth.values())}")
@@ -210,10 +239,14 @@ def main() -> None:
     nodes["n_descendants"] = nodes["taxonID"].map(n_desc).astype("int32")
     nodes["n_leaves"]      = nodes["taxonID"].map(n_leaf).astype("int32")
     nodes["n_species"]     = nodes["taxonID"].map(n_sp).astype("int32")
+    biome = biomes(walk, children, dict(zip(nodes["taxonID"], nodes["ipni"])), dict(zip(nodes["taxonID"], nodes["rank"])))
+    nodes["biome"]         = nodes["taxonID"].map(biome).fillna("")
+    species = nodes["rank"] == "species"
+    print(f"  {(species & (nodes['biome'] != '')).sum():,} of {species.sum():,} species with a biome in WCVP")
     nodes = nodes.set_index("taxonID").loc[walk].reset_index()[[
         "taxonID", "label", "author", "published", "rank", "level", "group",
         "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms",
-        "status", "source", "created", "modified", "references", "ipni", "basionym"]]
+        "status", "source", "created", "modified", "references", "ipni", "basionym", "biome"]]
     nodes.attrs["wfo_names"] = names
 
     nodes.to_parquet(DATASET_OUT, index=False)

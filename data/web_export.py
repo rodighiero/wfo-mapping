@@ -9,7 +9,7 @@ needs, as plain binary arrays, in the dataset's tree order (row i = node i).
                         binary's version (the start of its SHA-256), which the
                         page checks so it never pairs files of two exports, and
                         how many names WFO lists per status (`names`), and
-                        the names behind `status` and `source`
+                        the names behind `status`, `source` and `biome`
     data/web_int.bin    integers: the columns below, one after another,
                         little-endian
     data/web_txt.txt.gz text, gzipped: one line per node, row i = node i, its
@@ -32,6 +32,8 @@ Columns:
     source      uint8   index into `sources`, who curates the name (255 = none)
     created     uint16  when WFO added the record, in days from 1970-01-01
     modified    uint16  when WFO last changed it, likewise (0 = unknown)
+    biome       uint8   index into `biomes`, a species' biome in WCVP, an
+                        infraspecific taxon's its species' (255 = none)
 
 Each file is written whole under a temporary name and then renamed into
 place, so a page never reads one half-written.
@@ -62,6 +64,12 @@ OLD_NAMES = DATA / "web_txt.txt"   # the ungzipped file of earlier exports
 
 NO_GROUP = 255
 NO_SOURCE = 255
+NO_BIOME = 255
+# WCVP's biomes, wettest and warmest first, out to the cold: the legend's
+# order. Its two catch-alls, "subtropical or tropical" and "temperate,
+# subtropical or tropical", a few dozen species, are left as none.
+BIOMES = ["wet tropical", "montane tropical", "seasonally dry tropical", "subtropical",
+          "desert or dry shrubland", "temperate", "subalpine or subarctic"]
 IPNI = "urn:lsid:ipni.org:names:"
 POWO = "https://powo.science.kew.org/taxon/"
 
@@ -107,6 +115,7 @@ def main() -> None:
         "source":     source,
         "created":    days(nodes["created"]),
         "modified":   days(nodes["modified"]),
+        "biome":      nodes["biome"].map({b: i for i, b in enumerate(BIOMES)}).fillna(NO_BIOME).to_numpy("uint8"),
     }
     assert (columns["parent"] < np.arange(len(nodes))).all(), "rows must be in tree order"
 
@@ -130,6 +139,9 @@ def main() -> None:
         "statuses": statuses,
         "sources": sources,
         "no_source": NO_SOURCE,
+        "biomes": BIOMES,
+        "no_biome": NO_BIOME,
+        "biome_source": "World Checklist of Vascular Plants, Royal Botanic Gardens, Kew, June 2026",
     }
     # the binary first: a page that reads the old index with it is caught by the version
     write_whole(BIN_OUT, binary)

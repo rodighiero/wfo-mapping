@@ -45,7 +45,8 @@ const settings = {
   hiddenRanks: new Set(),   // ranks left out of the tree
   showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
-  colorGroups: false,   // each major group's lines in its color
+  colors: "none",       // what the lines' colors show: one of COLORINGS
+  biomeMajority: 0.5,   // the least share of a clade's species in one biome that colors it (see treeStructure)
 };
 
 // The layouts, [value, label]: each taxon on its rank's ring, or one ring out
@@ -55,12 +56,22 @@ const LAYOUTS = [
   ["depth", "depth"],
 ];
 
+// What the lines' colors can show, [value, label]: nothing (all black), each
+// major group, or each clade's biome (see treeStructure).
+const COLORINGS = [
+  ["none", "none"],
+  ["groups", "major groups"],
+  ["biomes", "biomes"],
+];
+
 // A control with `options` is a row
 // of radio buttons, with `hides` a row of
 // checkboxes, one per name in that list of the data (ticked: shown; its
 // setting is the Set of unticked ones, never all), with `min` a slider, else
-// a checkbox. A control with `when` is greyed out, and changes nothing, while
-// `when()` is false.
+// a checkbox, with `legend` none: a list of names in their colors, the
+// entries of that list of the data ([name, color] each). A control with
+// `when` is greyed out, and changes nothing, while `when()` is false; with
+// `hide` too, it is hidden instead.
 // A control with `section` starts a new titled section of its panel, which
 // the controls after it join; with `below` too, the section follows the one
 // before it without a rule between them (as the first follows the panel's
@@ -81,7 +92,9 @@ const CONTROLS = [
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
-  { key: "colorGroups", label: "group colors" },
+  { section: "Colors", key: "colors", options: COLORINGS },
+  { key: "biomeMajority", label: "biome majority", min: 0.5, max: 1, step: 0.01, when: () => settings.colors === "biomes" },
+  { key: "biomeLegend", legend: "biomes", when: () => settings.colors === "biomes", hide: true },
   { section: "Major groups", key: "hiddenGroups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
@@ -99,6 +112,16 @@ const BLACK = "#000";       // the tree and the caption
 // fold into grey.
 const GROUP_PALETTE = ["#5382be", "#b06e3e", "#20947d", "#8573b8", "#648e4c", "#a76799", "#947f2b", "#068fa7", "#b6646c"];
 const OTHER_GREY = "#8c8b86";
+// The biomes' colors, from the same hues: the tropics green to cyan, the dry
+// tropics ochre, the subtropics green, deserts brown, the temperate zone blue
+// and the cold violet. A clade with no biome holding biomeMajority of its
+// species is black, as the uncolored tree; one with no species of known biome
+// (mosses and liverworts, all of them) grey.
+const BIOME_COLORS = {
+  "wet tropical": "#20947d", "montane tropical": "#068fa7", "seasonally dry tropical": "#947f2b",
+  "subtropical": "#648e4c", "desert or dry shrubland": "#b06e3e", "temperate": "#5382be",
+  "subalpine or subarctic": "#8573b8",
+};
 const ROW_GAP = 2;          // px between label rows
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
@@ -154,6 +177,7 @@ async function load() {
     source: col("source", Uint8Array),
     created: col("created", Uint16Array),
     modified: col("modified", Uint16Array),
+    biome: col("biome", Uint8Array),
   };
 }
 
@@ -229,6 +253,36 @@ function presentRanks({ inf, level }) {
   return ranks;
 }
 
+// The species in each clade per biome, B = inf.biomes.length to a node: node
+// i's from i * B on, in the biomes' order; a species with none counted in
+// none. Worked out once per data.
+const biomeTallies = new WeakMap();   // biome column → the tallies
+function speciesBiomes({ inf, parent, level, biome }) {
+  if (!biomeTallies.has(biome)) {
+    const n = inf.count, B = inf.biomes.length, species = inf.ranks.indexOf("species");
+    const counts = new Uint32Array(n * B);
+    // children come after their parent: walking backwards completes each
+    // clade before adding it to its parent's
+    for (let i = n - 1; i >= 0; i--) {
+      if (level[i] === species && biome[i] < B) counts[i * B + biome[i]]++;
+      const p = parent[i];
+      if (p >= 0) for (let b = 0; b < B; b++) counts[p * B + b] += counts[i * B + b];
+    }
+    biomeTallies.set(biome, counts);
+  }
+  return biomeTallies.get(biome);
+}
+
+// The species of item h of the tree t (see treeStructure) per biome: a
+// node's, in its clade; a run's, in its children's.
+function biomeTally(t, counts, B, h) {
+  const n = t.ring.length, tally = new Uint32Array(B);
+  const add = (x) => { for (let b = 0; b < B; b++) tally[b] += counts[x * B + b]; };
+  if (h < n) add(h);
+  else for (let k = t.runFirst[h - n]; k < t.runEnd[h - n]; k++) add(t.kids[k]);
+  return tally;
+}
+
 // Radius of each of the tree's `rings` (see treeStructure) as a fraction of
 // the outer radius: the root at the centre (0), the first ring round it at
 // settings.innerRadius and the last on the rim (1). The band between the
@@ -267,8 +321,12 @@ function ringRadii(ranks, rings) {
 // out, and the root is always kept. A node's ring is its rank's, or with
 // `depth`, one out from its parent's (the root's: the centre, 0), so that
 // a ring holds taxa of any rank; `rings`, how many there are. And per rank,
-// the rows of its nodes, in order (`atRank`), to count its taxa.
-function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks, hiddenGroups, depth) {
+// the rows of its nodes, in order (`atRank`), to count its taxa. Per item,
+// its biome (`biome`, inf.biomes.length: none), the one most of its species
+// with a biome are in, and their share of them (`biomeShare`); a taxon with
+// no species in it, below a species, has its species' (share 1).
+function treeStructure(data, ranks, hiddenGroups, depth) {
+  const { inf, parent, level, group: nodeGroup, n_leaves } = data;
   const n = inf.count;
   const rankOf = new Int16Array(inf.ranks.length + 1).fill(-1);   // -1: hidden
   ranks.forEach((rank, i) => (rankOf[rank.level] = i));
@@ -378,7 +436,32 @@ function treeStructure({ inf, parent, level, group: nodeGroup, n_leaves }, ranks
     maxRing[h] = Math.max(maxRing[a], maxRing[b]);
     group[h] = group[a] === group[b] ? group[a] : inf.no_group;
   }
-  return { rank, ring, rings, maxRing, tips, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
+  // per item, its biome: a node's from its clade's species, a run's from
+  // those of its halves (numbered after it, so walking backwards completes
+  // them first)
+  const B = inf.biomes.length, counts = speciesBiomes(data), runTally = new Uint32Array(runs * B);
+  const biome = new Uint8Array(items).fill(B), biomeShare = new Float32Array(items);
+  const tallyAt = (x) => (x < n ? [counts, x * B] : [runTally, (x - n) * B]);
+  for (let h = items - 1; h >= n; h--) {
+    const [ta, a] = tallyAt(lo[h]), [tb, b] = tallyAt(hi[h]), r = (h - n) * B;
+    for (let k = 0; k < B; k++) runTally[r + k] = ta[a + k] + tb[b + k];
+  }
+  for (let x = 0; x < items; x++) {
+    const [tally, o] = tallyAt(x);
+    let top = 0, total = 0;
+    for (let k = 0; k < B; k++) {
+      total += tally[o + k];
+      if (tally[o + k] > tally[o + top]) top = k;
+    }
+    if (total > 0) [biome[x], biomeShare[x]] = [top, tally[o + top] / total];
+    else {
+      // no species: a taxon below one, or a run of them, has its species'
+      // (the runs' children are siblings, under one species)
+      const own = data.biome[x < n ? x : kids[runFirst[x - n]]];
+      if (own < B) [biome[x], biomeShare[x]] = [own, 1];
+    }
+  }
+  return { rank, ring, rings, maxRing, tips, biome, biomeShare, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
     outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runEnd, group,
     noGroup: inf.no_group, end, atRank };
 }
@@ -438,8 +521,8 @@ function treeLayout(t, share, tips) {
 // grouping, gives way to its halves. Only items that `seen(from ring, to
 // ring, start, end)` says may show are walked into, so a deep zoom walks
 // little more than what is on screen.
-// lines: [angle, from ring, to ring, group, item]; arcs: [ring, from angle,
-// to angle, group, item].
+// lines: [angle, from ring, to ring, item]; arcs: [ring, from angle, to
+// angle, item].
 function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
   const n = t.ring.length, lines = [], arcs = [];
   // the arc's extent, [first, last], over a line at angle a too
@@ -454,22 +537,22 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
   };
   // the item h, under the arc `ext`
   const visit = (h, ext) => {
-    const from = t.from[h], to = t.maxRing[h], group = t.group[h];
+    const from = t.from[h], to = t.maxRing[h];
     if (openAt[h] >= p) {
-      lines.push([mid[h], from, to, group, h]);
+      lines.push([mid[h], from, to, h]);
       reach(ext, mid[h]);
     } else if (h >= n) {
       // off screen, the run's middle stands in for its halves' lines in the arc
       if (seen(from, to, a0[h], a1[h])) halves(h, ext);
       else reach(ext, mid[h]);
     } else {
-      lines.push([line[h], from, t.ring[h], group, h]);
+      lines.push([line[h], from, t.ring[h], h]);
       reach(ext, line[h]);
       if (!seen(t.ring[h], to, a0[h], a1[h])) return;
       const own = [line[h], line[h]];
       halves(h, own);
       // (none over a single line: one shorter than rounding, 1e-12 rad, is)
-      if (own[1] - own[0] > 1e-12) arcs.push([t.ring[h], own[0], own[1], group, h]);
+      if (own[1] - own[0] > 1e-12) arcs.push([t.ring[h], own[0], own[1], h]);
     }
   };
   // the root, always open, has no line, and its arc, at the centre, is none
@@ -478,8 +561,8 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 }
 
 // The dendrogram: every line and arc of the layout in the window `win` (see
-// viewWindow), one stroke per color (colorOf: a group's color, black for
-// none; without it all black). In screen px, each line cut to the window's
+// viewWindow), one stroke per color (colorOf: an item's color, see draw;
+// without it all black). In screen px, each line cut to the window's
 // distances from the centre and each arc to its angles (see addArc). Lines
 // start no further in than the ring `inner`. The item `hovered` (null: none)
 // is stroked again over the rest, hoverWidth wide, with its lineage: its
@@ -494,24 +577,24 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
   const angleOf = new Map();   // the lineage's lines, by item
-  const colorFor = (group) => (colorOf ? colorOf(group) : BLACK);
+  const colorFor = (h) => (colorOf ? colorOf(h) : BLACK);
   const into = (stroke, color) => {
     if (!stroke.has(color)) stroke.set(color, new Path2D());
     return stroke.get(color);
   };
   // (the root's, at the centre, is none)
-  for (const [ring, from, to, group, h] of arcs) {
+  for (const [ring, from, to, h] of arcs) {
     const r = radii[ring] * R;
-    if (addArc(into(paths, colorFor(group)), win, r, from, to)) {
+    if (addArc(into(paths, colorFor(h)), win, r, from, to)) {
       hits.arcs.push({ h, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
   }
-  for (const [a, from, to, group, h] of lines) {
+  for (const [a, from, to, h] of lines) {
     if (lineage.has(h)) angleOf.set(h, a);
     if (to <= inner || !win.spans(a, a)) continue;
     const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
-    const p = into(lineage.has(h) ? highlights : paths, colorFor(group));
+    const p = into(lineage.has(h) ? highlights : paths, colorFor(h));
     win.moveTo(p, r0, a);
     win.lineTo(p, r1, a);
     const sa = win.k * Math.sin(a + win.rot), ca = win.k * Math.cos(a + win.rot);
@@ -527,7 +610,7 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
     // (the root, without a line, meets its children at the centre)
     const a = g === 0 ? out : angleOf.get(g);
     if (a === undefined) break;
-    addArc(into(highlights, colorFor(t.group[g])), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
+    addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
     out = a;
   }
   for (const [stroke, width] of [[paths, settings.lineWidth], [highlights, settings.hoverWidth]]) {
@@ -1105,7 +1188,15 @@ function draw(canvas, allRanks, radii, structure, panelBox) {
 
   // the leaders behind the tree, like the rings
   if (settings.showRanks) drawLeaders();
-  const colorOf = settings.colorGroups ? (group) => groupColors[group] ?? BLACK : null;
+  // each item's color: its major group's (black above the groups), or its
+  // biome's when it holds biomeMajority of its species (black: none does;
+  // grey: no species of known biome)
+  const biomeColors = data.inf.biomes.map((name) => BIOME_COLORS[name] ?? OTHER_GREY);
+  const colorOf = settings.colors === "groups" ? (h) => groupColors[structure.group[h]] ?? BLACK
+    : settings.colors === "biomes" ? (h) => {
+      const b = structure.biome[h];
+      return b >= biomeColors.length ? OTHER_GREY : structure.biomeShare[h] >= settings.biomeMajority ? biomeColors[b] : BLACK;
+    } : null;
   if (settings.showTree) {
     // the branches at this zoom, walked only where some of them may show
     const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
@@ -1220,8 +1311,13 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
     // kind: "check" (the box before its label), "slider" or "list" (the label
     // above its choices)
     let input, output, kind = "list";
-    if (c.options || c.hides) input = Object.assign(document.createElement("span"), { className: "choices" });
-    if (c.options) {
+    if (c.options || c.hides || c.legend) input = Object.assign(document.createElement("span"), { className: "choices" });
+    if (c.legend) {
+      // each name in its color, a line to it
+      for (const [name, color] of lists[c.legend]) {
+        input.append(Object.assign(document.createElement("span"), { textContent: name, style: `color: ${color}` }));
+      }
+    } else if (c.options) {
       // all the choices in view, one radio button each
       for (const [value, text] of c.options) {
         const [radio] = choice(input, "radio", text);
@@ -1243,7 +1339,7 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
           // the name in the group's color while the groups are colored (grey
           // when unticked, as any)
           const color = lists.colors[c.hides][i];
-          syncs.push(() => (label.style.color = settings.colorGroups && box.checked ? color : ""));
+          syncs.push(() => (label.style.color = settings.colors === "groups" && box.checked ? color : ""));
         }
       });
     } else if (c.min === undefined) {
@@ -1283,8 +1379,11 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
     section.append(row);
     if (c.when) {
       syncs.push(() => {
-        input.disabled = !c.when();
-        row.classList.toggle("off", input.disabled);
+        if (c.hide) row.hidden = !c.when();
+        else {
+          input.disabled = !c.when();
+          row.classList.toggle("off", input.disabled);
+        }
       });
     }
   }
@@ -1422,9 +1521,12 @@ wfoInfo.textContent = [
   ].join(" · "),
   [release, doi].join(" · "),
 ].join(" — ");
-// The settings panel; a change ticks its checkboxes again (the group colors
-// checkbox colors the major groups' names), then redraws.
-const lists = { groups: data.inf.groups, colors: { groups: groupColors } };
+// The settings panel; a change ticks its checkboxes again (coloring by major
+// group colors their names), then redraws.
+// (the biomes' legend: each biome, then black and grey for the clades without one)
+const biomeLegend = [...data.inf.biomes.map((name) => [name, BIOME_COLORS[name] ?? OTHER_GREY]),
+  ["mixed", BLACK], ["no biome known", OTHER_GREY]];
+const lists = { groups: data.inf.groups, colors: { groups: groupColors }, biomes: biomeLegend };
 const onControl = () => { refreshControls(); update(); };
 const refreshControls = buildControls(panel, "Settings", CONTROLS, onControl, lists, true);
 update();
@@ -1654,9 +1756,10 @@ function treeAt(x, y) {
 // its IDs, WFO's, IPNI's and POWO's (or a page elsewhere), linked; its
 // rank; its lineage, the shown taxa it is in, from the centre out; its
 // counts (the species, tips and accepted taxa in its clade, its children
-// shown, the synonyms of its own name); where its name was published; its
+// shown, the synonyms of its own name); its biomes (see biomeLine); where
+// its name was published; its
 // basionym; when WFO added and last changed it; who curates it. Its status only when not Valid, as nearly all are. A run's: how many of its node's
-// children it holds, their rank and species, and the node's lineage (a
+// children it holds, their rank and species, their biomes, and the node's lineage (a
 // bundle's icon is added after, see pointAt). Without the names yet (see
 // `names`), only what the binary has.
 function hoverLines({ h }) {
@@ -1694,6 +1797,7 @@ function hoverLines({ h }) {
     if (kids > 0) counts.push(plural(kids, "child", "children") + " shown");
     if (n_synonyms[h] > 0) counts.push(plural(n_synonyms[h], "synonym", "synonyms"));
     if (counts.length) lines.push(["counts", counts.join(" · "), "counts"]);
+    lines.push(["biome", biomeLine(h), ""]);
     lines.push(["published", field(h, 3), "published"]);
     lines.push(["basionym", field(h, 4), ""]);
     const added = date(data.created[h]), changed = date(data.modified[h]);
@@ -1711,9 +1815,25 @@ function hoverLines({ h }) {
     lines.push(["children", `${num(k1 - k0)} of ${num(t.first[p + 1] - t.first[p])} in ${field(p, 0)}`, "name"]);
     lines.push(["ranks", [[...levels].map((l) => inf.ranks[l]).join(", "), `${num(species)} species`]
       .filter(Boolean).join(" · "), ""]);
+    lines.push(["biome", biomeLine(h), ""]);
     lines.push(["lineage", lineage(p), "lineage"]);
   }
   return lines.filter(([, text]) => text);
+}
+
+// The biomes of item h's species (see biomeTally), most first, each with its
+// share of those with one, the first three and how many more, then how many
+// species have one: "wet tropical 72% · temperate 20% · 1 more, of 1,234
+// species". A single species, or a taxon below one, its own; "" for none.
+function biomeLine(h) {
+  const { inf } = data, B = inf.biomes.length, t = structure;
+  const tally = biomeTally(t, speciesBiomes(data), B, h);
+  const total = tally.reduce((sum, c) => sum + c, 0);
+  if (total <= 1) return t.biome[h] < B ? inf.biomes[t.biome[h]] : "";
+  const order = [...tally.keys()].filter((b) => tally[b] > 0).sort((a, b) => tally[b] - tally[a]);
+  const share = (b) => `${inf.biomes[b]} ${Math.round((100 * tally[b]) / total)}%`;
+  const more = order.length > 3 ? [`${order.length - 3} more`] : [];
+  return `${[...order.slice(0, 3).map(share), ...more].join(" · ")}, of ${num(total)} species`;
 }
 
 // Field i of node x's line in web_txt.txt.gz (see web_export.py): 0 its

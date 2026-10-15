@@ -1,6 +1,6 @@
 {
   "count": 454635,
-  "version": "50ad143254daad6b",
+  "version": "c8635342f89a4554",
   "columns": {
     "parent": {
       "type": "int32",
@@ -41,6 +41,10 @@
     "source": {
       "type": "uint8",
       "offset": 9547335
+    },
+    "biome": {
+      "type": "uint8",
+      "offset": 10001970
     }
   },
   "ranks": [
@@ -177,5 +181,16 @@
     "Oxalidales TEN",
     "Pteridophyte Phylogeny Group"
   ],
-  "no_source": 255
+  "no_source": 255,
+  "biomes": [
+    "wet tropical",
+    "montane tropical",
+    "seasonally dry tropical",
+    "subtropical",
+    "desert or dry shrubland",
+    "temperate",
+    "subalpine or subarctic"
+  ],
+  "no_biome": 255,
+  "biome_source": "World Checklist of Vascular Plants, Royal Botanic Gardens, Kew, June 2026"
 }
