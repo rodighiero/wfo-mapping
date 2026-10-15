@@ -9,7 +9,8 @@ needs, as plain binary arrays, in the dataset's tree order (row i = node i).
                         binary's version (the start of its SHA-256), which the
                         page checks so it never pairs files of two exports, and
                         how many names WFO lists per status (`names`), and
-                        the names behind `status`, `source` and `biome`
+                        the names behind `status`, `source`, `biome` and
+                        `continent`
     data/web_int.bin    integers: the columns below, one after another,
                         little-endian
     data/web_txt.txt.gz text, gzipped: one line per node, row i = node i, its
@@ -34,6 +35,8 @@ Columns:
     modified    uint16  when WFO last changed it, likewise (0 = unknown)
     biome       uint8   index into `biomes`, a species' biome in WCVP, an
                         infraspecific taxon's its species' (255 = none)
+    continent   uint16  the continents of a species' native range in WCVP,
+                        likewise: bit i set for `continents`[i] (0 = none)
 
 Each file is written whole under a temporary name and then renamed into
 place, so a page never reads one half-written.
@@ -70,6 +73,10 @@ NO_BIOME = 255
 # subtropical or tropical", a few dozen species, are left as none.
 BIOMES = ["wet tropical", "montane tropical", "seasonally dry tropical", "subtropical",
           "desert or dry shrubland", "temperate", "subalpine or subarctic"]
+# TDWG's continents, as WCVP gives the native ranges: code i + 1 is
+# CONTINENTS[i], bit i of the `continent` column.
+CONTINENTS = ["Europe", "Africa", "Asia-Temperate", "Asia-Tropical", "Australasia", "Pacific",
+              "Northern America", "Southern America", "Antarctic"]
 IPNI = "urn:lsid:ipni.org:names:"
 POWO = "https://powo.science.kew.org/taxon/"
 
@@ -79,6 +86,12 @@ def codes(values: pd.Series, none: int) -> tuple[np.ndarray, list[str]]:
     names = list(values[values != ""].value_counts().index)
     assert len(names) < none, f"more than {none - 1} distinct values"
     return values.map({v: i for i, v in enumerate(names)}).fillna(none).to_numpy("uint8"), names
+
+
+def continent_bits(values: pd.Series) -> np.ndarray:
+    """;-separated continent codes (1 …) as bits (code c: bit c - 1; 0 for none)."""
+    bits = {c: 1 << (c - 1) for c in range(1, len(CONTINENTS) + 1)}
+    return values.map(lambda v: sum(bits[int(c)] for c in v.split(";")) if v else 0).to_numpy("uint16")
 
 
 def days(values: pd.Series) -> np.ndarray:
@@ -116,6 +129,7 @@ def main() -> None:
         "created":    days(nodes["created"]),
         "modified":   days(nodes["modified"]),
         "biome":      nodes["biome"].map({b: i for i, b in enumerate(BIOMES)}).fillna(NO_BIOME).to_numpy("uint8"),
+        "continent":  continent_bits(nodes["continents"].fillna("")),
     }
     assert (columns["parent"] < np.arange(len(nodes))).all(), "rows must be in tree order"
 
@@ -142,6 +156,7 @@ def main() -> None:
         "biomes": BIOMES,
         "no_biome": NO_BIOME,
         "biome_source": "World Checklist of Vascular Plants, Royal Botanic Gardens, Kew, June 2026",
+        "continents": CONTINENTS,
     }
     # the binary first: a page that reads the old index with it is caught by the version
     write_whole(BIN_OUT, binary)

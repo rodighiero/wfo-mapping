@@ -16,7 +16,8 @@ Bibliography (books, papers, BibTeX) lives in Zotero, not in the repo.
 ```
 data/   the whole pipeline, each script beside its outputs, grouped by prefix:
           wfo_       wfo_download.py   → wfo_classification.csv   (raw WFO backbone, ignored)
-          wcvp_      wcvp_download.py  → wcvp_climate.csv         (biomes from Kew's WCVP, ignored)
+          wcvp_      wcvp_download.py  → wcvp_climate.csv,        (biomes and native continents
+                                         wcvp_continents.csv       from Kew's WCVP, ignored)
           tree_      tree_build.py     → tree_dataset.parquet
           web_       web_export.py     → web_inf.json, web_int.bin, web_txt.txt.gz
 ```
@@ -24,21 +25,22 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
 - **`wfo_`**: the source. The WFO Plant List, June 2026 release (Zenodo record
   [20782718](https://doi.org/10.5281/zenodo.20782718)); a tab-separated Darwin Core file,
   ~950 MB.
-- **`wcvp_`**: the biomes. Kew's World Checklist of Vascular Plants (June 2026) gives
-  each species a biome from its native range (wet tropical, temperate, …), which WFO
-  lacks; only that field is kept, by IPNI ID, for the 82% of species it matches
-  (none for mosses and liverworts, which are not vascular).
+- **`wcvp_`**: the biomes and continents. Kew's World Checklist of Vascular Plants (June
+  2026) gives each species a biome from its native range (wet tropical, temperate, …)
+  and that range by area, which WFO lacks; only the biome and the range's continents
+  (TDWG's nine; not where introduced, extinct or doubtful) are kept, by IPNI ID, for
+  the 82% of species it matches (none for mosses and liverworts, which are not vascular).
 - **`tree_`**: the accepted taxa as one tree: 454,635 nodes, 382,386 species. Each node
   has its parent, rank, depth, major group (Angiosperms, mosses, ferns…) and subtree
   sizes, including its species count, and how many synonyms point to it (synonyms
   themselves are not in the tree); and, for the page's hover, its authorship,
   publication, nomenclatural status, curating network, dates, basionym and links
-  (IPNI, and a page elsewhere), and each species' biome (its infraspecific taxa have
-  its biome too). Rows are in tree order, siblings alphabetical, so
+  (IPNI, and a page elsewhere), and each species' biome and native continents (its
+  infraspecific taxa have its own too). Rows are in tree order, siblings alphabetical, so
   every clade is a contiguous run. This is all the radial tree needs.
 - **`web_`**: the tree in a compact form for the browser: information (`inf`: counts,
-  column layout, rank, group, status, source and biome names), integers (`int`: parent,
-  rank, group, counts, status, source, dates and biome per node) and text (`txt`, gzipped: one line per
+  column layout, rank, group, status, source, biome and continent names), integers (`int`:
+  parent, rank, group, counts, status, source, dates, biome and continents per node) and text (`txt`, gzipped: one line per
   node, its name, WFO ID, authorship, publication, basionym and links), all in the same
   row order.
 
@@ -52,7 +54,7 @@ Run the steps in this order; each reads the previous one's output:
 
 ```
 uv run data/wfo_download.py                   # fetch the WFO backbone (Zenodo, ~121 MB)
-uv run data/wcvp_download.py                  # fetch the biomes (Kew's WCVP, ~88 MB)
+uv run data/wcvp_download.py                  # fetch the biomes and continents (Kew's WCVP, ~88 MB)
 uv run data/tree_build.py                     # → tree_dataset.parquet
 uv run data/web_export.py                     # → web_inf.json, web_int.bin, web_txt.txt.gz
 ```
@@ -73,6 +75,9 @@ pan, and double-click to return to the whole tree. Zooming in opens the merged b
 into finer ones, without moving anything already drawn, down to a branch for every taxon.
 Pointing at a branch names its taxon and highlights its clade, lineage and ranks;
 clicking pins the details, with links to WFO, POWO (or the curators' page) and IPNI.
+The search field at the bottom right (or press `/`) finds a taxon by name or WFO ID as you
+type; picking one selects it, highlighting it and pinning its details, and the button
+beside the field zooms to what is selected.
 
 Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`. Ignored (regenerable): the
 raw CSV, the download zip, `.venv/`.

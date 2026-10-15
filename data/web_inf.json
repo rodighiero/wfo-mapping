@@ -1,6 +1,6 @@
 {
   "count": 454635,
-  "version": "c8635342f89a4554",
+  "version": "68ea629fcea83770",
   "columns": {
     "parent": {
       "type": "int32",
@@ -26,25 +26,29 @@
       "type": "uint16",
       "offset": 7274160
     },
-    "level": {
-      "type": "uint8",
+    "continent": {
+      "type": "uint16",
       "offset": 8183430
     },
-    "group": {
-      "type": "uint8",
-      "offset": 8638065
-    },
-    "status": {
+    "level": {
       "type": "uint8",
       "offset": 9092700
     },
-    "source": {
+    "group": {
       "type": "uint8",
       "offset": 9547335
     },
-    "biome": {
+    "status": {
       "type": "uint8",
       "offset": 10001970
+    },
+    "source": {
+      "type": "uint8",
+      "offset": 10456605
+    },
+    "biome": {
+      "type": "uint8",
+      "offset": 10911240
     }
   },
   "ranks": [
@@ -192,5 +196,16 @@
     "subalpine or subarctic"
   ],
   "no_biome": 255,
-  "biome_source": "World Checklist of Vascular Plants, Royal Botanic Gardens, Kew, June 2026"
+  "biome_source": "World Checklist of Vascular Plants, Royal Botanic Gardens, Kew, June 2026",
+  "continents": [
+    "Europe",
+    "Africa",
+    "Asia-Temperate",
+    "Asia-Tropical",
+    "Australasia",
+    "Pacific",
+    "Northern America",
+    "Southern America",
+    "Antarctic"
+  ]
 }

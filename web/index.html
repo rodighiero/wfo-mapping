@@ -100,6 +100,36 @@
       font: 9px "IBM Plex Sans", system-ui, sans-serif; letter-spacing: 0.08em;
       text-transform: uppercase; color: #555; pointer-events: none;
     }
+    /* the search panel at the bottom right (main.js keeps the caption above
+       it): the field, a hairline under it as the sliders' track, black
+       while typing in, and beside it the button that zooms to what is
+       pinned (grey while nothing is). Over the panel, not resizing it, the
+       taxa found, one per line, the best nearest the field, each with its
+       rank in grey: the one Enter picks underlined, those left out of the
+       tree grey (see main.js) */
+    #search { right: 14px; bottom: 14px; width: 200px; overflow: visible; }
+    #search .field { display: flex; align-items: center; gap: 6px; }
+    #search .field button {
+      display: flex; flex: none; padding: 2px; border: 0; background: none; color: #000; cursor: pointer;
+    }
+    #search .field button:disabled { color: #bbb; cursor: default; }
+    #search input {
+      appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: 1; min-width: 0; padding: 2px 0;
+      border: 0; border-bottom: 0.75px solid #999; border-radius: 0; background: none;
+      font: inherit; color: #000; outline: none;
+    }
+    #search input:focus { border-bottom-color: #000; }
+    #search input::placeholder { color: #999; }
+    #search ol {
+      position: absolute; left: 0; right: 0; bottom: 100%; list-style: none; margin: 0; padding: 8px 12px;
+      display: flex; flex-direction: column-reverse; gap: 2px; background: rgba(255, 255, 255, 0.9);
+    }
+    #search ol[hidden] { display: none; }
+    #search li { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
+    #search li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #search li .rank { flex: none; color: #999; }
+    #search li.active .name, #search li:not(.out, .empty):hover .name { text-decoration: underline; text-underline-offset: 2px; }
+    #search li.out, #search li.empty { color: #999; cursor: default; }
     /* what the pointer is on in the tree, at the top left (main.js fills
        it): one line per detail, its label in grey before it. The lines wrap
        at 340px, but for the lineage and the counts after it, each on one
@@ -136,6 +166,19 @@
   <div class="panel" id="controls"></div>
   <div class="context" id="view-info"></div>
   <div class="context" id="wfo-info"></div>
+  <div class="panel" id="search">
+    <header><h1>Search</h1></header>
+    <section class="below">
+      <div class="field">
+        <input type="search" id="search-input" placeholder="loading names…" aria-label="search the tree" autocomplete="off" spellcheck="false" disabled>
+        <!-- a crosshair: zoom to the item pinned -->
+        <button type="button" id="locate" title="zoom to the selected taxon" aria-label="zoom to the selected taxon" disabled>
+          <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="4"/><path d="M7 0.5v3 M7 10.5v3 M0.5 7h3 M10.5 7h3"/></svg>
+        </button>
+      </div>
+      <ol id="search-results" hidden></ol>
+    </section>
+  </div>
   <div id="hover-info" hidden></div>
   <script type="module" src="main.js"></script>
   <script>

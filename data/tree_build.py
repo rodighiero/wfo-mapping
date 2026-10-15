@@ -7,7 +7,8 @@ node. The result is the one file the radial tree is drawn from:
     data/tree_dataset.parquet   one row per accepted taxon, in tree order:
         taxonID, label, author, published, rank, level, group, parent, depth,
         n_descendants, n_leaves, n_species, n_synonyms,
-        status, source, created, modified, references, ipni, basionym, biome
+        status, source, created, modified, references, ipni, basionym, biome,
+        continents
 
 The tree's links are the `parent` column (empty only for the root, Plantae).
 The file also keeps, as `wfo_names` in its metadata (DataFrame.attrs), how
@@ -41,9 +42,13 @@ a contiguous run of rows, so the radial layout can read the rows top to bottom.
            temperate, …); an infraspecific taxon has its species'. Empty for
            any other taxon, and for a species WCVP gives none (mosses and
            liverworts, not vascular, all of them).
+`continents` = the continents of a species' native range in WCVP, likewise:
+           their TDWG codes, ascending, ;-separated (1 Europe … 9 Antarctic,
+           see data/wcvp_download.py).
 
 Reads:  data/wfo_classification.csv   (from data/wfo_download.py)
         data/wcvp_climate.csv         (from data/wcvp_download.py)
+        data/wcvp_continents.csv      (likewise)
 Writes: data/tree_dataset.parquet
 
 Usage: uv run data/tree_build.py
@@ -57,6 +62,7 @@ import pandas as pd
 DATA       = Path(__file__).parent
 SRC        = DATA / "wfo_classification.csv"
 CLIMATE    = DATA / "wcvp_climate.csv"
+CONTINENTS = DATA / "wcvp_continents.csv"
 DATASET_OUT = DATA / "tree_dataset.parquet"
 
 USECOLS = ["taxonID", "scientificName", "scientificNameAuthorship", "namePublishedIn",
@@ -176,27 +182,26 @@ def build(df: pd.DataFrame):
     return root, walk, depth, n_desc, n_leaf, n_sp, children
 
 
-def biomes(walk, children, ipni, rank) -> dict[str, str]:
-    """Each species' biome in WCVP (see data/wcvp_download.py), by its IPNI
-    identifier, and every infraspecific taxon under it its species'."""
-    if not CLIMATE.exists():
-        raise SystemExit(f"{CLIMATE} is missing: run data/wcvp_download.py first")
-    climate = pd.read_csv(CLIMATE, dtype=str).set_index("ipni_id")["climate"]
-    climate = climate.to_dict()
-    biome = {}
+def per_species(walk, children, ipni, rank, path: Path, column: str) -> dict[str, str]:
+    """Each species' `column` in WCVP's `path` (see data/wcvp_download.py), by
+    its IPNI identifier, and every infraspecific taxon under it its species'."""
+    if not path.exists():
+        raise SystemExit(f"{path} is missing: run data/wcvp_download.py first")
+    by_ipni = pd.read_csv(path, dtype=str).set_index("ipni_id")[column].to_dict()
+    values = {}
     # (parents come first in the walk: a species before what is under it)
     for node in walk:
         if rank[node] != "species":
             continue
-        b = climate.get(ipni[node].removeprefix("urn:lsid:ipni.org:names:"))
-        if not b:
+        v = by_ipni.get(ipni[node].removeprefix("urn:lsid:ipni.org:names:"))
+        if not v:
             continue
         stack = [node]
         while stack:
             x = stack.pop()
-            biome[x] = b
+            values[x] = v
             stack.extend(children.get(x, ()))
-    return biome
+    return values
 
 
 def main() -> None:
@@ -239,14 +244,17 @@ def main() -> None:
     nodes["n_descendants"] = nodes["taxonID"].map(n_desc).astype("int32")
     nodes["n_leaves"]      = nodes["taxonID"].map(n_leaf).astype("int32")
     nodes["n_species"]     = nodes["taxonID"].map(n_sp).astype("int32")
-    biome = biomes(walk, children, dict(zip(nodes["taxonID"], nodes["ipni"])), dict(zip(nodes["taxonID"], nodes["rank"])))
-    nodes["biome"]         = nodes["taxonID"].map(biome).fillna("")
+    ipni, rank = dict(zip(nodes["taxonID"], nodes["ipni"])), dict(zip(nodes["taxonID"], nodes["rank"]))
+    nodes["biome"]         = nodes["taxonID"].map(per_species(walk, children, ipni, rank, CLIMATE, "climate")).fillna("")
+    nodes["continents"]    = nodes["taxonID"].map(per_species(walk, children, ipni, rank, CONTINENTS, "continents")).fillna("")
     species = nodes["rank"] == "species"
     print(f"  {(species & (nodes['biome'] != '')).sum():,} of {species.sum():,} species with a biome in WCVP")
+    print(f"  {(species & (nodes['continents'] != '')).sum():,} of {species.sum():,} species with a native range in WCVP")
     nodes = nodes.set_index("taxonID").loc[walk].reset_index()[[
         "taxonID", "label", "author", "published", "rank", "level", "group",
         "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms",
-        "status", "source", "created", "modified", "references", "ipni", "basionym", "biome"]]
+        "status", "source", "created", "modified", "references", "ipni", "basionym", "biome",
+        "continents"]]
     nodes.attrs["wfo_names"] = names
 
     nodes.to_parquet(DATASET_OUT, index=False)
