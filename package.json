@@ -1,0 +1,8 @@
+{
+  "name": "wfo-visualization",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node web/serve.js"
+  }
+}

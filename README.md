@@ -61,11 +61,11 @@ Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and 
 scripts find their data files next to themselves.
 
 To view the page, serve the repo with [Node](https://nodejs.org/) (no packages to install)
-and open http://localhost:8000/web/; the page reloads
+and open http://localhost:8000/; the page reloads
 itself whenever a file in `web/` changes:
 
 ```
-node web/serve.js                             # [port], default 8000
+npm start                                     # or: node web/serve.js [port], default 8000
 ```
 
 On the page, scroll with two fingers (or pinch) to zoom around the pointer, drag to

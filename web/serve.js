@@ -1,10 +1,10 @@
-// Serve the repo for the web page, reloading the browser when web/ changes.
+// Serve the web page, reloading the browser when web/ changes.
 //
-// Run from anywhere in the repo:  node web/serve.js  [port, default 8000]
-// then open http://localhost:<port>/web/
+// Run from anywhere in the repo:  npm start  (or node web/serve.js [port],
+// default 8000), then open http://localhost:<port>/
 //
-// Serves the repo root (the page reads ../data/) with caching off, plus an
-// event stream at /reload that index.html listens to: whenever a file in web/
+// Serves web/ at the root and data/ at /data/ (the page reads ../data/,
+// which from the root is /data/), with caching off, plus an event stream at /reload that index.html listens to: whenever a file in web/
 // changes, the stream sends an event and the page reloads itself.
 //
 // POST /settings saves the page's settings as web/settings.json, which the page
@@ -21,7 +21,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const WEB = dirname(fileURLToPath(import.meta.url));
-const ROOT = dirname(WEB);
+const DATA = join(dirname(WEB), "data");
 const SETTINGS = join(WEB, "settings.json");
 const MAX_SETTINGS = 1 << 20; // bytes
 const PING = 15000; // ms between pings on the reload stream
@@ -74,13 +74,16 @@ function reload(req, res) {
 
 async function file(req, res) {
   const { pathname } = new URL(req.url, "http://localhost");
+  // /data/… from data/, all else from web/
+  const [base, rest] = pathname === "/data" || pathname.startsWith("/data/")
+    ? [DATA, pathname.slice("/data".length)] : [WEB, pathname];
   let path;
   try {
-    path = resolve(ROOT, "." + decodeURIComponent(pathname));
+    path = resolve(base, "." + decodeURIComponent(rest));
   } catch {
     return fail(req, res, 400);
   }
-  if (path !== ROOT && !path.startsWith(ROOT + sep)) return fail(req, res, 403);
+  if (path !== base && !path.startsWith(base + sep)) return fail(req, res, 403);
   let info;
   try {
     info = await stat(path);
@@ -155,5 +158,5 @@ const server = createServer((req, res) => {
 
 const port = Number(process.argv[2] ?? 8000);
 server.listen(port, "127.0.0.1", () => {
-  console.log(`http://localhost:${port}/web/  (reloads on changes in web/)`);
+  console.log(`http://localhost:${port}/  (reloads on changes in web/)`);
 });
