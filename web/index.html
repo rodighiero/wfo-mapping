@@ -139,7 +139,7 @@
   <div id="hover-info" hidden></div>
   <script type="module" src="main.js"></script>
   <script>
-    // live reload when served by serve.py; elsewhere /reload is missing and
+    // live reload when served by serve.js; elsewhere /reload is missing and
     // the stream gives up quietly
     const reload = new EventSource("/reload");
     reload.onmessage = () => location.reload();

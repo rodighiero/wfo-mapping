@@ -1420,7 +1420,7 @@ async function loadSettings() {
   }
 }
 
-// Save the current settings as the page's defaults, through serve.py. Without
+// Save the current settings as the page's defaults, through serve.js. Without
 // it (a plain static server), download them as JSON instead, named with the
 // time they were saved. Returns whether they became the defaults.
 async function saveSettings() {

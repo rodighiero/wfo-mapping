@@ -60,11 +60,12 @@ uv run data/web_export.py                     # → web_inf.json, web_int.bin, w
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the
 scripts find their data files next to themselves.
 
-To view the page, serve the repo and open http://localhost:8000/web/; the page reloads
+To view the page, serve the repo with [Node](https://nodejs.org/) (no packages to install)
+and open http://localhost:8000/web/; the page reloads
 itself whenever a file in `web/` changes:
 
 ```
-uv run web/serve.py                           # [port], default 8000
+node web/serve.js                             # [port], default 8000
 ```
 
 On the page, scroll with two fingers (or pinch) to zoom around the pointer, drag to
