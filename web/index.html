@@ -21,7 +21,7 @@
     .panel {
       position: fixed; width: 150px; max-height: calc(100% - 28px);
       overflow-y: auto; padding: 10px 0; background: rgba(255, 255, 255, 0.9);
-      font: 11px "IBM Plex Sans", system-ui, sans-serif; color: #000;
+      font: 10px "IBM Plex Sans", system-ui, sans-serif; color: #000;
     }
     #controls { left: 14px; bottom: 14px; }
     .panel > * + * { padding-top: 10px; }
@@ -73,7 +73,10 @@
       box-sizing: border-box; width: 7px; height: 7px;
       border: 0.75px solid #000; border-radius: 0; background: #fff;
     }
-    .panel output { font-family: "IBM Plex Mono", ui-monospace, monospace; color: #555; }
+    .panel output { font: 9px "IBM Plex Mono", ui-monospace, monospace; color: #555; }
+    /* every figure in the text in 9 px mono (main.js wraps them), as the
+       caption's counts */
+    .num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
     /* a control that does nothing in the current layout: faded, not to be caught */
     .panel .control.off { opacity: 0.35; }
     .panel .control.off input { cursor: default; }
@@ -138,7 +141,7 @@
     #hover-info {
       display: grid; grid-template-columns: auto auto; gap: 2px 8px;
       position: fixed; left: 14px; top: 14px; width: max-content; max-width: calc(100% - 28px); padding: 5px 8px; background: rgba(255, 255, 255, 0.9);
-      font: 11px "IBM Plex Sans", system-ui, sans-serif; color: #555; pointer-events: none;
+      font: 10px "IBM Plex Sans", system-ui, sans-serif; color: #555; pointer-events: none;
     }
     /* (shown as a grid, it must be hidden explicitly) */
     #hover-info[hidden] { display: none; }

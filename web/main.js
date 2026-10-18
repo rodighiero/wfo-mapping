@@ -161,17 +161,20 @@ const CONTINENT_COLORS = {
 };
 const TRAIT_COLORS = { biomes: BIOME_COLORS, continents: CONTINENT_COLORS };
 const ROW_GAP = 2;          // px between the caption's rows
-const MAIN_GAP = 7;         // px between the caption's rows before one of MAIN_RANKS (the first aside)
+const MAIN_GAP = 6;         // px between the caption's rows before one of MAIN_RANKS (the first aside)
+const AFTER_MAIN_GAP = 4;   // px between the caption's rows after one of MAIN_RANKS (MAIN_GAP before another)
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
 const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
-const LABEL_SIZE = 11;      // px, the caption's labels, as the settings panel's text
-const NAME_FONT = `${LABEL_SIZE}px ${FONT_FAMILY}`, MAIN_FONT = `500 ${NAME_FONT}`, COUNT_FONT = `${LABEL_SIZE}px ${MONO_FAMILY}`;
+const LABEL_SIZE = 10;      // px, the caption's labels
+const COUNT_SIZE = 9;       // px, the caption's counts
+const NAME_FONT = `${LABEL_SIZE}px ${FONT_FAMILY}`, MAIN_FONT = `500 ${NAME_FONT}`, COUNT_FONT = `${COUNT_SIZE}px ${MONO_FAMILY}`;
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 5;     // px, indent of a label that is not one of MAIN_RANKS
 const UNDERLINE_OFFSET = 2; // px from a caption label's baseline down to its underline, when pointed at
-const COUNT_GAP = 12;       // px between the longest name and the counts' column
-const CAPTION_PAD = 14;     // px of the caption's white backing round its rows
+const COUNT_GAP = 11;       // px between the longest name and the counts' column
+const PANEL_EDGE = 14;      // px from the window's edges to the caption's backing, as to the panels (see index.html)
+const CAPTION_PAD = 13;     // px of the caption's white backing round its rows
 // The icon after the name in hoverInfo when its line is a bundle: lines
 // fanning out of one, as zooming in splits it.
 const BUNDLE_ICON = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" fill="none" ' +
@@ -724,7 +727,7 @@ function addArc(path, win, r, from, to) {
 // rank's name, one of MAIN_RANKS flush and medium, any other rank indented
 // under the one before it), and for all, the baseline below a row's top and
 // the caption's width, from its left edge to the right of the counts. The
-// counts are in mono, their figures as tall as the names' "o", right-aligned
+// counts are in mono, COUNT_SIZE px, right-aligned
 // in a column of their own: the rank's taxa
 // in the tree. The column is as wide as the widest count can get, every
 // taxon of the rank, so it never moves as the filters change the counts.
@@ -736,12 +739,7 @@ function measureCaption(ctx, ranks) {
   const overBaseline = ctx.measureText("H").actualBoundingBoxAscent;
   ctx.textBaseline = "top";
   const baseline = overBaseline - ctx.measureText("H").actualBoundingBoxAscent;
-  // the counts' figures as tall as the names' "o": the mono font scaled from
-  // its "0" (over the baseline) to the "o"
-  ctx.textBaseline = "alphabetic";
-  const oHeight = ctx.measureText("o").actualBoundingBoxAscent;
-  ctx.font = COUNT_FONT;
-  const countFont = `${(LABEL_SIZE * oHeight) / ctx.measureText("0").actualBoundingBoxAscent}px ${MONO_FAMILY}`;
+  const countFont = COUNT_FONT;
   let nameWidth = 0, countWidth = 0;
   const rows = ranks.map((rank) => {
     const font = rank.main ? MAIN_FONT : NAME_FONT, indent = rank.main ? 0 : LABEL_INDENT;
@@ -756,6 +754,15 @@ function measureCaption(ctx, ranks) {
 
 // Numbers as the page writes them, 382,386.
 const num = new Intl.NumberFormat("en").format;
+
+// Set `el`'s text, every word with a figure in it (a count, a date, an ID)
+// in mono, as the caption's counts (see .num in index.html).
+const FIGURES = /([^\s·—()›,;:]*\d(?:[^\s·—()›]*[^\s·—()›,;:.])?)/;
+function setText(el, text) {
+  el.replaceChildren(...text.split(FIGURES).map((part, i) =>
+    i % 2 ? Object.assign(document.createElement("span"), { className: "num", textContent: part }) : part));
+  return el;
+}
 
 // The order the items open in as the room grows (see treeRoom): first the
 // root, the nodes above the groups and the runs of their children, so that
@@ -1251,28 +1258,27 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // The caption's place on screen, and its white backing, for when the tree
   // is zoomed under it.
-  // the rows LABEL_SIZE px, ROW_GAP apart, MAIN_GAP before a main rank,
-  // whatever the window, the caption
-  // centred on the circle's centre, between the circle's top and bottom; a
-  // panel that reaches over the caption, above the circle's centre, keeps it
-  // below, and one below the centre keeps it above (a caption too tall for
-  // the room left overflows below).
+  // the rows LABEL_SIZE px, ROW_GAP apart, MAIN_GAP before a main rank and
+  // AFTER_MAIN_GAP after one,
+  // whatever the window, the caption at the bottom right, its backing
+  // PANEL_EDGE px from the window's edges, as the settings panel at the bottom
+  // left; a panel over it keeps it below (a caption too tall for the room
+  // left overflows below).
   const n = allRanks.length;
   caption ??= measureCaption(ctx, allRanks);
   const { rows, baseline, width: captionW, countFont } = caption;
-  const x = w - MARGIN - CAPTION_PAD - captionW;
-  let lo = cy - R, hi = cy + R;
+  const x = w - PANEL_EDGE - CAPTION_PAD - captionW;
+  let lo = PANEL_EDGE + CAPTION_PAD;
   for (const box of panelBoxes) {
     if (box.right <= x - CAPTION_PAD || box.left >= x + captionW + CAPTION_PAD) continue;
-    if (box.bottom < cy) lo = Math.max(lo, box.bottom + MARGIN + CAPTION_PAD);
-    else hi = Math.min(hi, box.top - MARGIN - CAPTION_PAD);
+    if (box.bottom < cy) lo = Math.max(lo, box.bottom + PANEL_EDGE + CAPTION_PAD);
   }
   const rowH = LABEL_SIZE * LINE_HEIGHT;
   // each row's top below the first's
   const offsets = [0];
-  for (let i = 1; i < n; i++) offsets.push(offsets[i - 1] + rowH + (allRanks[i].main ? MAIN_GAP : ROW_GAP));
+  for (let i = 1; i < n; i++) offsets.push(offsets[i - 1] + rowH + (allRanks[i].main ? MAIN_GAP : allRanks[i - 1].main ? AFTER_MAIN_GAP : ROW_GAP));
   const captionH = offsets[n - 1] + rowH;
-  const top = Math.max(lo, Math.min(cy - captionH / 2, hi - captionH));
+  const top = Math.max(lo, h - PANEL_EDGE - CAPTION_PAD - captionH);
   const rowY = (i) => top + offsets[i];
   const backing = [x - CAPTION_PAD, top - CAPTION_PAD, captionW + 2 * CAPTION_PAD, captionH + 2 * CAPTION_PAD];
 
@@ -1302,11 +1308,11 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   // all accepted; the ranks of those taxa; no synonyms nor unchecked names, the
   // tree drawing none; set apart, the zoom). Both measured at once, then
   // both placed.
-  viewInfo.textContent = [
+  setText(viewInfo, [
     `${num(shownCounts ? shownCounts.reduce((sum, c) => sum + c, 0) : 0)} taxa`,
     `${shownCounts ? shownCounts.filter((c) => c > 0).length : 0} of ${allRanks.length} ranks`,
     "0 synonyms", "0 unchecked",
-  ].join(" · ") + ` — zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`;
+  ].join(" · ") + ` — zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`);
   const viewH = viewInfo.offsetHeight, wfoH = wfoInfo.offsetHeight;
   viewInfo.style.top = `${Math.max((cy - R - viewH) / 2, 0)}px`;
   wfoInfo.style.top = `${Math.min((cy + R + h - wfoH) / 2, h - wfoH)}px`;
@@ -1590,7 +1596,7 @@ const viewInfo = document.getElementById("view-info"), wfoInfo = document.getEle
 // their ranks; its synonyms and unchecked names, the names by status adding
 // up to all it lists; then, set apart, the release and its DOI
 const [release, doi] = data.inf.source.split(/,\s*/);
-wfoInfo.textContent = [
+setText(wfoInfo, [
   [
     `${num(data.inf.names.accepted)} accepted taxa`,
     `${presentRanks(data).length} ranks`,
@@ -1598,7 +1604,7 @@ wfoInfo.textContent = [
     `${num(data.inf.names.unchecked)} unchecked`,
   ].join(" · "),
   [release, doi].join(" · "),
-].join(" — ");
+].join(" — "));
 // The settings panel; a change ticks its checkboxes again (coloring by major
 // group colors their names), then redraws.
 // (the biomes' and continents' legends: each, then black and grey for the
@@ -1784,7 +1790,7 @@ function pointAt() {
   for (const [label, text, className, href] of hoverLines(hit)) {
     const value = href ? Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" })
       : document.createElement("div");
-    line(label, Object.assign(value, { textContent: text, className }));
+    line(label, setText(Object.assign(value, { className }), text));
   }
   // a bundle: its icon after the first line, the name
   if (hit.bundle && cells.length) {
