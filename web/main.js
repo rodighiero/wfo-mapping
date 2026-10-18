@@ -667,8 +667,10 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   let out = hovered === null ? undefined : !open(hovered) ? mid[hovered] : hovered < n ? line[hovered] : undefined;
   for (let g = hovered === null ? -1 : t.outer[hovered]; g >= 0 && out !== undefined; g = t.outer[g]) {
     if (g >= n) continue;
-    // (the root, without a line, meets its children at the centre)
-    const a = g === 0 ? out : line[g];
+    // (the root, without a line, meets its children at the centre; a node
+    // whose line is left out, ending no further out than `inner`, has no
+    // line for its arc to start from: neither has an arc)
+    const a = g === 0 || t.ring[g] <= inner ? out : line[g];
     addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
     out = a;
   }
