@@ -181,12 +181,5 @@
   </div>
   <div id="hover-info" hidden></div>
   <script type="module" src="main.js"></script>
-  <script>
-    // live reload when served by serve.js; elsewhere /reload is missing and
-    // the stream gives up quietly
-    const reload = new EventSource("/reload");
-    reload.onmessage = () => location.reload();
-    reload.onerror = () => { if (reload.readyState === EventSource.CLOSED) reload.close(); };
-  </script>
 </body>
 </html>

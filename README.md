@@ -62,13 +62,26 @@ uv run data/web_export.py                     # → web_inf.json, web_int.bin, w
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the
 scripts find their data files next to themselves.
 
-To view the page, serve the repo with [Node](https://nodejs.org/) (no packages to install)
-and open http://localhost:8000/; the page reloads
-itself whenever a file in `web/` changes:
+To view the page, install [Vite](https://vite.dev/) once with [Node](https://nodejs.org/)
+and start its dev server, then open http://localhost:8000/; the page reloads itself
+whenever a file in `web/` changes, and the save icon in the settings panel writes
+`web/settings.json`:
 
 ```
-npm start                                     # or: node web/serve.js [port], default 8000
+npm install                                   # once: Vite, into node_modules/
+npm run dev                                   # (or npm start) serves web/ and the data
 ```
+
+To build the page for a static host, and check the result:
+
+```
+npm run build                                 # → dist/: the page, its script and the web_ files, hashed
+npm run preview                               # serves dist/ at http://localhost:4173/
+```
+
+`.github/workflows/pages.yml` builds `dist/` and publishes it on GitHub Pages, when run
+from the Actions tab. A published page cannot save settings; the save icon downloads
+them as JSON instead.
 
 On the page, scroll with two fingers (or pinch) to zoom around the pointer, drag to
 pan, and double-click to return to the whole tree. Zooming in opens the merged branches
@@ -79,8 +92,9 @@ The search field at the bottom right (or press `/`) finds a taxon by name or WFO
 type; picking one selects it, highlighting it and pinning its details, and the button
 beside the field zooms to what is selected.
 
-Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`. Ignored (regenerable): the
-raw CSV, the download zip, `.venv/`.
+Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`, `package.json`,
+`package-lock.json`. Ignored (regenerable): the raw CSV, the download zip, `.venv/`,
+`node_modules/`, `dist/`.
 
 ## History
 

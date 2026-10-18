@@ -28,7 +28,13 @@
 // The save icon beside the panel's title makes the current ones the defaults
 // (web/settings.json).
 
-const DATA = "../data/";
+// The data, from data/ (see vite.config.js: the build copies them, hashed).
+const DATA = {
+  inf: new URL("../data/web_inf.json", import.meta.url),
+  int: new URL("../data/web_int.bin", import.meta.url),
+  txt: new URL("../data/web_txt.txt.gz", import.meta.url),
+};
+const SETTINGS = new URL("settings.json", import.meta.url);
 
 // The principal ranks of botanical nomenclature: the main ranks (they set the
 // ring spacings), semibold and flush in the caption.
@@ -181,9 +187,8 @@ const circleRadius = (w, h) => Math.max(1, Math.min(w, h) / 2 - MARGIN);
 // SHA-256 does not start with the index's `version` (checked where the
 // browser offers hashing: on localhost or https).
 async function load() {
-  const get = (file) => fetch(DATA + file, { cache: "no-store" });
-  const [inf, buf] = await Promise.all([get("web_inf.json").then((r) => r.json()),
-    get("web_int.bin").then((r) => r.arrayBuffer())]);
+  const [inf, buf] = await Promise.all([fetch(DATA.inf).then((r) => r.json()),
+    fetch(DATA.int).then((r) => r.arrayBuffer())]);
   const refuse = (why) => {
     const message = `data/web_int.bin ${why}: reload the page, or export the data again`;
     document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
@@ -1475,7 +1480,7 @@ function buildControls(panel, title, controls, onChange, lists, saves = false) {
 async function loadSettings() {
   let saved;
   try {
-    const response = await fetch("settings.json");
+    const response = await fetch(SETTINGS);
     if (!response.ok) return;
     saved = await response.json();
   } catch {
@@ -1496,9 +1501,9 @@ async function loadSettings() {
   }
 }
 
-// Save the current settings as the page's defaults, through serve.js. Without
-// it (a plain static server), download them as JSON instead, named with the
-// time they were saved. Returns whether they became the defaults.
+// Save the current settings as the page's defaults, through the dev server
+// (see vite.config.js). Without it (a built page, on a static host), download
+// them as JSON instead, named with the time they were saved. Returns whether they became the defaults.
 async function saveSettings() {
   // the Sets as arrays
   const json = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
@@ -1522,7 +1527,7 @@ const [, data] = await Promise.all([loadSettings(), load()]);
 // then left out
 let names = null;
 // (gzipped, unless a server already unzipped it on the way)
-fetch(DATA + "web_txt.txt.gz", { cache: "no-store" }).then((r) => r.arrayBuffer())
+fetch(DATA.txt).then((r) => r.arrayBuffer())
   .then((buf) => {
     const bytes = new Uint8Array(buf), zipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
     return zipped ? new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text()

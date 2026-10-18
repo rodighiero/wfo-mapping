@@ -1,0 +1,101 @@
+// Vite: serves web/ while developing (npm run dev, reloading the page whenever
+// web/ changes) and builds it into dist/ for a static host (npm run build).
+//
+// The page finds its data with new URL("../data/…", import.meta.url): in
+// development the server below serves the web_ files from data/ at /data/, and
+// the build copies them into dist/assets/ with a hash in their names, so a
+// browser never pairs a cached file with another export's. The base is
+// relative, so dist/ works at any path, such as GitHub Pages' /wfo-visualization/.
+//
+// While developing, POST /settings saves the page's settings as
+// web/settings.json, which the page loads at startup as its defaults. Saving it
+// does not reload the page. Only a JSON object sent as JSON from the page's own
+// origin is saved, and the server listens on this computer only, so no other
+// site or machine can overwrite it. A built page has no such endpoint, and
+// downloads the settings instead.
+
+import { createReadStream } from "node:fs";
+import { stat, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+
+const DATA = fileURLToPath(new URL("data/", import.meta.url));
+const SETTINGS = fileURLToPath(new URL("web/settings.json", import.meta.url));
+const MAX_SETTINGS = 1 << 20; // bytes
+
+function fail(res, status, message) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+  res.end(message + "\n");
+}
+
+async function saveSettings(req, res) {
+  // Another site can make the browser post here, but only as a "simple"
+  // request (no JSON content type) and with its own Origin.
+  const origin = req.headers.origin;
+  if (origin !== undefined) {
+    let host;
+    try { host = new URL(origin).host; } catch {}
+    if (host !== req.headers.host) return fail(res, 403, "settings come from the page only");
+  }
+  const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") return fail(res, 415, "settings must be sent as JSON");
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_SETTINGS) return fail(res, 413, "settings too large");
+    chunks.push(chunk);
+  }
+  let settings;
+  try {
+    settings = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return fail(res, 400, "settings must be JSON");
+  }
+  if (settings === null || typeof settings !== "object" || Array.isArray(settings)) {
+    return fail(res, 400, "settings must be a JSON object");
+  }
+  await writeFile(SETTINGS, JSON.stringify(settings, null, 2) + "\n");
+  res.statusCode = 204;
+  res.end();
+}
+
+// /data/web_… from data/, served as is (the .gz too: the page unzips it itself)
+async function serveData(req, res, next) {
+  const name = new URL(req.url, "http://localhost").pathname.slice(1);
+  if (!/^web_[\w.]+$/.test(name)) return next();
+  let info;
+  try { info = await stat(DATA + name); } catch { return next(); }
+  res.setHeader("Content-Type", name.endsWith(".json") ? "application/json" : "application/octet-stream");
+  res.setHeader("Content-Length", info.size);
+  res.setHeader("Cache-Control", "no-cache");
+  createReadStream(DATA + name).on("error", () => res.destroy()).pipe(res);
+}
+
+const devServer = {
+  name: "wfo-dev-server",
+  configureServer(server) {
+    server.middlewares.use("/data", (req, res, next) => {
+      if (req.method !== "GET" && req.method !== "HEAD") return next();
+      serveData(req, res, next).catch(next);
+    });
+    server.middlewares.use("/settings", (req, res, next) => {
+      if (req.method !== "POST") return next();
+      saveSettings(req, res).catch(next);
+    });
+  },
+};
+
+export default defineConfig({
+  root: "web",
+  base: "./",
+  plugins: [devServer],
+  server: { port: 8000, strictPort: true },
+  build: {
+    outDir: "../dist",
+    emptyOutDir: true,
+    // the data stay files, however small, fetched like the rest
+    assetsInlineLimit: 0,
+  },
+});
