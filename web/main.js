@@ -175,10 +175,6 @@ const UNDERLINE_OFFSET = 2; // px from a caption label's baseline down to its un
 const COUNT_GAP = 11;       // px between the longest name and the counts' column
 const PANEL_EDGE = 14;      // px from the window's edges to the caption's backing, as to the panels (see index.html)
 const CAPTION_PAD = 13;     // px of the caption's white backing round its rows
-// The icon after the name in hoverInfo when its line is a bundle: lines
-// fanning out of one, as zooming in splits it.
-const BUNDLE_ICON = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" fill="none" ' +
-  'stroke="currentColor" stroke-linecap="round"><path d="M6 11V1 M6 11L1.5 2 M6 11L10.5 2"/></svg>';
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest
 const CONTEXT_GAP = 8;      // px at least over and under each line of context, to the circle and the window's edge
@@ -1062,7 +1058,10 @@ function anchorAt(px, py) {
 // How far to turn the view for the point of the tree under the pointer
 // before (see anchorAt) to be back under it: as far across the deepest item
 // of its chain drawn or open now as it was across it then.
-function anchorTurn({ a, chain }) {
+// An item flown to (`x`, see flyTo) is kept at its angle `a` instead, its
+// line or its bundle's.
+function anchorTurn({ a, chain, x }) {
+  if (x !== undefined) return a - drawnAngle(kept, drawnHit(x).h);
   const { openAt, p, flow: { a0, a1 } } = kept;
   let j = 0;
   while (j < chain.length - 1 && openAt[chain[j][0]] < p) j++;
@@ -1209,8 +1208,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   const layout = layoutOf(structure, radii, R);
   if (flying !== null) {
     flyPlace(layout, radii, R, cx, cy, flying);
-    if (flying >= 1) fly = null;
-    else update();
+    if (flying < 1) update();
   }
   if (anchor || upright) {
     const turn = anchor ? anchorTurn(anchor) : -(turnFrom(view.rot + Math.PI, 0) - Math.PI);
@@ -1218,6 +1216,18 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
     if (layout.move) layout.move.shift = -turn;
   }
   [anchor, upright] = [null, false];
+  // landed: FLOW_DELAY later, as after a zoom, the tree flows for the
+  // flight's zoom, moving there, the item flown to kept in place (see flyTo)
+  if (flying >= 1) {
+    const { x } = fly;
+    fly = null;
+    clearTimeout(flowTimer);
+    flowTimer = setTimeout(() => {
+      anchor = { x, a: drawnAngle(kept, drawnHit(x).h) };
+      [flowZoom, moveNext] = [view.k, true];
+      update();
+    }, FLOW_DELAY);
+  }
   // the tree part of the way there while it moves (see treeMove), drawn
   // again next frame
   let flowNow = layout.flow, pNow = layout.p;
@@ -1267,8 +1277,8 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   // AFTER_MAIN_GAP after one,
   // whatever the window, the caption at the bottom right, its backing
   // PANEL_EDGE px from the window's edges, as the settings panel at the bottom
-  // left; a panel over it keeps it below (a caption too tall for the room
-  // left overflows below).
+  // left; a panel over it (the search's, the inspector open) keeps it below
+  // (a caption too tall for the room left overflows below).
   const n = allRanks.length;
   caption ??= measureCaption(ctx, allRanks);
   const { rows, baseline, width: captionW, countFont } = caption;
@@ -1276,7 +1286,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   let lo = PANEL_EDGE + CAPTION_PAD;
   for (const box of panelBoxes) {
     if (box.right <= x - CAPTION_PAD || box.left >= x + captionW + CAPTION_PAD) continue;
-    if (box.bottom < cy) lo = Math.max(lo, box.bottom + PANEL_EDGE + CAPTION_PAD);
+    lo = Math.max(lo, box.bottom + PANEL_EDGE + CAPTION_PAD);
   }
   const rowH = LABEL_SIZE * LINE_HEIGHT;
   // each row's top below the first's
@@ -1717,18 +1727,19 @@ canvas.addEventListener("click", (e) => {
 
 // Pointing at the tree: the line or arc nearest the pointer (see treeAt)
 // stands for its item, whose lineage the drawing strokes over the rest (see
-// drawTree) and which hoverInfo names, at the top left. Not while
+// drawTree) and which the inspector names, in the search panel at the top
+// right. Not while
 // dragging, nor over the caption. Each drawing looks again (see update), as
 // zooming moves the tree under a pointer that stays put. Clicking an item
-// pins hoverInfo, its IDs then links to their pages, until a click elsewhere, on the same item again, a double-click or Escape; while
+// pins the inspector, its IDs then links to their pages, until a click elsewhere, on the same item again, a double-click or Escape; while
 // pinned, pointing elsewhere changes nothing.
-const hoverInfo = document.getElementById("hover-info");
+const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
 // the item pinned, { hit, tree: the structure it is of, `target`: the item
 // clicked or the taxon picked in the search, `arc`: whether its arc was
 // clicked } (null: none)
 let pinned = null;
-let shown = null;     // what hoverInfo shows, as a key: kept while it does not change
+let shown = null;     // what the inspector shows, as a key: kept while it does not change
 canvas.addEventListener("pointermove", (e) => {
   pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
   pointAt();
@@ -1780,29 +1791,36 @@ function pointAt() {
     hoveredPinned = pinned !== null;
     update();
   }
-  hoverInfo.hidden = !hit;
-  hoverInfo.classList.toggle("pinned", pinned !== null);
+  inspector.hidden = !hit;
+  inspector.classList.toggle("pinned", pinned !== null);
   if (!hit) {
     shown = null;
     return;
   }
-  const key = `${h} ${pinned !== null} ${hit.bundle}`;
+  // Always a taxon: the one pinned (picked in the search, even while in a
+  // bundle) or pointed at, or for a run, its node; when the line drawn is a
+  // bundle, last, what that line stands for (see drawnAs; else its own
+  // line).
+  const t = structure, n = t.ring.length;
+  let x = pinned ? pinned.target : h;
+  while (x >= n) x = t.outer[x];
+  const key = `${x} ${h} ${pinned !== null} ${hit.bundle}`;
   if (key === shown) return;
   shown = key;
-  // each line its label, then its text (two cells of hoverInfo's grid)
+  // each line its label, then its text (two cells of the inspector's grid)
   const cells = [];
-  const line = (label, value) => cells.push(Object.assign(document.createElement("div"), { textContent: label, className: "label" }), value);
-  for (const [label, text, className, href] of hoverLines(hit)) {
-    const value = href ? Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" })
-      : document.createElement("div");
-    line(label, setText(Object.assign(value, { className }), text));
-  }
-  // a bundle: its icon after the first line, the name
-  if (hit.bundle && cells.length) {
-    cells[1].append(Object.assign(document.createElement("span"), {
-      className: "bundle", innerHTML: BUNDLE_ICON, title: "one line for them all: zoom in to split it" }));
-  }
-  hoverInfo.replaceChildren(...cells);
+  const lines = (list) => {
+    for (let [label, text, className, href] of list) {
+      // (nothing to say: the placeholder, unlinked)
+      if (!text) [text, className, href] = [NONE, "none", null];
+      const value = href ? Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" })
+        : document.createElement("div");
+      cells.push(Object.assign(document.createElement("div"), { textContent: label, title: label, className: "label" }),
+        setText(Object.assign(value, { className }), text));
+    }
+  };
+  lines([...taxonLines(x), ["drawn as", hit.bundle || h !== x ? drawnAs(x, h) : "its own line", ""]]);
+  inspectorLines.replaceChildren(...cells);
 }
 
 // Searching the tree, in the panel at the top right: as one types, the taxa
@@ -1822,7 +1840,7 @@ let lowerNames = null;     // every row's name in lower case, for matching (made
 let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
 // (the field waits for the names, see `names`)
 function searchReady() {
-  Object.assign(searchInput, { disabled: false, placeholder: "name or WFO ID" });
+  Object.assign(searchInput, { disabled: false, placeholder: "Search a name or WFO ID" });
 }
 // The rows matching `query`, best first, at most SEARCH_LIMIT: none for less
 // than two letters, or before the names have loaded.
@@ -1946,11 +1964,12 @@ locate.addEventListener("click", () => {
 // Fly to item x of the tree: over FLY_TIME, slow at both ends, the zoom goes
 // in ratio from where it is to as far as it takes for x to have a line of its
 // own, and its halves theirs (the items it is in open, and x unless a single
-// taxon: see treeOrder), ZOOM_SPARE times that, at least 1×; the tree flows
-// again at each frame for the zoom, the bundles opening as it goes, and x
-// glides from where it is on screen to the middle of the window (all the way
-// out, to where it is with the tree in the middle), wherever the flow puts it
-// (see flyPlace). Zooming, panning or a double-click stops it.
+// taxon: see treeOrder), ZOOM_SPARE times that, at least 1×, and x, its
+// line or its bundle's, glides from where it is on screen to the middle of
+// the window (all the way out, to where it is with the tree in the middle;
+// see flyPlace). The tree keeps its flow while flying; FLOW_DELAY after it
+// lands, it flows for the new zoom, moving there as after a zoom (see treeMove), x turned
+// to stay where it landed. Zooming, panning or a double-click stops it.
 const FLY_TIME = 900;   // ms
 // the flight under way, { x, k0: the zoom it starts from, k1: the one it ends
 // at, start: its time, s0: x's screen point at its first frame } (null: none)
@@ -1969,11 +1988,11 @@ function flyTo(x) {
   fly = { x, k0: view.k, k1, start: performance.now(), s0: null };
   update();
 }
-// The flight's progress at this frame, 0 to 1, its zoom set for it, before
-// the tree flows for it (see draw).
+// The flight's progress at this frame, 0 to 1, its zoom set for it (the
+// tree's flow kept until it lands, see draw).
 function flyZoom() {
   const e = Math.min(1, (performance.now() - fly.start) / FLY_TIME);
-  view.k = flowZoom = fly.k0 * (fly.k1 / fly.k0) ** ease(e);
+  view.k = fly.k0 * (fly.k1 / fly.k0) ** ease(e);
   return e;
 }
 // Once the tree has flowed for the frame (`layout`, see layoutOf), pan the
@@ -1983,7 +2002,7 @@ function flyZoom() {
 function flyPlace(layout, radii, R, cx, cy, e) {
   const t = structure, n = t.ring.length, { x } = fly, { h } = drawnHit(x);
   layout.move = null;
-  const a = (h < n && layout.openAt[h] < layout.p ? layout.flow.line[h] : layout.flow.mid[h]) + view.rot;
+  const a = drawnAngle(layout, h) + view.rot;
   const r = view.k * radii[x < n ? t.ring[x] : t.from[x]] * R;
   // its screen point, the pan aside
   const px = view.k * cx + r * Math.sin(a), py = view.k * cy - r * Math.cos(a);
@@ -1992,6 +2011,29 @@ function flyPlace(layout, radii, R, cx, cy, e) {
   const [ex, ey] = fly.k1 === 1 ? [px, py] : [cx, cy], f = ease(e);
   view.x = fly.s0[0] + (ex - fly.s0[0]) * f - px;
   view.y = fly.s0[1] + (ey - fly.s0[1]) * f - py;
+}
+
+const NONE = "–";   // the inspector's text where there is nothing to say
+// What line h, drawn for taxon x (see drawnHit), stands for, when a bundle:
+// a run, some of its node's children, the node named unless x; x's clade,
+// its children; another taxon's clade x is in.
+function drawnAs(x, h) {
+  const t = structure, n = t.ring.length;
+  if (h >= n) {
+    const p = t.outer[h], held = t.runEnd[h - n] - t.runFirst[h - n];
+    return `one line for ${num(held)} of ${num(t.first[p + 1] - t.first[p])} children${p === x ? "" : ` of ${field(p, 0)}`}`;
+  }
+  if (h === x) {
+    const kids = t.first[h + 1] - t.first[h];
+    return `one line for its ${kids === 1 ? "child" : `${num(kids)} children`}`;
+  }
+  return `part of the line of ${field(h, 0)}`;
+}
+
+// The angle in the tree of drawn item h in `layout` (see layoutOf): of its
+// line, a taxon open, or of its bundle's middle.
+function drawnAngle({ openAt, p, flow }, h) {
+  return h < structure.ring.length && openAt[h] < p ? flow.line[h] : flow.mid[h];
 }
 
 // The line or arc of the last drawing (see drawTree) nearest (x, y), in
@@ -2020,18 +2062,18 @@ function treeAt(x, y) {
   return best;
 }
 
-// What hoverInfo says of the item a hit stands for (see treeAt), one line
-// each, [label, text, class, link (if any)]: a taxon's name and authorship;
+// What the inspector says of taxon h, one line
+// each, [label, text, class, link (if any)]: its name and authorship;
 // its IDs, WFO's, IPNI's and POWO's (or a page elsewhere), linked; its
 // rank; its lineage, the shown taxa it is in, from the centre out; its
 // counts (the species, tips and accepted taxa in its clade, its children
 // shown, the synonyms of its own name); its biomes and continents (see traitLine); where
 // its name was published; its
-// basionym; when WFO added and last changed it; who curates it. Its status only when not Valid, as nearly all are. A run's: how many of its node's
-// children it holds, their rank and species, their biomes and continents, and the node's lineage (a
-// bundle's icon is added after, see pointAt). Without the names yet (see
+// basionym; when WFO added and last changed it; who curates it. Its status
+// only when not Valid, as nearly all are. Every line always, its text empty
+// where there is nothing to say (see NONE); without the names yet (see
 // `names`), only what the binary has.
-function hoverLines({ h }) {
+function taxonLines(h) {
   const t = structure, n = t.ring.length, { inf, level, n_leaves, n_species, n_synonyms, status, source } = data;
   const date = (d) => (d ? new Date(d * 86400000).toISOString().slice(0, 10) : "");
   const lines = [];
@@ -2042,54 +2084,33 @@ function hoverLines({ h }) {
     for (let g = x; g >= 0; g = t.outer[g]) if (g < n) path.push(field(g, 0));
     return path.reverse().join(" › ");
   };
-  const node = h < n ? h : null;
-  let p = h;
-  while (p >= n) p = t.outer[p];
-  if (node !== null) {
-    lines.push(["name", [field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
-    // the IDs, each linking to its page: WFO's, IPNI's, and the one
-    // elsewhere (Kew's Plants of the World Online for most, by the IPNI ID)
-    const id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
-    lines.push(["WFO ID", id, "id", `https://www.worldfloraonline.org/taxon/${id}`]);
-    lines.push(["IPNI ID", ipni, "id", `https://www.ipni.org/n/${ipni}`]);
-    if (page === "*") lines.push(["POWO ID", ipni, "id", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
-    else if (/^https?:\/\//.test(page)) {
-      lines.push([new URL(page).hostname.replace(/^www\./, ""), page.replace(/^https?:\/\/(www\.)?/, ""), "id", page]);
-    }
-    const named = inf.statuses[status[h]];
-    lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
-    if (t.outer[h] >= 0) lines.push(["lineage", lineage(t.outer[h]), "lineage"]);
-    const below = t.end[h] - h - 1, kids = t.first[h + 1] - t.first[h], counts = [];
-    if (below > 0) {
-      counts.push(`${num(n_species[h])} species`, plural(n_leaves[h], "tip", "tips"), plural(below, "taxon", "taxa") + " below");
-    }
-    if (kids > 0) counts.push(plural(kids, "child", "children") + " shown");
-    if (n_synonyms[h] > 0) counts.push(plural(n_synonyms[h], "synonym", "synonyms"));
-    if (counts.length) lines.push(["counts", counts.join(" · "), "counts"]);
-    lines.push(["biome", traitLine("biomes", h), ""]);
-    lines.push(["continents", traitLine("continents", h), ""]);
-    lines.push(["published", field(h, 3), "published"]);
-    lines.push(["basionym", field(h, 4), ""]);
-    const added = date(data.created[h]), changed = date(data.modified[h]);
-    lines.push(["dates", [added && `added ${added}`, changed && changed !== added && `changed ${changed}`]
-      .filter(Boolean).join(" · "), "id"]);
-    lines.push(["curator", inf.sources[source[h]], "id"]);
-  } else {
-    const k0 = t.runFirst[h - n], k1 = t.runEnd[h - n];
-    const levels = new Set();
-    let species = 0;
-    for (let k = k0; k < k1; k++) {
-      levels.add(level[t.kids[k]]);
-      species += n_species[t.kids[k]];
-    }
-    lines.push(["children", `${num(k1 - k0)} of ${num(t.first[p + 1] - t.first[p])} in ${field(p, 0)}`, "name"]);
-    lines.push(["ranks", [[...levels].map((l) => inf.ranks[l]).join(", "), `${num(species)} species`]
-      .filter(Boolean).join(" · "), ""]);
-    lines.push(["biome", traitLine("biomes", h), ""]);
-    lines.push(["continents", traitLine("continents", h), ""]);
-    lines.push(["lineage", lineage(p), "lineage"]);
+  lines.push(["name", [field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
+  // the IDs, each linking to its page: WFO's, IPNI's, and the one
+  // elsewhere (Kew's Plants of the World Online for most, by the IPNI ID)
+  const id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
+  lines.push(["WFO ID", id, "id", `https://www.worldfloraonline.org/taxon/${id}`]);
+  lines.push(["IPNI ID", ipni, "id", `https://www.ipni.org/n/${ipni}`]);
+  if (/^https?:\/\//.test(page)) {
+    lines.push([new URL(page).hostname.replace(/^www\./, ""), page.replace(/^https?:\/\/(www\.)?/, ""), "id", page]);
+  } else lines.push(["POWO ID", page === "*" ? ipni : "", "id", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
+  const named = inf.statuses[status[h]];
+  lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
+  lines.push(["lineage", t.outer[h] >= 0 ? lineage(t.outer[h]) : "", "lineage"]);
+  const below = t.end[h] - h - 1, kids = t.first[h + 1] - t.first[h], counts = [];
+  if (below > 0) {
+    counts.push(`${num(n_species[h])} species`, plural(n_leaves[h], "tip", "tips"), plural(below, "taxon", "taxa") + " below");
   }
-  return lines.filter(([, text]) => text);
+  if (kids > 0) counts.push(plural(kids, "child", "children") + " shown");
+  if (n_synonyms[h] > 0) counts.push(plural(n_synonyms[h], "synonym", "synonyms"));
+  lines.push(["counts", counts.join(" · "), "counts"]);
+  lines.push(["biome", traitLine("biomes", h), ""]);
+  lines.push(["continents", traitLine("continents", h), ""]);
+  lines.push(["published", field(h, 3), "published"]);
+  lines.push(["basionym", field(h, 4), ""]);
+  lines.push(["added", date(data.created[h]), "id"]);
+  lines.push(["changed", date(data.modified[h]), "id"]);
+  lines.push(["curator", inf.sources[source[h]] ?? "", "id"]);
+  return lines;
 }
 
 // The values of TRAITS[kind] of item h's species (see speciesTallies), most

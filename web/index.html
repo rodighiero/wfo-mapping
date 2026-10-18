@@ -109,8 +109,9 @@
        pinned (grey while nothing is). Under the panel, not resizing it, the
        taxa found, one per line, the best nearest the field, each with its
        rank in grey: the one Enter picks underlined, those left out of the
-       tree grey (see main.js) */
-    #search { right: 14px; top: 14px; width: 200px; overflow: visible; }
+       tree grey (see main.js), over the inspector below */
+    #search { right: 14px; top: 14px; width: 300px; overflow: visible; }
+    #search section:first-child { position: relative; }
     #search .field { display: flex; align-items: center; gap: 6px; }
     #search .field button {
       display: flex; flex: none; padding: 2px; border: 0; background: none; color: #000; cursor: pointer;
@@ -125,7 +126,7 @@
     #search input::placeholder { color: #999; }
     #search ol {
       position: absolute; left: 0; right: 0; top: 100%; list-style: none; margin: 0; padding: 8px 12px;
-      display: flex; flex-direction: column; gap: 2px; background: rgba(255, 255, 255, 0.9);
+      display: flex; flex-direction: column; gap: 2px; background: #fff; z-index: 1;
     }
     #search ol[hidden] { display: none; }
     #search li { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
@@ -133,35 +134,29 @@
     #search li .rank { flex: none; color: #999; }
     #search li.active .name, #search li:not(.out, .empty):hover .name { text-decoration: underline; text-underline-offset: 2px; }
     #search li.out, #search li.empty { color: #999; cursor: default; }
-    /* what the pointer is on in the tree, at the top left (main.js fills
-       it): one line per detail, its label in grey before it. The lines wrap
-       at 340px, but for the lineage and the counts after it, each on one
-       line however long, which widens the box (up to the window's width,
-       where it ends in an ellipsis) */
-    #hover-info {
-      display: grid; grid-template-columns: auto auto; gap: 2px 8px;
-      position: fixed; left: 14px; top: 14px; width: max-content; max-width: calc(100% - 28px); padding: 5px 8px; background: rgba(255, 255, 255, 0.9);
-      font: 10px "IBM Plex Sans", system-ui, sans-serif; color: #555; pointer-events: none;
-    }
-    /* (shown as a grid, it must be hidden explicitly) */
-    #hover-info[hidden] { display: none; }
-    #hover-info .name { font-weight: 600; color: #000; }
-    #hover-info > * { max-width: 340px; }
-    #hover-info .lineage, #hover-info .counts {
-      max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    #hover-info .lineage { color: #000; }
-    #hover-info .published { font-style: italic; }
-    #hover-info .id { color: #999; }
-    /* each line's label before it, in grey */
-    #hover-info .label { color: #999; }
-    /* a bundle's icon, after the name */
-    #hover-info .bundle { margin-left: 5px; color: #999; }
-    #hover-info .bundle svg { vertical-align: -1px; }
+    /* the inspector, in the search panel under the field: what the pointer
+       is on in the tree, or what is pinned (main.js fills it), one line per
+       detail, its label in grey before it, every line wrapping within the
+       panel. Hidden while there is nothing to show */
+    #inspector[hidden] { display: none; }
+    #inspector-lines { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 8px; color: #555; }
+    /* lines wrap between words (a word broken only when wider than the
+       panel), never inside a figure: a date or an ID stays whole */
+    #inspector-lines > * { overflow-wrap: break-word; }
+    #inspector .num { white-space: nowrap; }
+    #inspector .name { font-weight: 600; color: #000; }
+    #inspector .lineage { color: #000; }
+    #inspector .published { font-style: italic; }
+    #inspector .id { color: #999; }
+    /* nothing to say: a placeholder, fainter */
+    #inspector .none { color: #bbb; }
+    /* each line's label before it, in grey, in a column always as wide, on
+       one line, one too long (a page's site) cut short with an ellipsis */
+    #inspector .label { color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* pinned (by a click), its IDs are links, underlined, to follow */
-    #hover-info.pinned { pointer-events: auto; box-shadow: 0 0 0 0.75px #999; }
-    #hover-info a { color: #000; justify-self: start; }
-    #hover-info:not(.pinned) a { text-decoration: none; }
+    /* (a link, an ID or a page, on one line, cut short with an ellipsis) */
+    #inspector a { color: #000; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #inspector:not(.pinned) a { text-decoration: none; }
   </style>
 </head>
 <body>
@@ -170,8 +165,7 @@
   <div class="context" id="view-info"></div>
   <div class="context" id="wfo-info"></div>
   <div class="panel" id="search">
-    <header><h1>Search</h1></header>
-    <section class="below">
+    <section>
       <div class="field">
         <input type="search" id="search-input" placeholder="loading names…" aria-label="search the tree" autocomplete="off" spellcheck="false" disabled>
         <!-- a crosshair: zoom to the item pinned -->
@@ -181,8 +175,10 @@
       </div>
       <ol id="search-results" hidden></ol>
     </section>
+    <section id="inspector" hidden>
+      <div id="inspector-lines"></div>
+    </section>
   </div>
-  <div id="hover-info" hidden></div>
   <script type="module" src="main.js"></script>
 </body>
 </html>
