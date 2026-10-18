@@ -21,8 +21,8 @@
 // Pointing at a line or arc names its taxon (or bundle) and strokes its
 // lineage over the rest, from the centre to it; clicking it pins it, fading
 // the rest and marking the rings and leaders of the ranks on the way, out to
-// the ring its line ends on; pointing at a ring, or at a rank's label in the
-// caption, marks that rank's ring and leader (see pointAt).
+// the ring its line ends on; pointing at a rank's label in the caption marks
+// that rank's ring and leader (see pointAt).
 // The search panel at the bottom right looks the taxa up by name or WFO ID, and
 // picking one pins it (see pick); the button beside the field zooms to the
 // item pinned (see flyTo).
@@ -1145,12 +1145,8 @@ let captionHits = [];
 // no tree), the item the pointer is on (null: none; see treeAt), and
 // whether it was drawn pinned (faded around, its ranks marked).
 let treeHits = null, hovered = null, hoveredPinned = false;
-// Where the last drawing put the rings and their leaders, { X, Y, radii,
-// leaders: [{ ring, sx, y, x1 }] } in screen px (null: none drawn; see
-// draw's drawLeaders; no leaders with the depth layout), and the ring the
-// pointer is on, by the ring, its leader or its rank's caption label (null:
-// none; see ringAt).
-let ringHits = null, hoveredRank = null;
+// The ring of the rank whose caption label the pointer is on (null: none).
+let hoveredRank = null;
 // The caption's measurements (see measureCaption), kept until the fonts load.
 let caption = null;
 
@@ -1224,7 +1220,6 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
-  ringHits = settings.showRanks ? { X: win.X, Y: win.Y, radii: radii.map((r) => r * R * win.k) } : null;
   if (settings.showRanks) {
     for (const mark of [0, 1]) {
       const rings = new Path2D();
@@ -1240,7 +1235,8 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   // the rows spread evenly down the circle's height, from its top to its
   // bottom, or to above the panel when that comes first and reaches under
   // the caption; at most CAPTION_MAX_H tall,
-  // from the circle's top down (rows never closer than lineH)
+  // centred on the circle's centre, raised to end above the panel, never
+  // over the circle's top (rows never closer than lineH)
   const n = allRanks.length;
   const x = w - MARGIN - captionW;
   let captionEnd = cy + R;
@@ -1249,7 +1245,8 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   }
   const spanH = Math.min(captionEnd - (cy - R), CAPTION_MAX_H);
   const step = n > 1 ? Math.max(lineH, (spanH - rowH) / (n - 1)) : 0;
-  const top = cy - R;
+  const fullH = (n - 1) * step + rowH;
+  const top = Math.max(cy - R, Math.min(cy - fullH / 2, captionEnd - fullH));
   const rowY = (i) => top + i * step;
   const captionH = rowY(n - 1) + rowH - rowY(0);
   const backing = [x - 10, rowY(0) - 8, captionW + 20, captionH + 16];
@@ -1274,10 +1271,6 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
       ctx.stroke();
     });
   };
-  if (ringHits && leaders) {
-    ringHits.leaders = allRanks.flatMap((rank, i) => (rank.hidden ? []
-      : [{ ring: rank.index, sx: win.X + win.k * radii[rank.index] * R, y: rowY(i) + baseline + UNDERLINE_GAP, x1: x + captionW }]));
-  }
 
   // the leaders behind the tree, like the rings
   if (settings.showRanks) drawLeaders();
@@ -1768,11 +1761,9 @@ function pointAt() {
   const onLabel = label !== undefined;
   const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = onLabel || under ? "pointer" : "";
-  // a ring: a rank's by its label (with the rank layout), or by the ring where
-  // no line of the tree is nearer (none while an item is pinned)
-  const byLabel = () => (settings.layout === "ranks" ? (label.rank.index ?? null) : null);
-  const rank = pointer === null || pinned ? null : onLabel ? byLabel()
-    : under ? null : ringAt(pointer.x, pointer.y);
+  // a ring: a rank's by its label, with the rank layout (none while an item
+  // is pinned)
+  const rank = !onLabel || pinned || settings.layout !== "ranks" ? null : (label.rank.index ?? null);
   if (rank !== hoveredRank) {
     hoveredRank = rank;
     update();
@@ -1996,29 +1987,6 @@ function flyPlace(layout, radii, R, cx, cy, e) {
   const [ex, ey] = fly.k1 === 1 ? [px, py] : [cx, cy], f = ease(e);
   view.x = fly.s0[0] + (ex - fly.s0[0]) * f - px;
   view.y = fly.s0[1] + (ey - fly.s0[1]) * f - py;
-}
-
-// The ring of the last drawing nearest (x, y), in screen px, by the ring or
-// by its leader, if within HOVER_REACH of it (null: none; the centre, the
-// first rank's, is none).
-function ringAt(x, y) {
-  if (!ringHits) return null;
-  const r = Math.hypot(x - ringHits.X, y - ringHits.Y);
-  let best = null, least = HOVER_REACH;
-  const near = (ring, d) => {
-    if (d < least) [best, least] = [ring, d];
-  };
-  ringHits.radii.forEach((radius, ring) => {
-    if (radius > 0) near(ring, Math.abs(r - radius));
-  });
-  // a leader: up or down from the ring's crossing to its row, then along it
-  // (the distance to each part, the nearest point of it)
-  const off = (v, a, b) => Math.max(Math.min(a, b) - v, 0, v - Math.max(a, b));
-  for (const { ring, sx, y: ly, x1 } of ringHits.leaders ?? []) {
-    near(ring, Math.hypot(x - sx, off(y, ringHits.Y, ly)));
-    near(ring, Math.hypot(off(x, sx, x1), y - ly));
-  }
-  return best;
 }
 
 // The line or arc of the last drawing (see drawTree) nearest (x, y), in
