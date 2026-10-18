@@ -2171,7 +2171,8 @@ function treeAt(x, y) {
 // link (if any)], those that fit on one first: its name and authorship; its
 // WFO ID, linked; its pages elsewhere, IPNI's and POWO's (or a checklist's),
 // as links ([name, page] each); its rank, its status only when not Valid,
-// as nearly all are; when WFO added and last changed it; `as`, what the
+// as nearly all are; the year its name was published (see web_export.py);
+// when WFO added and last changed it; `as`, what the
 // line drawn for it stands for. Then its lineage, the shown taxa it is in,
 // from the centre out; its counts (the species, tips and accepted taxa in
 // its clade, its children shown, the synonyms of its own name); its biomes
@@ -2205,6 +2206,7 @@ function taxonLines(h, as) {
   lines.push(["links", links, ""]);
   const named = inf.statuses[status[h]];
   lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
+  lines.push(["year", data.year[h] ? String(data.year[h]) : "", "id"]);
   lines.push(["added", date(data.created[h]), "id"]);
   lines.push(["changed", date(data.modified[h]), "id"]);
   // (what the line drawn for it stands for, see pointAt)
