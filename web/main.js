@@ -2020,7 +2020,10 @@ const NONE = "–";   // the inspector's text where there is nothing to say
 function drawnAs(x, h) {
   const t = structure, n = t.ring.length;
   if (h >= n) {
-    const p = t.outer[h], held = t.runEnd[h - n] - t.runFirst[h - n];
+    // (a run can sit in another: up to the node)
+    let p = t.outer[h];
+    while (p >= n) p = t.outer[p];
+    const held = t.runEnd[h - n] - t.runFirst[h - n];
     return `one line for ${num(held)} of ${num(t.first[p + 1] - t.first[p])} children${p === x ? "" : ` of ${field(p, 0)}`}`;
   }
   if (h === x) {
