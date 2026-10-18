@@ -44,8 +44,8 @@ const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "s
 const settings = {
   layout: "ranks",      // where the taxa sit: one of LAYOUTS
   lineWidth: 0.3,       // px, every line: the tree's, the rings and the leaders, highlighted or not
-  hoverWidth: 1.6,      // px, the lines of the lineage pointed at, nothing pinned (see pointAt)
-  fadeOpacity: 0.4,     // of the tree's other lines while an item is pinned (see pointAt)
+  hoverWidth: 1.6,      // px, the lines of the lineage pointed at or pinned (see pointAt)
+  fadeOpacity: 0.6,     // of the tree's other lines while an item is pinned (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   lineGap: 4,           // px, the room each line drawn has, at its end (see treeRoom)
@@ -619,8 +619,8 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // start no further in than the ring `inner`. `flow`, where each item's line
 // is (see treeFlow), and `open`, whether an item is open (see treeBranches).
 // The item `hovered` (null: none)
-// is stroked over the rest with its lineage, hoverWidth wide or, with `fade`
-// (an item pinned), as wide as the rest, which fades to fadeOpacity: its
+// is stroked over the rest with its lineage, hoverWidth wide, the rest
+// faded to fadeOpacity with `fade` (an item pinned): its
 // line and those of the items it is in and, on each one's ring, the arc from
 // that line to the next one out; nothing it holds.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
@@ -669,7 +669,7 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     out = a;
   }
   for (const [stroke, width, alpha] of [[paths, settings.lineWidth, fade ? settings.fadeOpacity : 1],
-    [highlights, fade ? settings.lineWidth : settings.hoverWidth, 1]]) {
+    [highlights, settings.hoverWidth, 1]]) {
     ctx.lineWidth = width;
     ctx.globalAlpha = alpha;
     for (const [color, p] of stroke) {
