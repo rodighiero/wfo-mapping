@@ -86,8 +86,9 @@ them as JSON instead.
 On the page, scroll with two fingers (or pinch) to zoom around the pointer, drag to
 pan, and double-click to return to the whole tree. Zooming in opens the merged branches
 into finer ones, without moving anything already drawn, down to a branch for every taxon.
-Pointing at a branch names its taxon and highlights its lineage from the centre and its ranks;
-clicking pins the details, with links to WFO, POWO (or the curators' page) and IPNI.
+Pointing at a branch names its taxon and highlights its lineage from the centre;
+clicking pins the details, with links to WFO, POWO (or the curators' page) and IPNI,
+fading the rest of the tree and marking the lineage's ranks.
 The search field at the bottom right (or press `/`) finds a taxon by name or WFO ID as you
 type; picking one selects it, highlighting it and pinning its details, and the button
 beside the field zooms to what is selected.

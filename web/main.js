@@ -19,8 +19,9 @@
 // are shown by clicking their labels in the caption; each change redraws the
 // page.
 // Pointing at a line or arc names its taxon (or bundle) and strokes its
-// lineage over the rest, from the centre to it, marking the rings and
-// leaders of the ranks on the way, out to the ring its line ends on; pointing at a ring, or at a rank's label in the
+// lineage over the rest, from the centre to it; clicking it pins it, fading
+// the rest and marking the rings and leaders of the ranks on the way, out to
+// the ring its line ends on; pointing at a ring, or at a rank's label in the
 // caption, marks that rank's ring and leader (see pointAt).
 // The search panel at the bottom right looks the taxa up by name or WFO ID, and
 // picking one pins it (see pick); the button beside the field zooms to the
@@ -43,7 +44,8 @@ const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "s
 const settings = {
   layout: "ranks",      // where the taxa sit: one of LAYOUTS
   lineWidth: 0.3,       // px, every line: the tree's, the rings and the leaders, highlighted or not
-  hoverWidth: 1.6,      // px, the lines of the clade pointed at (see pointAt)
+  hoverWidth: 1.6,      // px, the lines of the lineage pointed at, nothing pinned (see pointAt)
+  fadeOpacity: 0.4,     // of the tree's other lines while an item is pinned (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   lineGap: 4,           // px, the room each line drawn has, at its end (see treeRoom)
@@ -110,6 +112,7 @@ const CONTROLS = [
   { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.1, when: () => settings.layout === "ranks" },
   { section: "Style", key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
   { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
+  { key: "fadeOpacity", label: "faded opacity", min: 0, max: 1, step: 0.01 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
@@ -616,14 +619,15 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // start no further in than the ring `inner`. `flow`, where each item's line
 // is (see treeFlow), and `open`, whether an item is open (see treeBranches).
 // The item `hovered` (null: none)
-// is stroked again over the rest, hoverWidth wide, with its lineage: its
+// is stroked over the rest with its lineage, hoverWidth wide or, with `fade`
+// (an item pinned), as wide as the rest, which fades to fadeOpacity: its
 // line and those of the items it is in and, on each one's ring, the arc from
 // that line to the next one out; nothing it holds.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added).
-function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered) {
+function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, fade) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
@@ -664,13 +668,16 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
     out = a;
   }
-  for (const [stroke, width] of [[paths, settings.lineWidth], [highlights, settings.hoverWidth]]) {
+  for (const [stroke, width, alpha] of [[paths, settings.lineWidth, fade ? settings.fadeOpacity : 1],
+    [highlights, fade ? settings.lineWidth : settings.hoverWidth, 1]]) {
     ctx.lineWidth = width;
+    ctx.globalAlpha = alpha;
     for (const [color, p] of stroke) {
       ctx.strokeStyle = color;
       ctx.stroke(p);
     }
   }
+  ctx.globalAlpha = 1;
   return hits;
 }
 
@@ -1135,8 +1142,9 @@ function viewWindow(w, h, cx, cy) {
 // Where the last drawing put each caption label, in screen px.
 let captionHits = [];
 // What the last drawing put of the tree, in screen px (see drawTree; null:
-// no tree), and the item the pointer is on (null: none; see treeAt).
-let treeHits = null, hovered = null;
+// no tree), the item the pointer is on (null: none; see treeAt), and
+// whether it was drawn pinned (faded around, its ranks marked).
+let treeHits = null, hovered = null, hoveredPinned = false;
 // Where the last drawing put the rings and their leaders, { X, Y, radii,
 // leaders: [{ ring, sx, y, x1 }] } in screen px (null: none drawn; see
 // draw's drawLeaders; no leaders with the depth layout), and the ring the
@@ -1205,9 +1213,9 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   deepest = layout.deepest;
   const win = viewWindow(w, h, cx, cy);
 
-  // the rings the item pointed at has taxa on (see ringsOf), and the rank
-  // pointed at's, whose rings and leaders stand out
-  const marked = ringsOf(structure, hovered, layout.openAt, pNow);
+  // the rings the item pinned has taxa on (see ringsOf; none for one only
+  // pointed at), and the rank pointed at's, whose rings and leaders stand out
+  const marked = ringsOf(structure, pinned ? hovered : null, layout.openAt, pNow);
   if (hoveredRank !== null && hoveredRank < marked.length) marked[hoveredRank] = 1;
   const markedRank = (rank) => rank.index !== undefined && marked[rank.index] === 1;
   // a ring's color, or a leader's, black at its opacity or, when marked,
@@ -1289,7 +1297,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
     const branches = treeBranches(structure, flowNow, layout.openAt, pNow, seen);
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
-    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
+    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered, pinned !== null);
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
@@ -1771,8 +1779,9 @@ function pointAt() {
   }
   const at = pinned ?? (under ? { hit: under } : null);
   const hit = at?.hit ?? null, h = hit ? hit.h : null;
-  if (h !== hovered) {
+  if (h !== hovered || (pinned !== null) !== hoveredPinned) {
     hovered = h;
+    hoveredPinned = pinned !== null;
     update();
   }
   hoverInfo.hidden = !hit;

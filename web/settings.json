@@ -2,6 +2,7 @@
   "layout": "ranks",
   "lineWidth": 0.4,
   "hoverWidth": 0.8,
+  "fadeOpacity": 0.4,
   "mainGap": 3.5,
   "innerRadius": 0.2,
   "lineGap": 3,
