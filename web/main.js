@@ -100,13 +100,24 @@ const traitShown = () => settings.colors in TRAITS;
 // the controls after it join; with `below` too, the section follows the one
 // before it without a rule between them (as the first follows the panel's
 // title). A control without `label` has none: its section's title says what
-// it is. The settings, in CONTROLS, go in the panel at the bottom left.
+// it is. The settings, in CONTROLS, go in the panel at the bottom left; the
+// spacing and style, seldom changed, in TUNING, in their own at the top left,
+// folded at first.
 // Sliders with `log` move in equal ratios, not equal steps, and round to one
 // decimal; with `zero` too, their first step is 0. Every slider shows its
 // value with as many decimals as its step has (one for `log`), so the number
 // keeps its width while dragged.
 const CONTROLS = [
   { section: "Layout", key: "layout", options: LAYOUTS },
+  { section: "Show", key: "showTree", label: "tree" },
+  { key: "showRanks", label: "ranks" },
+  { section: "Colors", key: "colors", options: COLORINGS },
+  { key: "majority", label: "majority", min: 0.5, max: 1, step: 0.01, when: traitShown },
+  { key: "biomeLegend", legend: "biomes", when: () => settings.colors === "biomes", hide: true },
+  { key: "continentLegend", legend: "continents", when: () => settings.colors === "continents", hide: true },
+  { section: "Major groups", key: "hiddenGroups", hides: "groups" },
+];
+const TUNING = [
   { section: "Spacing", key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
   { key: "innerRadius", label: "inner ring radius", min: 0.1, max: 0.8, step: 0.01 },
@@ -115,13 +126,6 @@ const CONTROLS = [
   { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
   { key: "fadeOpacity", label: "faded opacity", min: 0, max: 1, step: 0.01 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
-  { section: "Show", key: "showTree", label: "tree" },
-  { key: "showRanks", label: "ranks" },
-  { section: "Colors", key: "colors", options: COLORINGS },
-  { key: "majority", label: "majority", min: 0.5, max: 1, step: 0.01, when: traitShown },
-  { key: "biomeLegend", legend: "biomes", when: () => settings.colors === "biomes", hide: true },
-  { key: "continentLegend", legend: "continents", when: () => settings.colors === "continents", hide: true },
-  { section: "Major groups", key: "hiddenGroups", hides: "groups" },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
@@ -1364,15 +1368,29 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
 // A panel, floating over the page: its title, with, for the settings, an
 // icon beside it that saves them all, then one row per
-// entry in `controls`, in titled sections one under another.
+// entry in `controls`, in titled sections one under another. With `folds`,
+// clicking the title folds the panel to it or unfolds it, folded at first.
 // (Which ranks are shown is also set in the caption, by clicking their
 // labels.)
 // lists: the names a `hides` control draws on, e.g. { groups: [...] }
 // onChange: called after each change, the panel's checkboxes ticked again.
 // Returns a function that ticks them again after a change made elsewhere.
-function buildControls(panel, title, controls, onChange, lists, saves = false) {
+function buildControls(panel, title, controls, onChange, lists, saves = false, folds = false) {
   const header = document.createElement("header");
   header.append(Object.assign(document.createElement("h1"), { textContent: title }));
+  if (folds) {
+    const fold = Object.assign(document.createElement("button"), { type: "button", className: "fold" });
+    const set = (folded) => {
+      panel.classList.toggle("folded", folded);
+      fold.textContent = folded ? "+" : "−";
+      fold.setAttribute("aria-expanded", String(!folded));
+      fold.title = folded ? `show ${title.toLowerCase()}` : `hide ${title.toLowerCase()}`;
+    };
+    set(true);
+    header.addEventListener("click", () => set(!panel.classList.contains("folded")));
+    header.classList.add("folds");
+    header.append(fold);
+  }
   if (saves) {
     // the save icon (a floppy disk); what a save did shows beside it for a
     // moment
@@ -1509,7 +1527,7 @@ async function loadSettings() {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
   for (let [key, value] of Object.entries(saved)) {
     if (!(key in settings)) continue;
-    const current = settings[key], control = CONTROLS.find((c) => c.key === key);
+    const current = settings[key], control = [...CONTROLS, ...TUNING].find((c) => c.key === key);
     if (current instanceof Set) {
       if (Array.isArray(value)) settings[key] = new Set(value.filter((v) => typeof v === "string"));
       continue;
@@ -1607,11 +1625,12 @@ const update = () => {
     pointAt();
   });
 };
-const panel = document.getElementById("controls"), search = document.getElementById("search");
+const panel = document.getElementById("controls"), tuning = document.getElementById("tuning");
+const search = document.getElementById("search");
 const viewInfo = document.getElementById("view-info"), wfoInfo = document.getElementById("wfo-info");
 // the line of context under the circle (see draw): WFO's accepted taxa and
 // their ranks; its synonyms and unchecked names, the names by status adding
-// up to all it lists; then, set apart, the release and its DOI
+// up to all it lists; then, set apart, the release and its DOI, linked
 const [release, doi] = data.inf.source.split(/,\s*/);
 setText(wfoInfo, [
   [
@@ -1620,8 +1639,11 @@ setText(wfoInfo, [
     `${num(data.inf.names.synonym)} synonyms`,
     `${num(data.inf.names.unchecked)} unchecked`,
   ].join(" · "),
-  [release, doi].join(" · "),
-].join(" — "));
+  release,
+].join(" — ") + (doi ? " · " : ""));
+// (the DOI linking to its record)
+if (doi) wfoInfo.append(setText(Object.assign(document.createElement("a"),
+  { href: `https://doi.org/${doi.replace(/^doi:/i, "")}`, target: "_blank", rel: "noopener" }), doi));
 // The settings panel; a change ticks its checkboxes again (coloring by major
 // group colors their names), then redraws.
 // (the biomes' and continents' legends: each, then black and grey for the
@@ -1630,8 +1652,11 @@ const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_
   ["mixed", BLACK], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
   biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known") };
-const onControl = () => { refreshControls(); update(); };
+// (a change in either panel ticks both again: a control in one can depend
+// on a setting in the other)
+const onControl = () => { refreshControls(); refreshTuning(); update(); };
 const refreshControls = buildControls(panel, "Settings", CONTROLS, onControl, lists, true);
+const refreshTuning = buildControls(tuning, "Spacing and style", TUNING, onControl, lists, false, true);
 update();
 window.addEventListener("resize", update);
 // the panels can grow or shrink: keep the caption clear of them
