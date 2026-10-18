@@ -1799,8 +1799,7 @@ function pointAt() {
   }
   // Always a taxon: the one pinned (picked in the search, even while in a
   // bundle) or pointed at, or for a run, its node; when the line drawn is a
-  // bundle, last, what that line stands for (see drawnAs; else its own
-  // line).
+  // bundle, what that line stands for (see drawnAs; else its own line).
   const t = structure, n = t.ring.length;
   let x = pinned ? pinned.target : h;
   while (x >= n) x = t.outer[x];
@@ -1812,14 +1811,19 @@ function pointAt() {
   const lines = (list) => {
     for (let [label, text, className, href] of list) {
       // (nothing to say: the placeholder, unlinked)
-      if (!text) [text, className, href] = [NONE, "none", null];
-      const value = href ? Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" })
-        : document.createElement("div");
-      cells.push(Object.assign(document.createElement("div"), { textContent: label, title: label, className: "label" }),
-        setText(Object.assign(value, { className }), text));
+      if (!text.length) [text, className, href] = [NONE, "none", null];
+      const link = (text, href) => setText(Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" }), text);
+      let value;
+      // a list of links, [name, page] each: in a row, set apart by dots
+      if (Array.isArray(text)) {
+        value = document.createElement("div");
+        text.forEach(([name, page], i) => value.append(...(i ? [" · "] : []), link(name, page)));
+      } else value = href ? link(text, href) : setText(document.createElement("div"), text);
+      value.className = className;
+      cells.push(Object.assign(document.createElement("div"), { textContent: label, className: "label" }), value);
     }
   };
-  lines([...taxonLines(x), ["drawn as", hit.bundle || h !== x ? drawnAs(x, h) : "its own line", ""]]);
+  lines(taxonLines(x, hit.bundle || h !== x ? drawnAs(x, h) : "its own line"));
   inspectorLines.replaceChildren(...cells);
 }
 
@@ -2065,18 +2069,19 @@ function treeAt(x, y) {
   return best;
 }
 
-// What the inspector says of taxon h, one line
-// each, [label, text, class, link (if any)]: its name and authorship;
-// its IDs, WFO's, IPNI's and POWO's (or a page elsewhere), linked; its
-// rank; its lineage, the shown taxa it is in, from the centre out; its
-// counts (the species, tips and accepted taxa in its clade, its children
-// shown, the synonyms of its own name); its biomes and continents (see traitLine); where
-// its name was published; its
-// basionym; when WFO added and last changed it; who curates it. Its status
-// only when not Valid, as nearly all are. Every line always, its text empty
-// where there is nothing to say (see NONE); without the names yet (see
-// `names`), only what the binary has.
-function taxonLines(h) {
+// What the inspector says of taxon h, one line each, [label, text, class,
+// link (if any)], those that fit on one first: its name and authorship; its
+// WFO ID, linked; its pages elsewhere, IPNI's and POWO's (or a checklist's),
+// as links ([name, page] each); its rank, its status only when not Valid,
+// as nearly all are; when WFO added and last changed it; `as`, what the
+// line drawn for it stands for. Then its lineage, the shown taxa it is in,
+// from the centre out; its counts (the species, tips and accepted taxa in
+// its clade, its children shown, the synonyms of its own name); its biomes
+// and continents (see traitLine); where its name was published (its
+// basionym left out, so rarely known); who curates it. Every line always,
+// its text empty where there is nothing to say (see NONE); without the
+// names yet (see `names`), only what the binary has.
+function taxonLines(h, as) {
   const t = structure, n = t.ring.length, { inf, level, n_leaves, n_species, n_synonyms, status, source } = data;
   const date = (d) => (d ? new Date(d * 86400000).toISOString().slice(0, 10) : "");
   const lines = [];
@@ -2088,16 +2093,25 @@ function taxonLines(h) {
     return path.reverse().join(" › ");
   };
   lines.push(["name", [field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
-  // the IDs, each linking to its page: WFO's, IPNI's, and the one
-  // elsewhere (Kew's Plants of the World Online for most, by the IPNI ID)
-  const id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
+  // its WFO ID, linking to WFO's page; then its pages elsewhere, each
+  // named: IPNI's (by the IPNI ID), and the one WFO refers to, Kew's Plants
+  // of the World Online for most (by the IPNI ID too) or a checklist's site
+  const id = field(h, 1), ipni = field(h, 5), page = field(h, 6), links = [];
   lines.push(["WFO ID", id, "id", `https://www.worldfloraonline.org/taxon/${id}`]);
-  lines.push(["IPNI ID", ipni, "id", `https://www.ipni.org/n/${ipni}`]);
-  if (/^https?:\/\//.test(page)) {
-    lines.push([new URL(page).hostname.replace(/^www\./, ""), page.replace(/^https?:\/\/(www\.)?/, ""), "id", page]);
-  } else lines.push(["POWO ID", page === "*" ? ipni : "", "id", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
+  if (ipni) links.push(["IPNI", `https://www.ipni.org/n/${ipni}`]);
+  if (page === "*" && ipni) links.push(["POWO", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
+  else if (/^https?:\/\//.test(page)) {
+    const site = new URL(page).hostname.replace(/^www\./, "");
+    links.push([site === "powo.science.kew.org" ? "POWO" : site, page]);
+  }
+  lines.push(["links", links, ""]);
   const named = inf.statuses[status[h]];
   lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
+  lines.push(["added", date(data.created[h]), "id"]);
+  lines.push(["changed", date(data.modified[h]), "id"]);
+  // (what the line drawn for it stands for, see pointAt)
+  lines.push(["drawn as", as, ""]);
+  // then those that can take more than a line
   lines.push(["lineage", t.outer[h] >= 0 ? lineage(t.outer[h]) : "", "lineage"]);
   const below = t.end[h] - h - 1, kids = t.first[h + 1] - t.first[h], counts = [];
   if (below > 0) {
@@ -2109,9 +2123,6 @@ function taxonLines(h) {
   lines.push(["biome", traitLine("biomes", h), ""]);
   lines.push(["continents", traitLine("continents", h), ""]);
   lines.push(["published", field(h, 3), "published"]);
-  lines.push(["basionym", field(h, 4), ""]);
-  lines.push(["added", date(data.created[h]), "id"]);
-  lines.push(["changed", date(data.modified[h]), "id"]);
   lines.push(["curator", inf.sources[source[h]] ?? "", "id"]);
   return lines;
 }
