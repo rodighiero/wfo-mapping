@@ -45,7 +45,7 @@ const settings = {
   layout: "ranks",      // where the taxa sit: one of LAYOUTS
   lineWidth: 0.3,       // px, every line: the tree's, the rings and the leaders, highlighted or not
   hoverWidth: 1.6,      // px, the lines of the lineage pointed at or pinned (see pointAt)
-  fadeOpacity: 0.6,     // of the tree's other lines while an item is pinned (see pointAt)
+  fadeOpacity: 0.6,     // of the tree's other lines while an item is pinned, and of the rings and leaders it marks (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   lineGap: 4,           // px, the room each line drawn has, at its end (see treeRoom)
@@ -1214,22 +1214,25 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   const win = viewWindow(w, h, cx, cy);
 
   // the rings the item pinned has taxa on (see ringsOf; none for one only
-  // pointed at), and the rank pointed at's, whose rings and leaders stand out
+  // pointed at; 1), and the rank pointed at's (2), whose rings and leaders
+  // stand out
   const marked = ringsOf(structure, pinned ? hovered : null, layout.openAt, pNow);
-  if (hoveredRank !== null && hoveredRank < marked.length) marked[hoveredRank] = 1;
-  const markedRank = (rank) => rank.index !== undefined && marked[rank.index] === 1;
-  // a ring's color, or a leader's, black at its opacity or, when marked,
-  // black; marked or not, the lines' width
-  const rankColor = (opacity, mark) => (mark ? BLACK : `rgba(0, 0, 0, ${opacity})`);
+  if (hoveredRank !== null && hoveredRank < marked.length) marked[hoveredRank] = 2;
+  const markOf = (rank) => (rank.index !== undefined ? marked[rank.index] : 0);
+  // a ring's color, or a leader's, black at its opacity, when the item pinned
+  // marks it at the faded tree's, when pointed at black; marked or not, the
+  // lines' width
+  const rankColor = (mark) =>
+    mark === 2 ? BLACK : `rgba(0, 0, 0, ${mark === 1 ? settings.fadeOpacity : settings.ringOpacity})`;
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
   if (settings.showRanks) {
-    for (const mark of [0, 1]) {
+    for (const mark of [0, 1, 2]) {
       const rings = new Path2D();
       ctx.lineWidth = settings.lineWidth;
       radii.forEach((r, ring) => { if (marked[ring] === mark) addArc(rings, win, r * R, 0, TURN); });
-      ctx.strokeStyle = rankColor(settings.ringOpacity, mark);
+      ctx.strokeStyle = rankColor(mark);
       ctx.stroke(rings);
     }
   }
@@ -1282,7 +1285,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
       // no ring to lead from: a hidden rank (the root's, shown, leads from
       // the centre)
       if (rank.hidden) return;
-      ctx.strokeStyle = rankColor(settings.ringOpacity, markedRank(rank));
+      ctx.strokeStyle = rankColor(markOf(rank));
       ctx.lineWidth = settings.lineWidth;
       const r = win.k * radii[rank.index] * R, y = rowY(i) + baseline + UNDERLINE_GAP, dy = y - win.Y;
       // (a hair of slack for rounding: the last rank's meets its ring's bottom)
@@ -1787,9 +1790,8 @@ function pointAt() {
   const onLabel = label !== undefined;
   const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = onLabel || under ? "pointer" : "";
-  // a ring: a rank's by its label, with the rank layout (none while an item
-  // is pinned)
-  const rank = !onLabel || pinned || settings.layout !== "ranks" ? null : (label.rank.index ?? null);
+  // a ring: a rank's by its label, with the rank layout, pinned item or not
+  const rank = !onLabel || settings.layout !== "ranks" ? null : (label.rank.index ?? null);
   if (rank !== hoveredRank) {
     hoveredRank = rank;
     update();
