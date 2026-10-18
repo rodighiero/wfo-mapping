@@ -169,10 +169,8 @@ const MIN_LABEL_SIZE = 6;   // px, the caption's labels at least, however short 
 const fontsAt = (size) => ({ name: `${size}px ${FONT_FAMILY}`, count: `${size}px ${MONO_FAMILY}` });
 const { name: NAME_FONT, count: COUNT_FONT } = fontsAt(LABEL_SIZE);
 const UNDERLINE_GAP = 4;    // px from a label's baseline down to its leader
-const LABEL_BOX = 6;        // px, side of the show/hide box that opens a label
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
-const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
-const BOX_PAD = 3;          // px between the box and the label's text
+const LABEL_INDENT = 5;     // px, indent of a label that is not one of MAIN_RANKS
 const COUNT_GAP = 8;        // px between the longest name and the counts' column
 // The icon after the name in hoverInfo when its line is a bundle: lines
 // fanning out of one, as zooming in splits it.
@@ -712,8 +710,8 @@ function addArc(path, win, r, from, to) {
   return true;
 }
 
-// Measure the caption, its labels `size` px: per label, its font and indent (its show/hide box and
-// the rank's name, one of MAIN_RANKS flush, any other rank indented
+// Measure the caption, its labels `size` px: per label, its font and indent (the
+// rank's name, one of MAIN_RANKS flush, any other rank indented
 // under the one before it), and for all, the baseline below a row's top and
 // the caption's width, from its left edge to the right of the counts. The
 // counts are in mono, their figures as tall as the names' "o", right-aligned
@@ -739,7 +737,7 @@ function measureCaption(ctx, ranks, size) {
   const rows = ranks.map((rank) => {
     const font = fonts.name, indent = rank.main ? 0 : LABEL_INDENT;
     ctx.font = font;
-    nameWidth = Math.max(nameWidth, indent + LABEL_BOX + BOX_PAD + ctx.measureText(rank.name).width);
+    nameWidth = Math.max(nameWidth, indent + ctx.measureText(rank.name).width);
     ctx.font = countFont;
     countWidth = Math.max(countWidth, ctx.measureText(num(rank.count)).width);
     return { font, indent };
@@ -1271,7 +1269,8 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   const backing = [x - 10, rowY(0) - 8, captionW + 20, captionH + 16];
   // a leader from where each ring meets its label's row on the right
   // (wherever the zoom puts it) along the row under the label, as an
-  // underline, out to the caption's right edge; a ring that does not reach
+  // underline, the whole label's (out to the ring, past the caption's right
+  // edge when the zoom puts it there); a ring that does not reach
   // the row leads from where it crosses the horizontal radius, up or down to
   // the row first.
   // In screen px, like the caption. Only with the rank layout: by depth, a
@@ -1286,14 +1285,18 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
       ctx.strokeStyle = rankColor(settings.ringOpacity, markedRank(rank));
       ctx.lineWidth = settings.lineWidth;
       const r = win.k * radii[rank.index] * R, y = rowY(i) + baseline + UNDERLINE_GAP, dy = y - win.Y;
-      ctx.beginPath();
       // (a hair of slack for rounding: the last rank's meets its ring's bottom)
-      if (r > 0 && Math.abs(dy) <= r + 0.5) ctx.moveTo(win.X + Math.sqrt(Math.max(0, r * r - dy * dy)), y);
-      else {
-        ctx.moveTo(win.X + r, win.Y);
-        ctx.lineTo(win.X + r, y);
+      const level = r > 0 && Math.abs(dy) <= r + 0.5;
+      const sx = win.X + (level ? Math.sqrt(Math.max(0, r * r - dy * dy)) : r);
+      ctx.beginPath();
+      if (!level) {
+        ctx.moveTo(sx, win.Y);
+        ctx.lineTo(sx, y);
       }
-      ctx.lineTo(x + captionW, y);
+      // the whole label underlined, wherever the ring meets the row, even
+      // past the caption's right edge
+      ctx.moveTo(Math.min(sx, x + rows[i].indent), y);
+      ctx.lineTo(Math.max(sx, x + captionW), y);
       ctx.stroke();
     });
   };
@@ -1341,9 +1344,9 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   captionHits = [];
   if (!settings.showRanks) return;
 
-  // The caption stays put on screen, whatever the zoom. Each label opens
-  // with an empty box, black for a shown rank and grey for a hidden one (its
-  // text grey too); clicking the label shows or hides the rank (see labelAt). The
+  // The caption stays put on screen, whatever the zoom. Each label is black
+  // for a shown rank and grey for a hidden one; clicking the label shows or
+  // hides the rank (see labelAt). The
   // first, the root's, shows or hides its lines from the centre. Each ends
   // with the rank's taxa in the tree, as the filters leave it, whatever the
   // zoom ("–": a hidden rank, none).
@@ -1358,15 +1361,12 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   ctx.restore();
   // names and counts on one baseline, whatever their fonts
   ctx.textBaseline = "alphabetic";
-  ctx.lineWidth = 0.75;
   rows.forEach((row, i) => {
     const rank = allRanks[i], lx = x + row.indent, y = rowY(i);
-    const by = y + baseline - LABEL_BOX;   // sitting on the baseline
-    ctx.fillStyle = ctx.strokeStyle = rank.hidden ? HIDDEN_GREY : BLACK;
-    ctx.strokeRect(lx + 0.375, by + 0.375, LABEL_BOX - 0.75, LABEL_BOX - 0.75);
+    ctx.fillStyle = rank.hidden ? HIDDEN_GREY : BLACK;
     ctx.font = row.font;
     ctx.textAlign = "left";
-    ctx.fillText(rank.name, lx + LABEL_BOX + BOX_PAD, y + baseline);
+    ctx.fillText(rank.name, lx, y + baseline);
     ctx.font = countFont;
     ctx.textAlign = "right";
     ctx.fillText(rank.index === undefined ? "–" : num(structure.atRank[rank.index].length), x + captionW, y + baseline);
