@@ -89,7 +89,7 @@ into finer ones, without moving anything already drawn, down to a branch for eve
 Pointing at a branch names its taxon and highlights its lineage from the centre;
 clicking pins the details, with links to WFO, POWO (or the curators' page) and IPNI,
 fading the rest of the tree and marking the lineage's ranks.
-The search field at the bottom right (or press `/`) finds a taxon by name or WFO ID as you
+The search field at the top right (or press `/`) finds a taxon by name or WFO ID as you
 type; picking one selects it, highlighting it and pinning its details, and the button
 beside the field zooms to what is selected.
 

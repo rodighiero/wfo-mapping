@@ -15,8 +15,8 @@
        top-left corner (main.js relies on it) */
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
     /* the settings panel floats over the drawing at the bottom left, on a
-       white backing like the caption's (main.js keeps the caption above it
-       should they meet): its sections one under another; scrolling when
+       white backing like the caption's (main.js keeps the caption clear of
+       it should they meet): its sections one under another; scrolling when
        taller than the window */
     .panel {
       position: fixed; width: 150px; max-height: calc(100% - 28px);
@@ -100,14 +100,14 @@
       font: 9px "IBM Plex Sans", system-ui, sans-serif; letter-spacing: 0.08em;
       text-transform: uppercase; color: #555; pointer-events: none;
     }
-    /* the search panel at the bottom right (main.js keeps the caption above
+    /* the search panel at the top right (main.js keeps the caption below
        it): the field, a hairline under it as the sliders' track, black
        while typing in, and beside it the button that zooms to what is
-       pinned (grey while nothing is). Over the panel, not resizing it, the
+       pinned (grey while nothing is). Under the panel, not resizing it, the
        taxa found, one per line, the best nearest the field, each with its
        rank in grey: the one Enter picks underlined, those left out of the
        tree grey (see main.js) */
-    #search { right: 14px; bottom: 14px; width: 200px; overflow: visible; }
+    #search { right: 14px; top: 14px; width: 200px; overflow: visible; }
     #search .field { display: flex; align-items: center; gap: 6px; }
     #search .field button {
       display: flex; flex: none; padding: 2px; border: 0; background: none; color: #000; cursor: pointer;
@@ -121,8 +121,8 @@
     #search input:focus { border-bottom-color: #000; }
     #search input::placeholder { color: #999; }
     #search ol {
-      position: absolute; left: 0; right: 0; bottom: 100%; list-style: none; margin: 0; padding: 8px 12px;
-      display: flex; flex-direction: column-reverse; gap: 2px; background: rgba(255, 255, 255, 0.9);
+      position: absolute; left: 0; right: 0; top: 100%; list-style: none; margin: 0; padding: 8px 12px;
+      display: flex; flex-direction: column; gap: 2px; background: rgba(255, 255, 255, 0.9);
     }
     #search ol[hidden] { display: none; }
     #search li { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }

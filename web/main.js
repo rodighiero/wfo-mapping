@@ -23,7 +23,7 @@
 // the rest and marking the rings and leaders of the ranks on the way, out to
 // the ring its line ends on; pointing at a rank's label in the caption marks
 // that rank's ring and leader (see pointAt).
-// The search panel at the bottom right looks the taxa up by name or WFO ID, and
+// The search panel at the top right looks the taxa up by name or WFO ID, and
 // picking one pins it (see pick); the button beside the field zooms to the
 // item pinned (see flyTo).
 // The save icon beside the panel's title makes the current ones the defaults
@@ -38,7 +38,7 @@ const DATA = {
 const SETTINGS = new URL("settings.json", import.meta.url);
 
 // The principal ranks of botanical nomenclature: the main ranks (they set the
-// ring spacings), semibold and flush in the caption.
+// ring spacings), flush in the caption.
 const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
 
 const settings = {
@@ -163,16 +163,17 @@ const ROW_GAP = 2;          // px between label rows
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
 const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
-const LABEL_SIZE = 11;      // px, every label (as the panel's text)
-const NAME_FONT = `${LABEL_SIZE}px ${FONT_FAMILY}`, MAIN_FONT = `600 ${NAME_FONT}`;   // MAIN_RANKS semibold
-const COUNT_FONT = `${LABEL_SIZE}px ${MONO_FAMILY}`;
+const LABEL_SIZE = 11;      // px, every label (as the panel's text), the caption's at most
+const MIN_LABEL_SIZE = 6;   // px, the caption's labels at least, however short the window
+// the labels' fonts at `size` px: the names' and the counts'
+const fontsAt = (size) => ({ name: `${size}px ${FONT_FAMILY}`, count: `${size}px ${MONO_FAMILY}` });
+const { name: NAME_FONT, count: COUNT_FONT } = fontsAt(LABEL_SIZE);
 const UNDERLINE_GAP = 4;    // px from a label's baseline down to its leader
 const LABEL_BOX = 6;        // px, side of the show/hide box that opens a label
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 10;    // px, indent of a label that is not one of MAIN_RANKS
 const BOX_PAD = 3;          // px between the box and the label's text
 const COUNT_GAP = 8;        // px between the longest name and the counts' column
-const CAPTION_MAX_H = 480;  // px, the caption's tallest
 // The icon after the name in hoverInfo when its line is a bundle: lines
 // fanning out of one, as zooming in splits it.
 const BUNDLE_ICON = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" fill="none" ' +
@@ -711,31 +712,39 @@ function addArc(path, win, r, from, to) {
   return true;
 }
 
-// Measure the caption: per label, its font and indent (its show/hide box and
-// the rank's name, one of MAIN_RANKS in semibold, any other rank indented
+// Measure the caption, its labels `size` px: per label, its font and indent (its show/hide box and
+// the rank's name, one of MAIN_RANKS flush, any other rank indented
 // under the one before it), and for all, the baseline below a row's top and
 // the caption's width, from its left edge to the right of the counts. The
-// counts are in mono, right-aligned in a column of their own: the rank's taxa
+// counts are in mono, their figures as tall as the names' "o", right-aligned
+// in a column of their own: the rank's taxa
 // in the tree. The column is as wide as the widest count can get, every
 // taxon of the rank, so it never moves as the filters change the counts.
-function measureCaption(ctx, ranks) {
+function measureCaption(ctx, ranks, size) {
+  const fonts = fontsAt(size);
   // the baseline below the row's top: a glyph's height over the baseline
   // less its height over the top
-  ctx.font = NAME_FONT;
+  ctx.font = fonts.name;
   ctx.textBaseline = "alphabetic";
   const overBaseline = ctx.measureText("H").actualBoundingBoxAscent;
   ctx.textBaseline = "top";
   const baseline = overBaseline - ctx.measureText("H").actualBoundingBoxAscent;
+  // the counts' figures as tall as the names' "o": the mono font scaled from
+  // its "0" (over the baseline) to the "o"
+  ctx.textBaseline = "alphabetic";
+  const oHeight = ctx.measureText("o").actualBoundingBoxAscent;
+  ctx.font = fonts.count;
+  const countFont = `${(size * oHeight) / ctx.measureText("0").actualBoundingBoxAscent}px ${MONO_FAMILY}`;
   let nameWidth = 0, countWidth = 0;
   const rows = ranks.map((rank) => {
-    const font = rank.main ? MAIN_FONT : NAME_FONT, indent = rank.main ? 0 : LABEL_INDENT;
+    const font = fonts.name, indent = rank.main ? 0 : LABEL_INDENT;
     ctx.font = font;
     nameWidth = Math.max(nameWidth, indent + LABEL_BOX + BOX_PAD + ctx.measureText(rank.name).width);
-    ctx.font = COUNT_FONT;
+    ctx.font = countFont;
     countWidth = Math.max(countWidth, ctx.measureText(num(rank.count)).width);
     return { font, indent };
   });
-  return { rows, baseline, width: nameWidth + COUNT_GAP + countWidth };
+  return { size, countFont, rows, baseline, width: nameWidth + COUNT_GAP + countWidth };
 }
 
 // Numbers as the page writes them, 382,386.
@@ -1171,9 +1180,6 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   // The circle fills the window, in its middle, behind the caption on the
   // right and the settings on the left: the caption has one label per row, in
   // rank order from the top down (kingdom on the first row).
-  caption ??= measureCaption(ctx, allRanks);
-  const { rows, baseline, width: captionW } = caption;
-  const rowH = LABEL_SIZE * LINE_HEIGHT, lineH = rowH + ROW_GAP;
   const R = circleRadius(w, h);
   const cx = w / 2, cy = h / 2;
   // the tree at this zoom (see layoutOf), turned to keep what was under the
@@ -1232,41 +1238,61 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // The caption's place on screen, and its white backing, for when the tree
   // is zoomed under it.
-  // the rows spread evenly down the circle's height, from its top to its
-  // bottom, or to above the panel when that comes first and reaches under
-  // the caption; at most CAPTION_MAX_H tall,
-  // centred on the circle's centre, raised to end above the panel, never
-  // over the circle's top (rows never closer than lineH)
+  // the rows spread evenly down the circle's lower half, the first rank's
+  // underline (its leader) level with the centre, to the last rank's, level
+  // with the circle's bottom; a panel that reaches under the caption, above
+  // the circle's centre, moves its start below it, and one below the centre
+  // its end above it. The labels LABEL_SIZE px, smaller, down to
+  // MIN_LABEL_SIZE, where the rows would be closer than a line apart (then
+  // never closer). A row lower than its rank's ring reaches leads from the
+  // ring's crossing (see drawLeaders).
   const n = allRanks.length;
-  const x = w - MARGIN - captionW;
-  let captionEnd = cy + R;
-  for (const box of panelBoxes) {
-    if (box.right > x - 10 && box.left < x + captionW + 10) captionEnd = Math.min(captionEnd, box.top - MARGIN);
-  }
-  const spanH = Math.min(captionEnd - (cy - R), CAPTION_MAX_H);
-  const step = n > 1 ? Math.max(lineH, (spanH - rowH) / (n - 1)) : 0;
-  const fullH = (n - 1) * step + rowH;
-  const top = Math.max(cy - R, Math.min(cy - fullH / 2, captionEnd - fullH));
+  const placeCaption = (size) => {
+    if (caption?.size !== size) caption = measureCaption(ctx, allRanks, size);
+    const { baseline, width } = caption, rowH = size * LINE_HEIGHT, x = w - MARGIN - width;
+    let top = cy - baseline - UNDERLINE_GAP, end = cy + R;
+    for (const box of panelBoxes) {
+      if (box.right <= x - 10 || box.left >= x + width + 10) continue;
+      if (box.bottom < cy) top = Math.max(top, box.bottom + MARGIN);
+      else end = Math.min(end, box.top - MARGIN);
+    }
+    const spanH = Math.min(end - rowH + baseline + UNDERLINE_GAP, cy + R) - (top + baseline + UNDERLINE_GAP);
+    return { x, top, spanH, rowH };
+  };
+  let place = placeCaption(caption?.size ?? LABEL_SIZE);
+  const fit = n > 1 ? (place.spanH / (n - 1) - ROW_GAP) / LINE_HEIGHT : LABEL_SIZE;
+  const size = Math.max(MIN_LABEL_SIZE, Math.min(LABEL_SIZE, Math.floor(fit * 4) / 4));
+  if (size !== caption.size) place = placeCaption(size);
+  const { rows, baseline, width: captionW, countFont } = caption;
+  const { x, top, spanH, rowH } = place, lineH = rowH + ROW_GAP;
+  const step = n > 1 ? Math.max(lineH, spanH / (n - 1)) : 0;
   const rowY = (i) => top + i * step;
   const captionH = rowY(n - 1) + rowH - rowY(0);
   const backing = [x - 10, rowY(0) - 8, captionW + 20, captionH + 16];
-  // a leader from where each ring crosses the horizontal radius on the right
-  // (wherever the zoom puts it) up or down to its label's row, then along the
-  // row under the label, as an underline, out to the caption's right edge.
+  // a leader from where each ring meets its label's row on the right
+  // (wherever the zoom puts it) along the row under the label, as an
+  // underline, out to the caption's right edge; a ring that does not reach
+  // the row leads from where it crosses the horizontal radius, up or down to
+  // the row first.
   // In screen px, like the caption. Only with the rank layout: by depth, a
   // ring is no rank's.
   const leaders = settings.layout === "ranks";
   const drawLeaders = () => {
     if (!leaders) return;
     allRanks.forEach((rank, i) => {
-      // no ring to lead from: a hidden rank (the root's leads from the centre)
+      // no ring to lead from: a hidden rank (the root's, shown, leads from
+      // the centre)
       if (rank.hidden) return;
       ctx.strokeStyle = rankColor(settings.ringOpacity, markedRank(rank));
       ctx.lineWidth = settings.lineWidth;
-      const sx = win.X + win.k * radii[rank.index] * R, y = rowY(i) + baseline + UNDERLINE_GAP;
+      const r = win.k * radii[rank.index] * R, y = rowY(i) + baseline + UNDERLINE_GAP, dy = y - win.Y;
       ctx.beginPath();
-      ctx.moveTo(sx, win.Y);
-      ctx.lineTo(sx, y);
+      // (a hair of slack for rounding: the last rank's meets its ring's bottom)
+      if (r > 0 && Math.abs(dy) <= r + 0.5) ctx.moveTo(win.X + Math.sqrt(Math.max(0, r * r - dy * dy)), y);
+      else {
+        ctx.moveTo(win.X + r, win.Y);
+        ctx.lineTo(win.X + r, y);
+      }
       ctx.lineTo(x + captionW, y);
       ctx.stroke();
     });
@@ -1341,7 +1367,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
     ctx.font = row.font;
     ctx.textAlign = "left";
     ctx.fillText(rank.name, lx + LABEL_BOX + BOX_PAD, y + baseline);
-    ctx.font = COUNT_FONT;
+    ctx.font = countFont;
     ctx.textAlign = "right";
     ctx.fillText(rank.index === undefined ? "–" : num(structure.atRank[rank.index].length), x + captionW, y + baseline);
     captionHits.push({ rank, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + rowH });
@@ -1626,7 +1652,7 @@ panelSizes.observe(panel);
 panelSizes.observe(search);
 // the canvas draws in the fallback font until its own faces have loaded,
 // which nothing else asks for: ask, then measure and draw again
-Promise.all([NAME_FONT, MAIN_FONT, COUNT_FONT].map((font) => document.fonts.load(font)))
+Promise.all([NAME_FONT, COUNT_FONT].map((font) => document.fonts.load(font)))
   .then(() => { caption = null; update(); }, () => {});
 
 // Two-finger scroll or pinch zooms around the pointer, dragging pans,
@@ -1800,7 +1826,7 @@ function pointAt() {
   hoverInfo.replaceChildren(...cells);
 }
 
-// Searching the tree, in the panel at the bottom right: as one types, the taxa
+// Searching the tree, in the panel at the top right: as one types, the taxa
 // whose names start with the text, then those with a word that does, then
 // those that hold it anywhere, coarser ranks and then larger clades first
 // within each (see findTaxa); or, for a whole WFO ID, its taxon. Picking one,
@@ -1887,8 +1913,8 @@ searchInput.addEventListener("blur", () => (searchList.hidden = true));
 searchInput.addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    // (the list goes up from the field, the best nearest it)
-    const step = e.key === "ArrowUp" ? 1 : -1;
+    // (the list goes down from the field, the best nearest it)
+    const step = e.key === "ArrowDown" ? 1 : -1;
     active = nextResult(active < 0 ? 0 : active + step, step);
     showResults();
   } else if (e.key === "Enter" && active >= 0) pick(results[active]);
