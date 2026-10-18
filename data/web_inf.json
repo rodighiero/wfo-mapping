@@ -1,6 +1,6 @@
 {
   "count": 454635,
-  "version": "68ea629fcea83770",
+  "version": "e974bb17872b2b7f",
   "columns": {
     "parent": {
       "type": "int32",
@@ -26,29 +26,33 @@
       "type": "uint16",
       "offset": 7274160
     },
-    "continent": {
+    "year": {
       "type": "uint16",
       "offset": 8183430
     },
-    "level": {
-      "type": "uint8",
+    "continent": {
+      "type": "uint16",
       "offset": 9092700
     },
-    "group": {
-      "type": "uint8",
-      "offset": 9547335
-    },
-    "status": {
+    "level": {
       "type": "uint8",
       "offset": 10001970
     },
-    "source": {
+    "group": {
       "type": "uint8",
       "offset": 10456605
     },
-    "biome": {
+    "status": {
       "type": "uint8",
       "offset": 10911240
+    },
+    "source": {
+      "type": "uint8",
+      "offset": 11365875
+    },
+    "biome": {
+      "type": "uint8",
+      "offset": 11820510
     }
   },
   "ranks": [

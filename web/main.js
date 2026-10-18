@@ -75,6 +75,9 @@ const COLORINGS = [
   ["groups", "major groups"],
   ["biomes", "biomes"],
   ["continents", "continents"],
+  ["added", "date added"],
+  ["changed", "date changed"],
+  ["published", "year published"],
 ];
 
 // What the lines' colors can show of the species (see treeStructure), by
@@ -87,13 +90,39 @@ const TRAITS = {
 };
 // (whether the lines show one of TRAITS)
 const traitShown = () => settings.colors in TRAITS;
+// What the lines' colors can show in time, by COLORINGS value: the column
+// with each taxon's date (see treeStructure for a run's), in days, WFO's
+// record's, or with `years`, in years, its name's publication, the scale
+// starting no earlier than `from`.
+const DATES = {
+  added: { column: "created" },
+  changed: { column: "modified" },
+  // (botanical nomenclature starts in 1753, with Linnaeus' Species Plantarum)
+  published: { column: "year", years: true, from: 1753 },
+};
+const dateShown = () => settings.colors in DATES;
+// The first and last of each of DATES, in its unit, over every taxon ({ kind:
+// [first, last] }, the unknown left out), worked out once.
+let dateRanges = null;
+function dateRange() {
+  if (dateRanges) return dateRanges;
+  dateRanges = {};
+  for (const [kind, { column, from = 0 }] of Object.entries(DATES)) {
+    let first = Infinity, last = 0;
+    for (const d of data[column]) if (d) [first, last] = [Math.min(first, d), Math.max(last, d)];
+    dateRanges[kind] = [first === Infinity ? 0 : Math.max(first, from), last];
+  }
+  return dateRanges;
+}
 
 // A control with `options` is a row
 // of radio buttons, with `hides` a row of
 // checkboxes, one per name in that list of the data (ticked: shown; its
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox, with `legend` none: a list of names in their colors, the
-// entries of that list of the data ([name, color] each). A control with
+// entries of that list of the data ([name, color] each); with `ramp` none
+// either: DATE_RAMP from the first date to the last of the dates shown, by
+// that list ({ kind: [first, last] }, in the dates' units), and grey for none. A control with
 // `when` is greyed out, and changes nothing, while `when()` is false; with
 // `hide` too, it is hidden instead.
 // A control with `section` starts a new titled section of its panel, which
@@ -115,6 +144,7 @@ const CONTROLS = [
   { key: "majority", label: "majority", min: 0.5, max: 1, step: 0.01, when: traitShown },
   { key: "biomeLegend", legend: "biomes", when: () => settings.colors === "biomes", hide: true },
   { key: "continentLegend", legend: "continents", when: () => settings.colors === "continents", hide: true },
+  { key: "dateLegend", ramp: "dates", when: dateShown, hide: true },
   { section: "Major groups", key: "hiddenGroups", hides: "groups" },
 ];
 const TUNING = [
@@ -142,6 +172,18 @@ const BLACK = "#000";       // the tree and the caption
 // fold into grey.
 const GROUP_PALETTE = ["#5382be", "#b06e3e", "#20947d", "#8573b8", "#648e4c", "#a76799", "#947f2b", "#068fa7", "#b6646c"];
 const OTHER_GREY = "#8c8b86";
+// The dates' colors, oldest to newest: blue to red, the newest red, through
+// purple rather than a grey that would read as a date unknown, itself grey;
+// both ends at 3:1 or more against the page, for a hairline. In DATE_STEPS
+// steps, so that the lines go in few strokes.
+const DATE_RAMP = ["#256abf", "#d03b3b"];
+const DATE_STEPS = 32;
+const dateColors = Array.from({ length: DATE_STEPS }, (_, i) => {
+  const f = (i / (DATE_STEPS - 1)) * (DATE_RAMP.length - 1), j = Math.min(Math.floor(f), DATE_RAMP.length - 2), e = f - j;
+  const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+  const [a, b] = [rgb(DATE_RAMP[j]), rgb(DATE_RAMP[j + 1])];
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * e)).join(", ")})`;
+});
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue
 // and the cold violet. A clade with no biome holding settings.majority of its
@@ -225,6 +267,7 @@ async function load() {
     source: col("source", Uint8Array),
     created: col("created", Uint16Array),
     modified: col("modified", Uint16Array),
+    year: col("year", Uint16Array),
     biome: col("biome", Uint8Array),
     continent: col("continent", Uint16Array),
   };
@@ -520,7 +563,16 @@ function treeStructure(data, ranks, hiddenGroups, depth) {
     }
     traits[kind] = { top, share };
   }
-  return { rank, ring, rings, maxRing, tips, traits, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
+  // per item, its dates (see DATES), in their units (0: unknown): a taxon's own, a
+  // run's its newest child's, from its halves as the traits
+  const dates = {};
+  for (const [kind, { column }] of Object.entries(DATES)) {
+    const day = new Uint16Array(items);
+    day.set(data[column].subarray(0, n));
+    for (let h = items - 1; h >= n; h--) day[h] = Math.max(day[lo[h]], day[hi[h]]);
+    dates[kind] = day;
+  }
+  return { rank, ring, rings, maxRing, tips, traits, dates, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
     outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runEnd, group,
     noGroup: inf.no_group, end, up, atRank };
 }
@@ -1305,13 +1357,19 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // each item's color: its major group's (black above the groups), or its
   // biome's or continent's when that holds settings.majority of its species
-  // (black: none does; grey: no species of known biome or range)
+  // (black: none does; grey: no species of known biome or range), or its date
+  // added or changed, or year published, on DATE_RAMP from the first to the
+  // last, any earlier as the first (grey: unknown)
   let colorOf = null;
   if (settings.colors === "groups") colorOf = (h) => groupColors[structure.group[h]] ?? BLACK;
   else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
     const { top, share } = structure.traits[kind];
     colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : BLACK);
+  } else if (dateShown()) {
+    const day = structure.dates[settings.colors], [first, last] = dateRange()[settings.colors];
+    const step = (DATE_STEPS - 1) / Math.max(1, last - first);
+    colorOf = (h) => (day[h] ? dateColors[Math.round((Math.min(last, Math.max(first, day[h])) - first) * step)] : OTHER_GREY);
   }
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
@@ -1430,8 +1488,21 @@ function buildControls(panel, title, controls, onChange, lists, saves = false, f
     // kind: "check" (the box before its label), "slider" or "list" (the label
     // above its choices)
     let input, output, kind = "list";
-    if (c.options || c.hides || c.legend) input = Object.assign(document.createElement("span"), { className: "choices" });
-    if (c.legend) {
+    if (c.options || c.hides || c.legend || c.ramp) input = Object.assign(document.createElement("span"), { className: "choices" });
+    if (c.ramp) {
+      // the ramp, its first and last dates under its ends, then grey for none
+      const bar = Object.assign(document.createElement("span"), { className: "ramp" });
+      bar.style.background = `linear-gradient(to right, ${DATE_RAMP.join(", ")})`;
+      const ends = Object.assign(document.createElement("span"), { className: "ends" });
+      const none = Object.assign(document.createElement("span"), { textContent: "no date known", style: `color: ${OTHER_GREY}` });
+      input.append(bar, ends, none);
+      const day = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
+      syncs.push(() => {
+        const range = lists[c.ramp][settings.colors], years = DATES[settings.colors]?.years;
+        none.textContent = years ? "no year known" : "no date known";
+        if (range) ends.replaceChildren(...range.map((d) => setText(document.createElement("span"), years ? String(d) : day(d))));
+      });
+    } else if (c.legend) {
       // each name in its color, a line to it
       for (const [name, color] of lists[c.legend]) {
         input.append(Object.assign(document.createElement("span"), { textContent: name, style: `color: ${color}` }));
@@ -1651,7 +1722,7 @@ if (doi) wfoInfo.append(setText(Object.assign(document.createElement("a"),
 const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_COLORS[kind][name] ?? OTHER_GREY]),
   ["mixed", BLACK], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
-  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known") };
+  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: dateRange() };
 // (a change in either panel ticks both again: a control in one can depend
 // on a setting in the other)
 const onControl = () => { refreshControls(); refreshTuning(); update(); };

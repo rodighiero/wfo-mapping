@@ -33,6 +33,8 @@ Columns:
     source      uint8   index into `sources`, who curates the name (255 = none)
     created     uint16  when WFO added the record, in days from 1970-01-01
     modified    uint16  when WFO last changed it, likewise (0 = unknown)
+    year        uint16  the year its name was published, from `published`
+                        (0 = none found; see published_years)
     biome       uint8   index into `biomes`, a species' biome in WCVP, an
                         infraspecific taxon's its species' (255 = none)
     continent   uint16  the continents of a species' native range in WCVP,
@@ -51,6 +53,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -100,6 +103,21 @@ def days(values: pd.Series) -> np.ndarray:
     return ((dates - pd.Timestamp("1970-01-01")).dt.days).fillna(0).to_numpy("uint16")
 
 
+# a year from 1500 to 2029, standing alone
+YEAR = r"(?<!\d)(1[5-9]\d\d|20[0-2]\d)(?!\d)"
+
+
+def published_years(values: pd.Series) -> np.ndarray:
+    """The year in each publication, 0 for none: the last year in its last
+    bracket that holds one, as "Kew Bull. 49: 240 (1994)" or "(1985 publ. 1986)",
+    the year it came out; with none in brackets, the last year anywhere."""
+    def year(text: str) -> int:
+        brackets = [b for b in re.findall(r"\(([^()]*)\)", text) if re.search(YEAR, b)]
+        found = re.findall(YEAR, brackets[-1] if brackets else text)
+        return int(found[-1]) if found else 0
+    return values.map(year).to_numpy("uint16")
+
+
 def write_whole(path: Path, data: bytes) -> None:
     """Write under a temporary name, then rename: readers see old or new, never half."""
     tmp = path.with_name(path.name + ".tmp")
@@ -128,6 +146,7 @@ def main() -> None:
         "source":     source,
         "created":    days(nodes["created"]),
         "modified":   days(nodes["modified"]),
+        "year":       published_years(nodes["published"].fillna("")),
         "biome":      nodes["biome"].map({b: i for i, b in enumerate(BIOMES)}).fillna(NO_BIOME).to_numpy("uint8"),
         "continent":  continent_bits(nodes["continents"].fillna("")),
     }
