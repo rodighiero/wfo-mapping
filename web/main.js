@@ -20,7 +20,7 @@
 // page.
 // Pointing at a line or arc names its taxon (or bundle) and strokes its
 // lineage over the rest, from the centre to it, marking the rings and
-// leaders of the ranks on the way; pointing at a ring, or at a rank's label in the
+// leaders of the ranks on the way, out to the ring its line ends on; pointing at a ring, or at a rank's label in the
 // caption, marks that rank's ring and leader (see pointAt).
 // The search panel at the bottom right looks the taxa up by name or WFO ID, and
 // picking one pins it (see pick); the button beside the field zooms to the
@@ -613,7 +613,9 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // viewWindow), one stroke per color (colorOf: an item's color, see draw;
 // without it all black). In screen px, each line cut to the window's
 // distances from the centre and each arc to its angles (see addArc). Lines
-// start no further in than the ring `inner`. The item `hovered` (null: none)
+// start no further in than the ring `inner`. `flow`, where each item's line
+// is (see treeFlow), and `open`, whether an item is open (see treeBranches).
+// The item `hovered` (null: none)
 // is stroked again over the rest, hoverWidth wide, with its lineage: its
 // line and those of the items it is in and, on each one's ring, the arc from
 // that line to the next one out; nothing it holds.
@@ -621,11 +623,10 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added).
-function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovered) {
+function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
-  const angleOf = new Map();   // the lineage's lines, by item
   const colorFor = (h) => (colorOf ? colorOf(h) : BLACK);
   const into = (stroke, color) => {
     if (!stroke.has(color)) stroke.set(color, new Path2D());
@@ -639,7 +640,6 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
     }
   }
   for (const [a, from, to, h] of lines) {
-    if (lineage.has(h)) angleOf.set(h, a);
     if (to <= inner || !win.spans(a, a)) continue;
     const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
@@ -652,13 +652,15 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
     hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca, a: a + win.rot });
   }
   // the lineage's arcs, from the hovered line in: each node's, on its ring,
-  // from its line to the last one found further out (runs, open, have none)
-  let out = angleOf.get(hovered);
+  // from its line to the next one out (runs, open, have none), from the flow
+  // rather than the lines drawn, which leave out sectors off screen. The
+  // hovered item's line: a bundle's in the middle of its sector, an open
+  // node's where it meets its ring (an open run has none).
+  let out = hovered === null ? undefined : !open(hovered) ? mid[hovered] : hovered < n ? line[hovered] : undefined;
   for (let g = hovered === null ? -1 : t.outer[hovered]; g >= 0 && out !== undefined; g = t.outer[g]) {
     if (g >= n) continue;
     // (the root, without a line, meets its children at the centre)
-    const a = g === 0 ? out : angleOf.get(g);
-    if (a === undefined) break;
+    const a = g === 0 ? out : line[g];
     addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
     out = a;
   }
@@ -673,10 +675,13 @@ function drawTree(ctx, t, { lines, arcs }, R, radii, colorOf, win, inner, hovere
 }
 
 // The rings of the taxa on the way to item h, 1 each: its own (a node's)
-// and those of the nodes it is in; none for null.
-function ringsOf(t, h) {
+// and those of the nodes it is in, and, h not open among the first p items
+// of the order (see treeOrder), a bundle, the deepest ring its line reaches;
+// none for null.
+function ringsOf(t, h, openAt, p) {
   const on = new Uint8Array(t.rings), n = t.ring.length;
   for (let g = h ?? -1; g >= 0; g = t.outer[g]) if (g < n) on[t.ring[g]] = 1;
+  if (h !== null && openAt[h] >= p) on[t.maxRing[h]] = 1;
   return on;
 }
 
@@ -1202,7 +1207,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // the rings the item pointed at has taxa on (see ringsOf), and the rank
   // pointed at's, whose rings and leaders stand out
-  const marked = ringsOf(structure, hovered);
+  const marked = ringsOf(structure, hovered, layout.openAt, pNow);
   if (hoveredRank !== null && hoveredRank < marked.length) marked[hoveredRank] = 1;
   const markedRank = (rank) => rank.index !== undefined && marked[rank.index] === 1;
   // a ring's color, or a leader's, black at its opacity or, when marked,
@@ -1284,7 +1289,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
     const branches = treeBranches(structure, flowNow, layout.openAt, pNow, seen);
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
-    treeHits = drawTree(ctx, structure, branches, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
+    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered);
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
@@ -1716,8 +1721,8 @@ canvas.addEventListener("click", (e) => {
 // pinned, pointing elsewhere changes nothing.
 const hoverInfo = document.getElementById("hover-info");
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
-// the item pinned, { hit, tree: the structure it is of, and for a taxon
-// picked in the search, `target`, it } (null: none)
+// the item pinned, { hit, tree: the structure it is of, `target`: the item
+// clicked or the taxon picked in the search } (null: none)
 let pinned = null;
 let shown = null;     // what hoverInfo shows, as a key: kept while it does not change
 canvas.addEventListener("pointermove", (e) => {
@@ -1738,15 +1743,16 @@ function unpin() {
 // a click at (x, y): pin the item there, or unpin
 function pinAt(x, y) {
   const hit = treeAt(x, y);
-  pinned = hit && !(pinned && pinned.hit.h === hit.h) ? { hit, tree: structure } : null;
+  pinned = hit && !(pinned && pinned.hit.h === hit.h) ? { hit, tree: structure, target: hit.h } : null;
   pointer = { x, y };
   pointAt();
 }
 function pointAt() {
   // (a tree built again has other items: the pin goes)
   if (pinned && pinned.tree !== structure) pinned = null;
-  // (a taxon picked: what is drawn for it now, as the zoom opens bundles)
-  if (pinned?.target !== undefined) pinned.hit = drawnHit(pinned.target);
+  // (what is drawn for the item pinned now, as the zoom opens bundles or
+  // folds it into one)
+  if (pinned) pinned.hit = drawnHit(pinned.target);
   locate.disabled = pinned === null;
   // what is under the pointer, looked for once: a caption label or the tree,
   // either of which a click acts on
@@ -1775,7 +1781,7 @@ function pointAt() {
     shown = null;
     return;
   }
-  const key = `${h} ${pinned !== null}`;
+  const key = `${h} ${pinned !== null} ${hit.bundle}`;
   if (key === shown) return;
   shown = key;
   // each line its label, then its text (two cells of hoverInfo's grid)
@@ -1912,9 +1918,10 @@ function pick(x) {
   pointAt();
   update();
 }
-// The item drawn for node x at the zoom the tree flows for, as a hit (see
+// The item drawn for item x at the zoom the tree flows for, as a hit (see
 // treeAt): its own line, once the items it is in are open, or the bundle's
-// that holds it, the first of them not open.
+// that holds it, the first of them not open; a run open, which has no line,
+// its node's.
 function drawnHit(x) {
   const t = structure, n = t.ring.length;
   if (kept.structure !== t) return { h: x, bundle: false };
@@ -1923,12 +1930,13 @@ function drawnHit(x) {
   // from the root, always open, out
   let i = chain.length - 1;
   while (i > 0 && openAt[chain[i]] < p) i--;
-  const h = chain[i];
+  let h = chain[i];
+  while (h >= n && openAt[h] < p) h = t.outer[h];
   return { h, bundle: openAt[h] >= p && (h >= n || t.maxRing[h] > t.ring[h]) };
 }
 // (to the taxon picked, not the bundle drawn for it)
 locate.addEventListener("click", () => {
-  if (pinned) flyTo(pinned.target ?? pinned.hit.h);
+  if (pinned) flyTo(pinned.target);
 });
 // Fly to item x of the tree: over FLY_TIME, slow at both ends, the zoom goes
 // in ratio from where it is to as far as it takes for x to have a line of its
