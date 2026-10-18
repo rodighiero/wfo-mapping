@@ -181,10 +181,15 @@ const BUNDLE_ICON = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden
   'stroke="currentColor" stroke-linecap="round"><path d="M6 11V1 M6 11L1.5 2 M6 11L10.5 2"/></svg>';
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest
-// The circle's radius in a w × h window: it fills the window, MARGIN round it
-// (at least a pixel: a window too small for the circle must not make it
-// negative, which the canvas refuses to draw).
-const circleRadius = (w, h) => Math.max(1, Math.min(w, h) / 2 - MARGIN);
+const CONTEXT_GAP = 8;      // px at least over and under each line of context, to the circle and the window's edge
+// The circle's radius in a w × h window: it fills the window, MARGIN round it,
+// and over and under it room for the lines of context (see draw), so that at
+// zoom 1 they never cover it (at least a pixel: a window too small for the
+// circle must not make it negative, which the canvas refuses to draw).
+const circleRadius = (w, h) => {
+  const context = Math.max(viewInfo.offsetHeight, wfoInfo.offsetHeight) + 2 * CONTEXT_GAP;
+  return Math.max(1, Math.min(w / 2 - MARGIN, h / 2 - Math.max(MARGIN, context)));
+};
 
 // The tree's columns. A page loaded while web_export.py replaces the two
 // files, or from a stale cache, could pair a binary with another export's
