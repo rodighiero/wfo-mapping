@@ -21,9 +21,9 @@
 // Pointing at a line or arc names its taxon (or bundle) and strokes its
 // lineage over the rest, from the centre to it, and, at an arc, the arc and
 // its children's lines leaving it; clicking it pins it, fading
-// the rest and marking the rings and leaders of the ranks on the way, out to
+// the rest and marking the rings of the ranks on the way, out to
 // the ring its line ends on; pointing at a rank's label in the caption marks
-// that rank's ring and leader (see pointAt).
+// that rank's ring (see pointAt).
 // The search panel at the top right looks the taxa up by name or WFO ID, and
 // picking one pins it (see pick); the button beside the field zooms to the
 // item pinned (see flyTo).
@@ -44,16 +44,16 @@ const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "s
 
 const settings = {
   layout: "ranks",      // where the taxa sit: one of LAYOUTS
-  lineWidth: 0.3,       // px, every line: the tree's, the rings and the leaders, highlighted or not
+  lineWidth: 0.3,       // px, every line: the tree's and the rings, highlighted or not
   hoverWidth: 1.6,      // px, the lines of the lineage pointed at or pinned (see pointAt)
-  fadeOpacity: 0.6,     // of the tree's other lines while an item is pinned, and of the rings and leaders it marks (see pointAt)
+  fadeOpacity: 0.6,     // of the tree's other lines while an item is pinned, and of the rings it marks (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   lineGap: 4,           // px, the room each line drawn has, at its end (see treeRoom)
   gapShare: 0,          // share of the circle the gaps between major groups take (0: none)
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
-  showRanks: true,      // the ranks layer: rings, leaders and caption
-  ringOpacity: 0.2,     // of the rings and their leaders to the caption, black (0: invisible)
+  showRanks: true,      // the ranks layer: rings and caption
+  ringOpacity: 0.2,     // of the rings, black (0: invisible)
   hiddenRanks: new Set(),   // ranks left out of the tree
   showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
@@ -160,19 +160,18 @@ const CONTINENT_COLORS = {
   "Antarctic": "#a76799",
 };
 const TRAIT_COLORS = { biomes: BIOME_COLORS, continents: CONTINENT_COLORS };
-const ROW_GAP = 2;          // px between label rows
+const ROW_GAP = 2;          // px between the caption's rows
+const MAIN_GAP = 7;         // px between the caption's rows before one of MAIN_RANKS (the first aside)
 const LINE_HEIGHT = 1.2;    // line spacing within a label, × font size
 const FONT_FAMILY = '"IBM Plex Sans", system-ui, sans-serif';
 const MONO_FAMILY = '"IBM Plex Mono", ui-monospace, monospace';   // the counts
-const LABEL_SIZE = 11;      // px, every label (as the panel's text), the caption's at most
-const MIN_LABEL_SIZE = 6;   // px, the caption's labels at least, however short the window
-// the labels' fonts at `size` px: the names' and the counts'
-const fontsAt = (size) => ({ name: `${size}px ${FONT_FAMILY}`, count: `${size}px ${MONO_FAMILY}` });
-const { name: NAME_FONT, count: COUNT_FONT } = fontsAt(LABEL_SIZE);
-const UNDERLINE_GAP = 4;    // px from a label's baseline down to its leader
+const LABEL_SIZE = 11;      // px, the caption's labels, as the settings panel's text
+const NAME_FONT = `${LABEL_SIZE}px ${FONT_FAMILY}`, MAIN_FONT = `500 ${NAME_FONT}`, COUNT_FONT = `${LABEL_SIZE}px ${MONO_FAMILY}`;
 const HIDDEN_GREY = "#999"; // the caption's hidden ranks
 const LABEL_INDENT = 5;     // px, indent of a label that is not one of MAIN_RANKS
-const COUNT_GAP = 8;        // px between the longest name and the counts' column
+const UNDERLINE_OFFSET = 2; // px from a caption label's baseline down to its underline, when pointed at
+const COUNT_GAP = 12;       // px between the longest name and the counts' column
+const CAPTION_PAD = 14;     // px of the caption's white backing round its rows
 // The icon after the name in hoverInfo when its line is a bundle: lines
 // fanning out of one, as zooming in splits it.
 const BUNDLE_ICON = '<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true" fill="none" ' +
@@ -721,19 +720,18 @@ function addArc(path, win, r, from, to) {
   return true;
 }
 
-// Measure the caption, its labels `size` px: per label, its font and indent (the
-// rank's name, one of MAIN_RANKS flush, any other rank indented
+// Measure the caption: per label, its font and indent (the
+// rank's name, one of MAIN_RANKS flush and medium, any other rank indented
 // under the one before it), and for all, the baseline below a row's top and
 // the caption's width, from its left edge to the right of the counts. The
 // counts are in mono, their figures as tall as the names' "o", right-aligned
 // in a column of their own: the rank's taxa
 // in the tree. The column is as wide as the widest count can get, every
 // taxon of the rank, so it never moves as the filters change the counts.
-function measureCaption(ctx, ranks, size) {
-  const fonts = fontsAt(size);
+function measureCaption(ctx, ranks) {
   // the baseline below the row's top: a glyph's height over the baseline
   // less its height over the top
-  ctx.font = fonts.name;
+  ctx.font = NAME_FONT;
   ctx.textBaseline = "alphabetic";
   const overBaseline = ctx.measureText("H").actualBoundingBoxAscent;
   ctx.textBaseline = "top";
@@ -742,18 +740,18 @@ function measureCaption(ctx, ranks, size) {
   // its "0" (over the baseline) to the "o"
   ctx.textBaseline = "alphabetic";
   const oHeight = ctx.measureText("o").actualBoundingBoxAscent;
-  ctx.font = fonts.count;
-  const countFont = `${(size * oHeight) / ctx.measureText("0").actualBoundingBoxAscent}px ${MONO_FAMILY}`;
+  ctx.font = COUNT_FONT;
+  const countFont = `${(LABEL_SIZE * oHeight) / ctx.measureText("0").actualBoundingBoxAscent}px ${MONO_FAMILY}`;
   let nameWidth = 0, countWidth = 0;
   const rows = ranks.map((rank) => {
-    const font = fonts.name, indent = rank.main ? 0 : LABEL_INDENT;
+    const font = rank.main ? MAIN_FONT : NAME_FONT, indent = rank.main ? 0 : LABEL_INDENT;
     ctx.font = font;
     nameWidth = Math.max(nameWidth, indent + ctx.measureText(rank.name).width);
     ctx.font = countFont;
     countWidth = Math.max(countWidth, ctx.measureText(num(rank.count)).width);
     return { font, indent };
   });
-  return { size, countFont, rows, baseline, width: nameWidth + COUNT_GAP + countWidth };
+  return { countFont, rows, baseline, width: nameWidth + COUNT_GAP + countWidth };
 }
 
 // Numbers as the page writes them, 382,386.
@@ -1163,13 +1161,14 @@ let captionHits = [];
 // no tree), the item the pointer is on (null: none; see treeAt), and
 // whether by its arc (see drawTree) and pinned (faded around, its ranks marked).
 let treeHits = null, hovered = null, hoveredArc = false, hoveredPinned = false;
-// The ring of the rank whose caption label the pointer is on (null: none).
-let hoveredRank = null;
+// The ring of the rank whose caption label the pointer is on (null: none),
+// and the rank's name (null: none), its label underlined (by name: each
+// drawing has the ranks anew).
+let hoveredRank = null, hoveredLabel = null;
 // The caption's measurements (see measureCaption), kept until the fonts load.
 let caption = null;
 
-// allRanks: every rank present, for the caption and, those in the tree, its
-// leaders; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
+// allRanks: every rank present, for the caption; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
 // layoutOf).
 // The canvas fills the window, the settings panel floating over it, in
 // `panelBoxes` (their bounding rectangles: the settings' and the search's).
@@ -1228,12 +1227,11 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   const branches = settings.showTree ? treeBranches(structure, flowNow, layout.openAt, pNow, seen) : null;
 
   // the rings the item pinned has taxa on (see ringsOf; none for one only
-  // pointed at; 1), and the rank pointed at's (2), whose rings and leaders
+  // pointed at; 1), and the rank pointed at's (2), whose rings
   // stand out
   const marked = ringsOf(structure, pinned ? hovered : null, layout.openAt, pNow, hoveredArc ? branches?.lines : null);
   if (hoveredRank !== null && hoveredRank < marked.length) marked[hoveredRank] = 2;
-  const markOf = (rank) => (rank.index !== undefined ? marked[rank.index] : 0);
-  // a ring's color, or a leader's, black at its opacity, when the item pinned
+  // a ring's color, black at its opacity, when the item pinned
   // marks it at the faded tree's, when pointed at black; marked or not, the
   // lines' width
   const rankColor = (mark) =>
@@ -1253,73 +1251,31 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // The caption's place on screen, and its white backing, for when the tree
   // is zoomed under it.
-  // the rows spread evenly down the circle's lower half, the first rank's
-  // underline (its leader) level with the centre, to the last rank's, level
-  // with the circle's bottom; a panel that reaches under the caption, above
-  // the circle's centre, moves its start below it, and one below the centre
-  // its end above it. The labels LABEL_SIZE px, smaller, down to
-  // MIN_LABEL_SIZE, where the rows would be closer than a line apart (then
-  // never closer). A row lower than its rank's ring reaches leads from the
-  // ring's crossing (see drawLeaders).
+  // the rows LABEL_SIZE px, ROW_GAP apart, MAIN_GAP before a main rank,
+  // whatever the window, the caption
+  // centred on the circle's centre, between the circle's top and bottom; a
+  // panel that reaches over the caption, above the circle's centre, keeps it
+  // below, and one below the centre keeps it above (a caption too tall for
+  // the room left overflows below).
   const n = allRanks.length;
-  const placeCaption = (size) => {
-    if (caption?.size !== size) caption = measureCaption(ctx, allRanks, size);
-    const { baseline, width } = caption, rowH = size * LINE_HEIGHT, x = w - MARGIN - width;
-    let top = cy - baseline - UNDERLINE_GAP, end = cy + R;
-    for (const box of panelBoxes) {
-      if (box.right <= x - 10 || box.left >= x + width + 10) continue;
-      if (box.bottom < cy) top = Math.max(top, box.bottom + MARGIN);
-      else end = Math.min(end, box.top - MARGIN);
-    }
-    const spanH = Math.min(end - rowH + baseline + UNDERLINE_GAP, cy + R) - (top + baseline + UNDERLINE_GAP);
-    return { x, top, spanH, rowH };
-  };
-  let place = placeCaption(caption?.size ?? LABEL_SIZE);
-  const fit = n > 1 ? (place.spanH / (n - 1) - ROW_GAP) / LINE_HEIGHT : LABEL_SIZE;
-  const size = Math.max(MIN_LABEL_SIZE, Math.min(LABEL_SIZE, Math.floor(fit * 4) / 4));
-  if (size !== caption.size) place = placeCaption(size);
+  caption ??= measureCaption(ctx, allRanks);
   const { rows, baseline, width: captionW, countFont } = caption;
-  const { x, top, spanH, rowH } = place, lineH = rowH + ROW_GAP;
-  const step = n > 1 ? Math.max(lineH, spanH / (n - 1)) : 0;
-  const rowY = (i) => top + i * step;
-  const captionH = rowY(n - 1) + rowH - rowY(0);
-  const backing = [x - 10, rowY(0) - 8, captionW + 20, captionH + 16];
-  // a leader from where each ring meets its label's row on the right
-  // (wherever the zoom puts it) along the row under the label, as an
-  // underline, the whole label's (out to the ring, past the caption's right
-  // edge when the zoom puts it there); a ring that does not reach
-  // the row leads from where it crosses the horizontal radius, up or down to
-  // the row first.
-  // In screen px, like the caption. Only with the rank layout: by depth, a
-  // ring is no rank's.
-  const leaders = settings.layout === "ranks";
-  const drawLeaders = () => {
-    if (!leaders) return;
-    allRanks.forEach((rank, i) => {
-      // no ring to lead from: a hidden rank (the root's, shown, leads from
-      // the centre)
-      if (rank.hidden) return;
-      ctx.strokeStyle = rankColor(markOf(rank));
-      ctx.lineWidth = settings.lineWidth;
-      const r = win.k * radii[rank.index] * R, y = rowY(i) + baseline + UNDERLINE_GAP, dy = y - win.Y;
-      // (a hair of slack for rounding: the last rank's meets its ring's bottom)
-      const level = r > 0 && Math.abs(dy) <= r + 0.5;
-      const sx = win.X + (level ? Math.sqrt(Math.max(0, r * r - dy * dy)) : r);
-      ctx.beginPath();
-      if (!level) {
-        ctx.moveTo(sx, win.Y);
-        ctx.lineTo(sx, y);
-      }
-      // the whole label underlined, wherever the ring meets the row, even
-      // past the caption's right edge
-      ctx.moveTo(Math.min(sx, x + rows[i].indent), y);
-      ctx.lineTo(Math.max(sx, x + captionW), y);
-      ctx.stroke();
-    });
-  };
+  const x = w - MARGIN - CAPTION_PAD - captionW;
+  let lo = cy - R, hi = cy + R;
+  for (const box of panelBoxes) {
+    if (box.right <= x - CAPTION_PAD || box.left >= x + captionW + CAPTION_PAD) continue;
+    if (box.bottom < cy) lo = Math.max(lo, box.bottom + MARGIN + CAPTION_PAD);
+    else hi = Math.min(hi, box.top - MARGIN - CAPTION_PAD);
+  }
+  const rowH = LABEL_SIZE * LINE_HEIGHT;
+  // each row's top below the first's
+  const offsets = [0];
+  for (let i = 1; i < n; i++) offsets.push(offsets[i - 1] + rowH + (allRanks[i].main ? MAIN_GAP : ROW_GAP));
+  const captionH = offsets[n - 1] + rowH;
+  const top = Math.max(lo, Math.min(cy - captionH / 2, hi - captionH));
+  const rowY = (i) => top + offsets[i];
+  const backing = [x - CAPTION_PAD, top - CAPTION_PAD, captionW + 2 * CAPTION_PAD, captionH + 2 * CAPTION_PAD];
 
-  // the leaders behind the tree, like the rings
-  if (settings.showRanks) drawLeaders();
   // each item's color: its major group's (black above the groups), or its
   // biome's or continent's when that holds settings.majority of its species
   // (black: none does; grey: no species of known biome or range)
@@ -1366,13 +1322,6 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   // zoom ("–": a hidden rank, none).
   ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
   ctx.fillRect(...backing);
-  // the leaders' ends again, on the backing
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(...backing);
-  ctx.clip();
-  drawLeaders();
-  ctx.restore();
   // names and counts on one baseline, whatever their fonts
   ctx.textBaseline = "alphabetic";
   rows.forEach((row, i) => {
@@ -1381,10 +1330,12 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
     ctx.font = row.font;
     ctx.textAlign = "left";
     ctx.fillText(rank.name, lx, y + baseline);
+    // the label pointed at underlined, as the search's results
+    if (rank.name === hoveredLabel) ctx.fillRect(lx, y + baseline + UNDERLINE_OFFSET, ctx.measureText(rank.name).width, 1);
     ctx.font = countFont;
     ctx.textAlign = "right";
     ctx.fillText(rank.index === undefined ? "–" : num(structure.atRank[rank.index].length), x + captionW, y + baseline);
-    captionHits.push({ rank, x0: lx - 1, y0: y - 1, x1: x + captionW + 1, y1: y + rowH });
+    captionHits.push({ rank, x0: lx - 1, y0: y - ROW_GAP / 2, x1: x + captionW + 1, y1: y + rowH + ROW_GAP / 2 });
   });
 }
 
@@ -1666,7 +1617,7 @@ panelSizes.observe(panel);
 panelSizes.observe(search);
 // the canvas draws in the fallback font until its own faces have loaded,
 // which nothing else asks for: ask, then measure and draw again
-Promise.all([NAME_FONT, COUNT_FONT].map((font) => document.fonts.load(font)))
+Promise.all([NAME_FONT, MAIN_FONT, COUNT_FONT].map((font) => document.fonts.load(font)))
   .then(() => { caption = null; update(); }, () => {});
 
 // Two-finger scroll or pinch zooms around the pointer, dragging pans,
@@ -1805,8 +1756,9 @@ function pointAt() {
   canvas.style.cursor = onLabel || under ? "pointer" : "";
   // a ring: a rank's by its label, with the rank layout, pinned item or not
   const rank = !onLabel || settings.layout !== "ranks" ? null : (label.rank.index ?? null);
-  if (rank !== hoveredRank) {
+  if (rank !== hoveredRank || (label?.rank.name ?? null) !== hoveredLabel) {
     hoveredRank = rank;
+    hoveredLabel = label?.rank.name ?? null;
     update();
   }
   const at = pinned ?? (under ? { hit: under } : null);
