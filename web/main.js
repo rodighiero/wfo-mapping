@@ -93,24 +93,33 @@ const traitShown = () => settings.colors in TRAITS;
 // What the lines' colors can show in time, by COLORINGS value: the column
 // with each taxon's date (see treeStructure for a run's), in days, WFO's
 // record's, or with `years`, in years, its name's publication, the scale
-// starting no earlier than `from`.
+// starting no earlier than `from`. Those with the same `scale` share their
+// colors, so that a record changed reads no older than when it was added.
 const DATES = {
-  added: { column: "created" },
-  changed: { column: "modified" },
+  added: { column: "created", scale: "record" },
+  changed: { column: "modified", scale: "record" },
   // (botanical nomenclature starts in 1753, with Linnaeus' Species Plantarum)
   published: { column: "year", years: true, from: 1753 },
 };
 const dateShown = () => settings.colors in DATES;
-// The first and last of each of DATES, in its unit, over every taxon ({ kind:
+// The known dates of each of DATES' scales, in its unit, over every taxon,
+// each of them no earlier than `from`.
+function scaleDates(kind) {
+  const scaleOf = (k) => DATES[k].scale ?? k, known = [];
+  for (const [k, { column, from = 0 }] of Object.entries(DATES))
+    if (scaleOf(k) === scaleOf(kind)) for (const d of data[column]) if (d) known.push(Math.max(d, from));
+  return known;
+}
+// The first and last of each of DATES, in its unit, over its scale ({ kind:
 // [first, last] }, the unknown left out), worked out once.
 let dateRanges = null;
 function dateRange() {
   if (dateRanges) return dateRanges;
   dateRanges = {};
-  for (const [kind, { column, from = 0 }] of Object.entries(DATES)) {
+  for (const kind of Object.keys(DATES)) {
     let first = Infinity, last = 0;
-    for (const d of data[column]) if (d) [first, last] = [Math.min(first, d), Math.max(last, d)];
-    dateRanges[kind] = [first === Infinity ? 0 : Math.max(first, from), last];
+    for (const d of scaleDates(kind)) [first, last] = [Math.min(first, d), Math.max(last, d)];
+    dateRanges[kind] = [first === Infinity ? 0 : first, last];
   }
   return dateRanges;
 }
@@ -122,21 +131,27 @@ let dateBounds = null;
 function dateStepBounds() {
   if (dateBounds) return dateBounds;
   dateBounds = {};
-  for (const [kind, { column, from = 0 }] of Object.entries(DATES)) {
-    const known = data[column].filter((d) => d).map((d) => Math.max(d, from)).sort();
+  for (const kind of Object.keys(DATES)) {
+    const known = scaleDates(kind).sort((a, b) => a - b);
     dateBounds[kind] = Array.from({ length: DATE_STEPS - 1 }, (_, i) => known[Math.floor(((i + 1) * known.length) / DATE_STEPS)] ?? Infinity);
   }
   return dateBounds;
 }
-// The step of date d among bounds: how many bounds it reaches.
+// The step of date d among bounds: the middle of the steps it spans, from
+// the bounds it passes to those it reaches, so that a date many taxa share
+// (most records were added on one day, WFO's first) sits among them rather
+// than at their newest.
 function dateStep(bounds, d) {
-  let lo = 0, hi = bounds.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (bounds[mid] <= d) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
+  const count = (past) => {
+    let lo = 0, hi = bounds.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (past(bounds[mid])) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return Math.round((count((b) => b < d) + count((b) => b <= d)) / 2);
 }
 
 // A control with `options` is a row
