@@ -99,59 +99,35 @@ const DATES = {
   added: { column: "created", scale: "record" },
   changed: { column: "modified", scale: "record" },
   // (botanical nomenclature starts in 1753, with Linnaeus' Species Plantarum)
-  published: { column: "year", years: true, from: 1753 },
+  published: { column: "year", scale: "years", years: true, from: 1753 },
 };
 const dateShown = () => settings.colors in DATES;
-// The known dates of each of DATES' scales, in its unit, over every taxon,
-// each of them no earlier than `from`.
-function scaleDates(kind) {
-  const scaleOf = (k) => DATES[k].scale ?? k, known = [];
-  for (const [k, { column, from = 0 }] of Object.entries(DATES))
-    if (scaleOf(k) === scaleOf(kind)) for (const d of data[column]) if (d) known.push(Math.max(d, from));
-  return known;
-}
-// The first and last of each of DATES, in its unit, over its scale ({ kind:
-// [first, last] }, the unknown left out), worked out once.
-let dateRanges = null;
-function dateRange() {
-  if (dateRanges) return dateRanges;
-  dateRanges = {};
-  for (const kind of Object.keys(DATES)) {
-    let first = Infinity, last = 0;
-    for (const d of scaleDates(kind)) [first, last] = [Math.min(first, d), Math.max(last, d)];
-    dateRanges[kind] = [first === Infinity ? 0 : first, last];
-  }
-  return dateRanges;
-}
-// Each of DATES' bounds between its DATE_STEPS colors ({ kind: [the first
-// date of each step but the first] }): steps of as many taxa each, the
-// unknown left out, so that the colors spread over the taxa rather than over
-// the years, most of them recent. Worked out once.
-let dateBounds = null;
-function dateStepBounds() {
-  if (dateBounds) return dateBounds;
-  dateBounds = {};
-  for (const kind of Object.keys(DATES)) {
-    const known = scaleDates(kind).sort((a, b) => a - b);
-    dateBounds[kind] = Array.from({ length: DATE_STEPS - 1 }, (_, i) => known[Math.floor(((i + 1) * known.length) / DATE_STEPS)] ?? Infinity);
-  }
-  return dateBounds;
-}
-// The step of date d among bounds: the middle of the steps it spans, from
-// the bounds it passes to those it reaches, so that a date many taxa share
-// (most records were added on one day, WFO's first) sits among them rather
-// than at their newest.
-function dateStep(bounds, d) {
-  const count = (past) => {
-    let lo = 0, hi = bounds.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (past(bounds[mid])) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
-  return Math.round((count((b) => b < d) + count((b) => b <= d)) / 2);
+// The scale of each of DATES, worked out once per scale, over the known dates
+// of its kinds, in its unit, each no earlier than `from`: the first, middle
+// (half the taxa before) and last (0: none known); `step`, each date's step
+// among its DATE_STEPS colors, and `colors`, YEAR_RAMP's in years, DATE_RAMP's
+// in days. The steps hold as many taxa each, so that the colors spread over
+// the taxa rather than over the years, most of them recent; a date spans the
+// steps from the bounds it passes to those it reaches and is put in their
+// middle, so that one many taxa share (most records were added on one day,
+// WFO's first) sits among them rather than at their newest.
+const dateScales = new Map();
+function dateScale(kind) {
+  const { scale, years } = DATES[kind];
+  if (dateScales.has(scale)) return dateScales.get(scale);
+  const kinds = Object.values(DATES).filter((k) => k.scale === scale);
+  const known = new Uint16Array(kinds.reduce((sum, { column }) => sum + data[column].length, 0));
+  let count = 0;
+  for (const { column, from = 0 } of kinds) for (const d of data[column]) if (d) known[count++] = Math.max(d, from);
+  const sorted = known.subarray(0, count).sort();
+  // the first date of each step but the first
+  const bounds = Array.from({ length: DATE_STEPS - 1 }, (_, i) => sorted[Math.floor(((i + 1) * count) / DATE_STEPS)] ?? Infinity);
+  const step = new Uint8Array(65536);
+  for (let d = 0; d < step.length; d++) step[d] = Math.round((below(bounds, d) + below(bounds, d + 1)) / 2);
+  const s = { first: sorted[0] ?? 0, mid: bounds[DATE_STEPS / 2 - 1], last: sorted[count - 1] ?? 0, step,
+    colors: rampColors(years ? YEAR_RAMP : DATE_RAMP) };
+  dateScales.set(scale, s);
+  return s;
 }
 
 // A control with `options` is a row
@@ -159,9 +135,10 @@ function dateStep(bounds, d) {
 // checkboxes, one per name in that list of the data (ticked: shown; its
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox, with `legend` none: a list of names in their colors, the
-// entries of that list of the data ([name, color] each); with `ramp` none
-// either: its ramp (see dateColors) from the first date to the last of the dates shown, by
-// that list ({ kind: [first, last] }, in the dates' units), and grey for none. A control with
+// entries of that list of the data ([name, color, its text's color if not
+// that] each); with `ramp` none either: its ramp (see dateScale) from the
+// first date to the last of the dates shown, by that list ({ kind: [first,
+// middle, last] }, in the dates' units), and grey for none. A control with
 // `when` is greyed out, and changes nothing, while `when()` is false; with
 // `hide` too, it is hidden instead.
 // A control with `section` starts a new titled section of its panel, which
@@ -234,8 +211,6 @@ const rampColors = (ramp) => Array.from({ length: DATE_STEPS }, (_, i) => {
   const gamma = (c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
   return `rgb(${rgb.map(gamma).join(", ")})`;
 });
-// Each of DATES' colors: YEAR_RAMP's in years, DATE_RAMP's in days.
-const dateColors = (kind) => (DATES[kind].colors ??= rampColors(DATES[kind].years ? YEAR_RAMP : DATE_RAMP));
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue
 // and the cold violet. A clade with no biome holding settings.majority of its
@@ -764,8 +739,7 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   // (the root's, at the centre, is none)
   for (const [ring, from, to, h] of arcs) {
     const r = radii[ring] * R;
-    // (a taxon of the rank pointed at: its own ring is its first of the rank's)
-    const ofRank = near && near.to[h] === t.ring[h];
+    const ofRank = near && t.rank[h] === near.k;
     if (addArc(into((arc && h === hovered) || ofRank ? highlights : paths, colorFor(h)), win, r, from, to)) {
       hits.arcs.push({ h, arc: true, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
@@ -842,11 +816,11 @@ function parentNode(t, h) {
 // Per item, the stretch of the line of its first taxon of rank k, from its
 // parent's ring (`from`) to its own (`to`; RANK_NONE: none in it), its
 // halves' and a node's children's before it: the taxon's own, or in a
-// bundle the one nearest the centre. Worked out once per tree and rank.
+// bundle the one nearest the centre (`k`: the rank). Kept for the last rank
+// asked, on the tree.
 const RANK_NONE = 0x7fff;
 function rankRings(t, k) {
-  t.rankRings ??= [];
-  if (t.rankRings[k]) return t.rankRings[k];
+  if (t.rankRings?.k === k) return t.rankRings;
   const n = t.ring.length, items = t.lo.length;
   const to = new Int16Array(items).fill(RANK_NONE), from = new Int16Array(items);
   const take = (x, c) => {
@@ -865,7 +839,7 @@ function rankRings(t, k) {
     take(h, t.lo[h]);
     take(h, t.hi[h]);
   }
-  return (t.rankRings[k] = { from, to });
+  return (t.rankRings = { k, from, to });
 }
 
 // Add to `path` the arc of radius r round the centre from angle `from` to
@@ -1461,7 +1435,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   // biome's or continent's when that holds settings.majority of its species
   // (light grey: none does; grey: no species of known biome or range), or its
   // date added or changed, or year published, on its ramp by its step among
-  // the taxa's (see dateStepBounds; grey: unknown)
+  // the taxa's (see dateScale; grey: unknown)
   let colorOf = null;
   if (settings.colors === "groups") colorOf = (h) => groupColors[structure.group[h]] ?? BLACK;
   else if (traitShown()) {
@@ -1469,8 +1443,8 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
     const { top, share } = structure.traits[kind];
     colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : MIXED_GREY);
   } else if (dateShown()) {
-    const day = structure.dates[settings.colors], bounds = dateStepBounds()[settings.colors], colors = dateColors(settings.colors);
-    colorOf = (h) => (day[h] ? colors[dateStep(bounds, day[h])] : OTHER_GREY);
+    const day = structure.dates[settings.colors], { step, colors } = dateScale(settings.colors);
+    colorOf = (h) => (day[h] ? colors[step[day[h]]] : OTHER_GREY);
   }
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
@@ -1602,8 +1576,9 @@ function buildControls(panel, title, controls, onChange, lists, saves = false, f
       syncs.push(() => {
         const range = lists[c.ramp][settings.colors], years = DATES[settings.colors]?.years;
         none.textContent = years ? "no year known" : "no date known";
-        if (dateShown()) bar.style.background = `linear-gradient(to right, ${dateColors(settings.colors).join(", ")})`;
-        if (range) ends.replaceChildren(...range.map((d) => setText(document.createElement("span"), years ? String(d) : day(d))));
+        if (!range) return;
+        bar.style.background = `linear-gradient(to right, ${dateScale(settings.colors).colors.join(", ")})`;
+        ends.replaceChildren(...range.map((d) => setText(document.createElement("span"), years ? String(d) : day(d))));
       });
     } else if (c.legend) {
       // each name in its color, a line to it
@@ -1826,8 +1801,10 @@ if (doi) wfoInfo.append(setText(Object.assign(document.createElement("a"),
 const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_COLORS[kind][name] ?? OTHER_GREY]),
   ["mixed", MIXED_GREY, MIXED_TEXT], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
-  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.entries(dateRange()).map(([kind, [first, last]]) =>
-    [kind, [first, dateStepBounds()[kind][DATE_STEPS / 2 - 1], last]])) };
+  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => {
+    const { first, mid, last } = dateScale(kind);
+    return [kind, [first, mid, last]];
+  })) };
 // (a change in either panel ticks both again: a control in one can depend
 // on a setting in the other)
 const onControl = () => { refreshControls(); refreshTuning(); update(); };
@@ -1980,7 +1957,7 @@ function pointAt() {
   const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = onLabel || under ? "pointer" : "";
   // the rank whose caption label the pointer is on, pinned item or not
-  const rank = !onLabel ? null : (label.rank.index ?? null);
+  const rank = label?.rank.index ?? null;
   if (rank !== hoveredRank || (label?.rank.name ?? null) !== hoveredLabel) {
     hoveredRank = rank;
     hoveredLabel = label?.rank.name ?? null;
