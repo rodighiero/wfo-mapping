@@ -160,7 +160,7 @@ function dateStep(bounds, d) {
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox, with `legend` none: a list of names in their colors, the
 // entries of that list of the data ([name, color] each); with `ramp` none
-// either: DATE_RAMP from the first date to the last of the dates shown, by
+// either: its ramp (see dateColors) from the first date to the last of the dates shown, by
 // that list ({ kind: [first, last] }, in the dates' units), and grey for none. A control with
 // `when` is greyed out, and changes nothing, while `when()` is false; with
 // `hide` too, it is hidden instead.
@@ -218,11 +218,14 @@ const MIXED_TEXT = "#a5a4a2";   // its name in the legend, darker to be read, st
 // purple rather than a grey that would read as a date unknown, itself grey;
 // both ends at 3:1 or more against the page, for a hairline. Blended in
 // OKLCH ([lightness, chroma, hue]), so the purple keeps its chroma. In
-// DATE_STEPS steps, so that the lines go in few strokes.
+// DATE_STEPS steps, so that the lines go in few strokes. The years published,
+// over centuries rather than the dataset's few decades, have their own: green
+// to amber, through olive, so the two scales are not read as one.
 const DATE_RAMP = [[0.53, 0.15, 256], [0.57, 0.186, 385]];
+const YEAR_RAMP = [[0.52, 0.12, 160], [0.62, 0.15, 60]];
 const DATE_STEPS = 32;
-const dateColors = Array.from({ length: DATE_STEPS }, (_, i) => {
-  const e = i / (DATE_STEPS - 1), [L, C, H] = DATE_RAMP[0].map((v, k) => v + (DATE_RAMP[1][k] - v) * e);
+const rampColors = (ramp) => Array.from({ length: DATE_STEPS }, (_, i) => {
+  const e = i / (DATE_STEPS - 1), [L, C, H] = ramp[0].map((v, k) => v + (ramp[1][k] - v) * e);
   const [a, b] = [C * Math.cos((H * Math.PI) / 180), C * Math.sin((H * Math.PI) / 180)];
   const [l, m, s] = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b,
     L - 0.0894841775 * a - 1.291485548 * b].map((v) => v ** 3);
@@ -231,6 +234,8 @@ const dateColors = Array.from({ length: DATE_STEPS }, (_, i) => {
   const gamma = (c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
   return `rgb(${rgb.map(gamma).join(", ")})`;
 });
+// Each of DATES' colors: YEAR_RAMP's in years, DATE_RAMP's in days.
+const dateColors = (kind) => (DATES[kind].colors ??= rampColors(DATES[kind].years ? YEAR_RAMP : DATE_RAMP));
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue
 // and the cold violet. A clade with no biome holding settings.majority of its
@@ -1414,7 +1419,7 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   // each item's color: its major group's (black above the groups), or its
   // biome's or continent's when that holds settings.majority of its species
   // (light grey: none does; grey: no species of known biome or range), or its
-  // date added or changed, or year published, on DATE_RAMP by its step among
+  // date added or changed, or year published, on its ramp by its step among
   // the taxa's (see dateStepBounds; grey: unknown)
   let colorOf = null;
   if (settings.colors === "groups") colorOf = (h) => groupColors[structure.group[h]] ?? BLACK;
@@ -1423,8 +1428,8 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
     const { top, share } = structure.traits[kind];
     colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : MIXED_GREY);
   } else if (dateShown()) {
-    const day = structure.dates[settings.colors], bounds = dateStepBounds()[settings.colors];
-    colorOf = (h) => (day[h] ? dateColors[dateStep(bounds, day[h])] : OTHER_GREY);
+    const day = structure.dates[settings.colors], bounds = dateStepBounds()[settings.colors], colors = dateColors(settings.colors);
+    colorOf = (h) => (day[h] ? colors[dateStep(bounds, day[h])] : OTHER_GREY);
   }
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
@@ -1548,7 +1553,6 @@ function buildControls(panel, title, controls, onChange, lists, saves = false, f
       // the ramp, its first, middle (half the taxa before) and last dates
       // under it, then grey for none
       const bar = Object.assign(document.createElement("span"), { className: "ramp" });
-      bar.style.background = `linear-gradient(to right, ${dateColors.join(", ")})`;
       const ends = Object.assign(document.createElement("span"), { className: "ends" });
       const none = Object.assign(document.createElement("span"), { textContent: "no date known", style: `color: ${OTHER_GREY}` });
       input.append(bar, ends, none);
@@ -1556,6 +1560,7 @@ function buildControls(panel, title, controls, onChange, lists, saves = false, f
       syncs.push(() => {
         const range = lists[c.ramp][settings.colors], years = DATES[settings.colors]?.years;
         none.textContent = years ? "no year known" : "no date known";
+        if (dateShown()) bar.style.background = `linear-gradient(to right, ${dateColors(settings.colors).join(", ")})`;
         if (range) ends.replaceChildren(...range.map((d) => setText(document.createElement("span"), years ? String(d) : day(d))));
       });
     } else if (c.legend) {
