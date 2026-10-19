@@ -1,5 +1,5 @@
 {
-  "layout": "ranks",
+  "layout": "depth",
   "lineWidth": 0.8,
   "hoverWidth": 1.6,
   "fadeOpacity": 0.4,
@@ -13,6 +13,6 @@
   "hiddenRanks": [],
   "showRoot": false,
   "hiddenGroups": [],
-  "colors": "published",
+  "colors": "added",
   "majority": 0.5
 }
