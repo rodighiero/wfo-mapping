@@ -114,6 +114,30 @@ function dateRange() {
   }
   return dateRanges;
 }
+// Each of DATES' bounds between its DATE_STEPS colors ({ kind: [the first
+// date of each step but the first] }): steps of as many taxa each, the
+// unknown left out, so that the colors spread over the taxa rather than over
+// the years, most of them recent. Worked out once.
+let dateBounds = null;
+function dateStepBounds() {
+  if (dateBounds) return dateBounds;
+  dateBounds = {};
+  for (const [kind, { column, from = 0 }] of Object.entries(DATES)) {
+    const known = data[column].filter((d) => d).map((d) => Math.max(d, from)).sort();
+    dateBounds[kind] = Array.from({ length: DATE_STEPS - 1 }, (_, i) => known[Math.floor(((i + 1) * known.length) / DATE_STEPS)] ?? Infinity);
+  }
+  return dateBounds;
+}
+// The step of date d among bounds: how many bounds it reaches.
+function dateStep(bounds, d) {
+  let lo = 0, hi = bounds.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (bounds[mid] <= d) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 // A control with `options` is a row
 // of radio buttons, with `hides` a row of
@@ -164,46 +188,54 @@ const TURN = 2 * Math.PI;   // a full turn, in radians
 const turnFrom = (a, from) => (((a - from) % TURN) + TURN) % TURN;
 const BLACK = "#000";       // the tree and the caption
 // The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
-// lightness 0.60 and chroma 0.105, so they differ in hue alone and none
-// stands out. They are handed out around the circle from the largest group,
-// in this order, which keeps neighbouring sectors (12 o'clock included) apart
+// lightness 0.55 and chroma 0.16 (or the most sRGB holds, 0.10 for the
+// teal), so they stay vivid on a hairline; the cyan darker (0.45, 0.08), apart
+// from the teal. They are handed out around the circle from the largest
+// group, in this order, which keeps neighbouring sectors (12 o'clock included) apart
 // for colour-blind readers (worst neighbouring ΔE 9.2) and everyone else
 // (18.0), all at 3:1 or more against the page. Groups past the ninth by size
 // fold into grey.
-const GROUP_PALETTE = ["#5382be", "#b06e3e", "#20947d", "#8573b8", "#648e4c", "#a76799", "#947f2b", "#068fa7", "#b6646c"];
-const OTHER_GREY = "#8c8b86";
+const GROUP_PALETTE = ["#2171cc", "#ac5800", "#01856f", "#7a59c3", "#438502", "#a74696", "#867003", "#026071", "#bc3f53"];
+const OTHER_GREY = "#7b7a78";
+const MIXED_GREY = "#c8c6c0";   // a clade with no biome or continent of its own, light so the others stand out
+const MIXED_TEXT = "#a5a4a2";   // its name in the legend, darker to be read, still lighter than OTHER_GREY
 // The dates' colors, oldest to newest: blue to red, the newest red, through
 // purple rather than a grey that would read as a date unknown, itself grey;
-// both ends at 3:1 or more against the page, for a hairline. In DATE_STEPS
-// steps, so that the lines go in few strokes.
-const DATE_RAMP = ["#256abf", "#d03b3b"];
+// both ends at 3:1 or more against the page, for a hairline. Blended in
+// OKLCH ([lightness, chroma, hue]), so the purple keeps its chroma. In
+// DATE_STEPS steps, so that the lines go in few strokes.
+const DATE_RAMP = [[0.53, 0.15, 256], [0.57, 0.186, 385]];
 const DATE_STEPS = 32;
 const dateColors = Array.from({ length: DATE_STEPS }, (_, i) => {
-  const f = (i / (DATE_STEPS - 1)) * (DATE_RAMP.length - 1), j = Math.min(Math.floor(f), DATE_RAMP.length - 2), e = f - j;
-  const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
-  const [a, b] = [rgb(DATE_RAMP[j]), rgb(DATE_RAMP[j + 1])];
-  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * e)).join(", ")})`;
+  const e = i / (DATE_STEPS - 1), [L, C, H] = DATE_RAMP[0].map((v, k) => v + (DATE_RAMP[1][k] - v) * e);
+  const [a, b] = [C * Math.cos((H * Math.PI) / 180), C * Math.sin((H * Math.PI) / 180)];
+  const [l, m, s] = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b,
+    L - 0.0894841775 * a - 1.291485548 * b].map((v) => v ** 3);
+  const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  const gamma = (c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
+  return `rgb(${rgb.map(gamma).join(", ")})`;
 });
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue
 // and the cold violet. A clade with no biome holding settings.majority of its
-// species is black, as the uncolored tree; one with no species of known biome
+// species is light grey (MIXED_GREY); one with no species of known biome
 // (mosses and liverworts, all of them) grey.
 const BIOME_COLORS = {
-  "wet tropical": "#20947d", "montane tropical": "#068fa7", "seasonally dry tropical": "#947f2b",
-  "subtropical": "#648e4c", "desert or dry shrubland": "#b06e3e", "temperate": "#5382be",
-  "subalpine or subarctic": "#8573b8",
+  "wet tropical": "#01856f", "montane tropical": "#026071", "seasonally dry tropical": "#867003",
+  "subtropical": "#438502", "desert or dry shrubland": "#ac5800", "temperate": "#2171cc",
+  "subalpine or subarctic": "#7a59c3",
 };
 // The continents' colors (TDWG's, as WCVP gives the native ranges), the nine
 // hues again: Europe blue, Africa ochre, temperate Asia red, tropical Asia
 // green-blue, Australasia brown, the Pacific cyan, North America violet,
 // South America green and the Antarctic magenta. A clade with no continent
-// holding settings.majority of its species, or two holding as many, black;
+// holding settings.majority of its species, or two holding as many, light grey;
 // one with no species of known range, grey.
 const CONTINENT_COLORS = {
-  "Europe": "#5382be", "Africa": "#947f2b", "Asia-Temperate": "#b6646c", "Asia-Tropical": "#20947d",
-  "Australasia": "#b06e3e", "Pacific": "#068fa7", "Northern America": "#8573b8", "Southern America": "#648e4c",
-  "Antarctic": "#a76799",
+  "Europe": "#2171cc", "Africa": "#867003", "Asia-Temperate": "#bc3f53", "Asia-Tropical": "#01856f",
+  "Australasia": "#ac5800", "Pacific": "#026071", "Northern America": "#7a59c3", "Southern America": "#438502",
+  "Antarctic": "#a74696",
 };
 const TRAIT_COLORS = { biomes: BIOME_COLORS, continents: CONTINENT_COLORS };
 const ROW_GAP = 2;          // px between the caption's rows
@@ -1357,19 +1389,18 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
 
   // each item's color: its major group's (black above the groups), or its
   // biome's or continent's when that holds settings.majority of its species
-  // (black: none does; grey: no species of known biome or range), or its date
-  // added or changed, or year published, on DATE_RAMP from the first to the
-  // last, any earlier as the first (grey: unknown)
+  // (light grey: none does; grey: no species of known biome or range), or its
+  // date added or changed, or year published, on DATE_RAMP by its step among
+  // the taxa's (see dateStepBounds; grey: unknown)
   let colorOf = null;
   if (settings.colors === "groups") colorOf = (h) => groupColors[structure.group[h]] ?? BLACK;
   else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
     const { top, share } = structure.traits[kind];
-    colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : BLACK);
+    colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : MIXED_GREY);
   } else if (dateShown()) {
-    const day = structure.dates[settings.colors], [first, last] = dateRange()[settings.colors];
-    const step = (DATE_STEPS - 1) / Math.max(1, last - first);
-    colorOf = (h) => (day[h] ? dateColors[Math.round((Math.min(last, Math.max(first, day[h])) - first) * step)] : OTHER_GREY);
+    const day = structure.dates[settings.colors], bounds = dateStepBounds()[settings.colors];
+    colorOf = (h) => (day[h] ? dateColors[dateStep(bounds, day[h])] : OTHER_GREY);
   }
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
@@ -1490,9 +1521,10 @@ function buildControls(panel, title, controls, onChange, lists, saves = false, f
     let input, output, kind = "list";
     if (c.options || c.hides || c.legend || c.ramp) input = Object.assign(document.createElement("span"), { className: "choices" });
     if (c.ramp) {
-      // the ramp, its first and last dates under its ends, then grey for none
+      // the ramp, its first, middle (half the taxa before) and last dates
+      // under it, then grey for none
       const bar = Object.assign(document.createElement("span"), { className: "ramp" });
-      bar.style.background = `linear-gradient(to right, ${DATE_RAMP.join(", ")})`;
+      bar.style.background = `linear-gradient(to right, ${dateColors.join(", ")})`;
       const ends = Object.assign(document.createElement("span"), { className: "ends" });
       const none = Object.assign(document.createElement("span"), { textContent: "no date known", style: `color: ${OTHER_GREY}` });
       input.append(bar, ends, none);
@@ -1504,8 +1536,9 @@ function buildControls(panel, title, controls, onChange, lists, saves = false, f
       });
     } else if (c.legend) {
       // each name in its color, a line to it
-      for (const [name, color] of lists[c.legend]) {
-        input.append(Object.assign(document.createElement("span"), { textContent: name, style: `color: ${color}` }));
+      // (in its own text color, if it has one)
+      for (const [name, color, text = color] of lists[c.legend]) {
+        input.append(Object.assign(document.createElement("span"), { textContent: name, style: `color: ${text}` }));
       }
     } else if (c.options) {
       // all the choices in view, one radio button each
@@ -1717,12 +1750,13 @@ if (doi) wfoInfo.append(setText(Object.assign(document.createElement("a"),
   { href: `https://doi.org/${doi.replace(/^doi:/i, "")}`, target: "_blank", rel: "noopener" }), doi));
 // The settings panel; a change ticks its checkboxes again (coloring by major
 // group colors their names), then redraws.
-// (the biomes' and continents' legends: each, then black and grey for the
-// clades without one)
+// (the biomes' and continents' legends: each, then light grey and grey for
+// the clades without one)
 const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_COLORS[kind][name] ?? OTHER_GREY]),
-  ["mixed", BLACK], [unknown, OTHER_GREY]];
+  ["mixed", MIXED_GREY, MIXED_TEXT], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
-  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: dateRange() };
+  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.entries(dateRange()).map(([kind, [first, last]]) =>
+    [kind, [first, dateStepBounds()[kind][DATE_STEPS / 2 - 1], last]])) };
 // (a change in either panel ticks both again: a control in one can depend
 // on a setting in the other)
 const onControl = () => { refreshControls(); refreshTuning(); update(); };
