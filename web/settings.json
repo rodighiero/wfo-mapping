@@ -1,11 +1,11 @@
 {
   "layout": "ranks",
-  "lineWidth": 0.3,
-  "hoverWidth": 0.6,
+  "lineWidth": 0.8,
+  "hoverWidth": 1.2,
   "fadeOpacity": 0.4,
   "mainGap": 3.5,
   "innerRadius": 0.2,
-  "lineGap": 4,
+  "lineGap": 5,
   "gapShare": 0,
   "showTree": true,
   "showRanks": true,
@@ -13,6 +13,6 @@
   "hiddenRanks": [],
   "showRoot": false,
   "hiddenGroups": [],
-  "colors": "none",
+  "colors": "added",
   "majority": 0.5
 }
