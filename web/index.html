@@ -4,8 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WFO Radial Tree</title>
-  <!-- IBM Plex Mono for the numbers, IBM Plex Sans for the rest (the
-       canvas's labels too, see FONT_FAMILY and MONO_FAMILY in main.js) -->
+  <!-- IBM Plex Mono for the numbers, IBM Plex Sans for the rest -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -14,36 +13,49 @@
     /* the drawing fills the window, so the canvas starts at the window's
        top-left corner (main.js relies on it) */
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
-    /* the settings panel floats over the drawing at the bottom left, on a
-       white backing like the caption's (main.js keeps the caption clear of
-       it should they meet): its sections one under another; scrolling when
-       taller than the window */
+    /* the panels in two columns floating over the drawing, 14 px from the
+       window's edges, one panel under another in a
+       fixed order: on the left the settings, in the order they apply, on the
+       right what is looked at, the search and the selection. Between the panels the drawing shows, and takes
+       the pointer */
+    .column {
+      position: fixed; top: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px;
+      pointer-events: none;
+    }
+    .column > * { pointer-events: auto; }
+    /* (the settings scroll when taller than the window) */
+    #settings { left: 14px; width: 150px; overflow-y: auto; }
+    #lookup { right: 14px; width: 300px; }
+    /* a panel: its title, then what it holds, on a white backing (main.js
+       adds the titles) */
     .panel {
-      position: fixed; width: 150px; max-height: calc(100% - 28px);
-      overflow-y: auto; padding: 10px 0; background: rgba(255, 255, 255, 0.9);
+      flex: none; padding: 9px 12px 11px; background: rgba(255, 255, 255, 0.9);
       font: 10px "IBM Plex Sans", system-ui, sans-serif; color: #000;
     }
-    #controls { left: 14px; bottom: 14px; }
-    /* the spacing and style, seldom changed, at the top left, folded to its
-       title at first: clicking the title, or the sign after it, unfolds it */
-    #tuning { left: 14px; top: 14px; }
-    .panel.folded > section { display: none; }
-    .panel.folded header { padding-bottom: 0; }
-    .panel header.folds { cursor: pointer; }
-    .panel header .fold { margin-left: auto; font: inherit; font-weight: 600; }
-    .panel > * + * { padding-top: 10px; }
-    /* (a section below the one before it, or the title: no space between) */
-    .panel > .below { padding-top: 0; }
-    .panel section { padding-inline: 12px; padding-bottom: 12px; }
-    .panel h1, .panel h2 { margin: 0; font: inherit; font-weight: 600; }
-    .panel h2 { margin-bottom: 6px; color: #555; }
+    .panel[hidden] { display: none; }
+    /* every title folds its panel to it, or unfolds it, by a click on it or
+       the sign after it */
+    .panel header { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .panel header + * { margin-top: 8px; }
+    .panel.folded > :not(header) { display: none; }
+    .panel header .fold {
+      margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: #000; cursor: pointer;
+    }
+    /* the save button, under the settings: its icon, then what it does, or
+       for a moment, what it did */
+    #save {
+      display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
+      font: inherit; color: #777; cursor: pointer;
+    }
+    #save:hover { color: #000; }
+    .panel h1 { margin: 0; font: inherit; font-weight: 600; }
     .panel .control + .control { margin-top: 6px; }
     .panel input { margin: 0; }
     /* checkbox, and a list's choice: the box, then its label */
     .panel .check, .panel .choices label { display: flex; align-items: baseline; gap: 5px; }
     /* its text ticks the box too: the same pointer as the box */
     .panel .check label, .panel .choices label { cursor: pointer; }
-    /* every checkbox drawn as the caption's (see main.js): an empty square on
+    /* every checkbox drawn as an empty square on
        the baseline, black when ticked and grey when not, its text grey too;
        grey with black text when only some of what it stands for are ticked.
        Radio buttons alike, as circles: black for the choice made, grey with
@@ -84,7 +96,7 @@
     }
     .panel output { font: 9px "IBM Plex Mono", ui-monospace, monospace; color: #555; }
     /* every figure in the text in 9 px mono (main.js wraps them), as the
-       caption's counts */
+       ranks' counts */
     .num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
     /* a control that does nothing in the current layout: faded, not to be caught */
     .panel .control.off { opacity: 0.35; }
@@ -97,16 +109,6 @@
        middle and last dates under it */
     .panel .choices .ramp { display: block; height: 4px; }
     .panel .choices .ends { display: flex; justify-content: space-between; color: #555; }
-    /* a panel's title at its head, the settings' save icon
-       beside it */
-    .panel header {
-      display: flex; align-items: center; gap: 6px; padding: 0 12px 10px;
-    }
-    .panel header button {
-      display: flex; padding: 2px; margin: -2px 0; border: 0; background: none; color: #777; cursor: pointer;
-    }
-    .panel header button:hover { color: #000; }
-    .panel header span { color: #777; }
     /* two lines of context in the middle, one over the circle (the view)
        and one under it (WFO), on a white backing like the panels'; main.js
        sets their tops and text */
@@ -119,15 +121,14 @@
     /* the DOI, a link: the one part to be caught */
     .context a { color: inherit; pointer-events: auto; text-underline-offset: 2px; }
     .context a:hover { color: #000; }
-    /* the search panel at the top right (main.js keeps the caption below
-       it): the field, a hairline under it as the sliders' track, black
-       while typing in, and beside it the button that zooms to what is
-       pinned (grey while nothing is). Under the panel, not resizing it, the
-       taxa found, one per line, the best nearest the field, each with its
-       rank in grey: the one Enter picks underlined, those left out of the
-       tree grey (see main.js), over the inspector below */
-    #search { right: 14px; top: 14px; width: 300px; overflow: visible; }
-    #search section:first-child { position: relative; }
+    /* the search, the first panel on the right, untitled: the field, a
+       hairline under it as the sliders' track, black while typing in, and
+       beside it the button that zooms to what is pinned (grey while nothing
+       is). Under the field, out to the panel's edges and not resizing it,
+       the taxa found, one per line, the best nearest the field, each with
+       its rank in grey: the one Enter picks underlined, those left out of
+       the tree grey (see main.js), over the panels below */
+    #search .find { position: relative; }
     #search .field { display: flex; align-items: center; gap: 6px; }
     #search .field button {
       display: flex; flex: none; padding: 2px; border: 0; background: none; color: #000; cursor: pointer;
@@ -141,7 +142,7 @@
     #search input:focus { border-bottom-color: #000; }
     #search input::placeholder { color: #999; }
     #search ol {
-      position: absolute; left: 0; right: 0; top: 100%; list-style: none; margin: 0; padding: 8px 12px;
+      position: absolute; left: -12px; right: -12px; top: 100%; list-style: none; margin: 0; padding: 8px 12px;
       display: flex; flex-direction: column; gap: 2px; background: #fff; z-index: 1;
     }
     #search ol[hidden] { display: none; }
@@ -150,11 +151,12 @@
     #search li .rank { flex: none; color: #999; }
     #search li.active .name, #search li:not(.out, .empty):hover .name { text-decoration: underline; text-underline-offset: 2px; }
     #search li.out, #search li.empty { color: #999; cursor: default; }
-    /* the inspector, in the search panel under the field: what the pointer
-       is on in the tree, or what is pinned (main.js fills it), one line per
-       detail, its label in grey before it, every line wrapping within the
-       panel. Hidden while there is nothing to show */
-    #inspector[hidden] { display: none; }
+    /* the selection, under the search: what the pointer is on in the tree
+       or the ranks, or what is pinned or selected (main.js fills it), one
+       line per detail, its label in grey before it, every line wrapping
+       within the panel; while there is nothing, a line saying how to have
+       something. Scrolling when taller than the column */
+    #inspector { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
     #inspector-lines { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 8px; color: #555; }
     /* lines wrap between words (a word broken only when wider than the
        panel), never inside a figure: a date or an ID stays whole */
@@ -164,8 +166,10 @@
     #inspector .lineage { color: #000; }
     #inspector .published { font-style: italic; }
     #inspector .id { color: #999; }
-    /* nothing to say: a placeholder, fainter */
+    /* nothing to say: a placeholder, fainter; nothing at all, the hint
+       across both columns */
     #inspector .none { color: #bbb; }
+    #inspector .hint { grid-column: 1 / -1; color: #bbb; }
     /* each line's label before it, in grey, in a column always as wide, on
        one line, one too long (a page's site) cut short with an ellipsis */
     #inspector .label { color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -173,28 +177,51 @@
     /* (a link, an ID or a page, on one line, cut short with an ellipsis) */
     #inspector a { color: #000; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #inspector:not(.pinned) a { text-decoration: none; }
+    /* the ranks, in their panel among the settings: one per line, in rank order
+       from the top down (kingdom first), its box before it, the main ranks
+       flush and medium, the others indented under the one before, a little
+       more space before a main rank and after one; each with its taxa in the
+       tree, right aligned. Black for a rank shown, grey for one hidden; the
+       one pointed at, and the one selected, underlined, as the search's
+       results (see main.js) */
+    #ranks { list-style: none; margin-bottom: 0; padding: 0; }
+    #ranks li { display: flex; align-items: baseline; gap: 5px; line-height: 1.2; cursor: pointer; }
+    #ranks li .name { flex: 1; }
+    #ranks li + li { margin-top: 2px; }
+    #ranks li.main + li { margin-top: 4px; }
+    #ranks li + li.main { margin-top: 6px; }
+    #ranks li.main { font-weight: 500; }
+    #ranks li:not(.main) .name { padding-left: 5px; }
+    #ranks li.hidden { color: #999; }
+    #ranks li:not(.hidden):hover .name, #ranks li.selected:not(.hidden) .name { text-decoration: underline; text-underline-offset: 2px; }
+    #ranks li.hidden { cursor: default; }
   </style>
 </head>
 <body>
   <canvas id="tree"></canvas>
-  <div class="panel" id="controls"></div>
-  <div class="panel" id="tuning"></div>
   <div class="context" id="view-info"></div>
   <div class="context" id="wfo-info"></div>
-  <div class="panel" id="search">
-    <section>
-      <div class="field">
-        <input type="search" id="search-input" placeholder="loading names…" aria-label="search the tree" autocomplete="off" spellcheck="false" disabled>
-        <!-- a crosshair: zoom to the item pinned -->
-        <button type="button" id="locate" title="zoom to the selected taxon" aria-label="zoom to the selected taxon" disabled>
-          <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="4"/><path d="M7 0.5v3 M7 10.5v3 M0.5 7h3 M10.5 7h3"/></svg>
-        </button>
+  <!-- the settings' panels, and the save button under them (main.js builds
+       them, moving the ranks' list into its panel) -->
+  <div class="column" id="settings">
+    <ol id="ranks"></ol>
+  </div>
+  <div class="column" id="lookup">
+    <div class="panel" id="search">
+      <div class="find">
+        <div class="field">
+          <input type="search" id="search-input" placeholder="loading names…" aria-label="search the tree" autocomplete="off" spellcheck="false" disabled>
+          <!-- a crosshair: zoom to the item pinned -->
+          <button type="button" id="locate" title="zoom to the selected taxon" aria-label="zoom to the selected taxon" disabled>
+            <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="4"/><path d="M7 0.5v3 M7 10.5v3 M0.5 7h3 M10.5 7h3"/></svg>
+          </button>
+        </div>
+        <ol id="search-results" hidden></ol>
       </div>
-      <ol id="search-results" hidden></ol>
-    </section>
-    <section id="inspector" hidden>
+    </div>
+    <div class="panel" id="inspector" data-title="Selection">
       <div id="inspector-lines"></div>
-    </section>
+    </div>
   </div>
   <script type="module" src="main.js"></script>
 </body>

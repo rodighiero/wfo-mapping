@@ -64,7 +64,7 @@ scripts find their data files next to themselves.
 
 To view the page, install [Vite](https://vite.dev/) once with [Node](https://nodejs.org/)
 and start its dev server, then open http://localhost:8000/; the page reloads itself
-whenever a file in `web/` changes, and the save icon in the settings panel writes
+whenever a file in `web/` changes, and the save button under the settings writes
 `web/settings.json`:
 
 ```
@@ -89,6 +89,10 @@ into finer ones, without moving anything already drawn, down to a branch for eve
 Pointing at a branch names its taxon and highlights its lineage from the centre;
 clicking pins the details, with links to WFO, POWO (or the curators' page) and IPNI,
 fading the rest of the tree and marking the lineage's ranks.
+The settings sit in panels on the left, in the order they apply (layout, what is shown,
+colors, major groups, ranks, spacing, style); each group and rank has a box to show or
+hide it, and clicking a rank's name selects it. On the right are the search and the
+selection: the taxon or rank pointed at, pinned or selected. Every panel folds to its title.
 The search field at the top right (or press `/`) finds a taxon by name or WFO ID as you
 type; picking one selects it, highlighting it and pinning its details, and the button
 beside the field zooms to what is selected.
