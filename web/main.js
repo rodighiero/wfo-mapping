@@ -426,8 +426,17 @@ function speciesTallies(data, kind) {
 // settings.innerRadius and the last on the rim (1). The band between the
 // first ring and the rim is shared out in steps of equal distance: one per
 // ring after the first and, with the rank layout (ring i: ranks[i]'s),
-// settings.mainGap more into a main rank.
+// settings.mainGap more into a main rank. With the rank layout the rings are
+// spaced over every rank present (`ranks`, see presentRanks), hidden or not,
+// and only the shown ones' kept, so hiding a rank leaves the others in place.
 function ringRadii(ranks, rings) {
+  if (settings.layout === "ranks") {
+    const all = spacedRadii(ranks, ranks.length);
+    return all.filter((_, i) => ranks[i].index !== undefined);
+  }
+  return spacedRadii(ranks, rings);
+}
+function spacedRadii(ranks, rings) {
   if (rings < 2) return [0];
   // each ring's place in the band, the centre aside, the first at 0
   const p = [0];
@@ -1738,7 +1747,7 @@ const update = () => {
     if (key !== structureOf) {
       [structure, structureOf, hovered, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
     }
-    const radii = ringRadii(ranks, structure.rings);
+    const radii = ringRadii(allRanks, structure.rings);
     draw(canvas, allRanks, radii, structure, [panel, search].map((p) => p.getBoundingClientRect()));
     // (the tree may have moved under the pointer)
     pointAt();
@@ -2127,7 +2136,7 @@ const FLY_TIME = 900;   // ms
 let fly = null;
 function flyTo(x) {
   const t = structure, w = canvas.clientWidth, h = canvas.clientHeight, R = circleRadius(w, h);
-  const radii = ringRadii(presentRanks(data).filter((rank) => rank.index !== undefined), t.rings);
+  const radii = ringRadii(presentRanks(data), t.rings);
   const { openAt, forced, room: { need } } = layoutOf(t, radii, R);
   let p = forced;
   if (t.outer[x] >= 0) p = Math.max(p, openAt[t.outer[x]] + 1);
