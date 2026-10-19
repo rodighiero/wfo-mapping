@@ -745,8 +745,9 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // that line to the next one out; with `arc` (its arc pointed at), its own arc
 // too and its children's lines, one level out; nothing else it holds. With
 // `near` (a rank pointed at in the caption, see rankRings), the lines of its
-// taxa are stroked over the rest too, each from its parent's ring to its own:
-// in a bundle, that stretch of the bundle's line, for the first one in it.
+// taxa are stroked over the rest too, each from its parent's ring to its own
+// (in a bundle, that stretch of the bundle's line, for the first one in it),
+// and their arcs.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
@@ -763,7 +764,9 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   // (the root's, at the centre, is none)
   for (const [ring, from, to, h] of arcs) {
     const r = radii[ring] * R;
-    if (addArc(into(arc && h === hovered ? highlights : paths, colorFor(h)), win, r, from, to)) {
+    // (a taxon of the rank pointed at: its own ring is its first of the rank's)
+    const ofRank = near && h < n && near.to[h] === t.ring[h];
+    if (addArc(into((arc && h === hovered) || ofRank ? highlights : paths, colorFor(h)), win, r, from, to)) {
       hits.arcs.push({ h, arc: true, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
   }
