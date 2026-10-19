@@ -23,7 +23,7 @@
 // its children's lines leaving it; clicking it pins it, fading
 // the rest and marking the rings of the ranks on the way, out to
 // the ring its line ends on; pointing at a rank's label in the caption marks
-// that rank's ring (see pointAt).
+// its taxa's lines (see pointAt and drawTree).
 // The search panel at the top right looks the taxa up by name or WFO ID, and
 // picking one pins it (see pick); the button beside the field zooms to the
 // item pinned (see flyTo).
@@ -743,12 +743,15 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // faded to fadeOpacity with `fade` (an item pinned): its
 // line and those of the items it is in and, on each one's ring, the arc from
 // that line to the next one out; with `arc` (its arc pointed at), its own arc
-// too and its children's lines, one level out; nothing else it holds.
+// too and its children's lines, one level out; nothing else it holds. With
+// `near` (a rank pointed at in the caption, see rankRings), the lines of its
+// taxa are stroked over the rest too, each from its parent's ring to its own:
+// in a bundle, that stretch of the bundle's line, for the first one in it.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added).
-function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, fade) {
+function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, fade, near) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
@@ -771,6 +774,14 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) ? highlights : paths, colorFor(h));
     win.moveTo(p, r0, a);
     win.lineTo(p, r1, a);
+    if (near && near.to[h] !== RANK_NONE) {
+      const s0 = Math.max(r0, radii[near.from[h]] * R), s1 = Math.min(r1, radii[near.to[h]] * R);
+      if (s0 < s1) {
+        const q = into(highlights, colorFor(h));
+        win.moveTo(q, s0, a);
+        win.lineTo(q, s1, a);
+      }
+    }
     const sa = win.k * Math.sin(a + win.rot), ca = win.k * Math.cos(a + win.rot);
     // (a bundle: a run, or a node drawn out past its ring)
     const bundle = h >= n || to > t.ring[h];
@@ -822,6 +833,30 @@ function parentNode(t, h) {
   let g = t.outer[h];
   while (g >= t.ring.length) g = t.outer[g];
   return g;
+}
+
+// Per item, the stretch of the line of its first taxon of rank k, from its
+// parent's ring (`from`) to its own (`to`; RANK_NONE: none in it), its
+// halves' and a node's children's before it: the taxon's own, or in a
+// bundle the one nearest the centre. Worked out once per tree and rank.
+const RANK_NONE = 0x7fff;
+function rankRings(t, k) {
+  t.rankRings ??= [];
+  if (t.rankRings[k]) return t.rankRings[k];
+  const n = t.ring.length, items = t.lo.length;
+  const to = new Int16Array(items).fill(RANK_NONE), from = new Int16Array(items);
+  const take = (x, c) => {
+    if (to[c] < to[x]) [to[x], from[x]] = [to[c], from[c]];
+  };
+  for (let x = n - 1; x >= 0; x--) {
+    if (t.rank[x] === k) [to[x], from[x]] = [t.ring[x], t.from[x]];
+    else for (let c = t.first[x]; c < t.first[x + 1]; c++) take(x, t.kids[c]);
+  }
+  for (let h = items - 1; h >= n; h--) {
+    take(h, t.lo[h]);
+    take(h, t.hi[h]);
+  }
+  return (t.rankRings[k] = { from, to });
 }
 
 // Add to `path` the arc of radius r round the centre from angle `from` to
@@ -1291,7 +1326,8 @@ let captionHits = [];
 // no tree), the item the pointer is on (null: none; see treeAt), and
 // whether by its arc (see drawTree) and pinned (faded around, its ranks marked).
 let treeHits = null, hovered = null, hoveredArc = false, hoveredPinned = false;
-// The ring of the rank whose caption label the pointer is on (null: none),
+// The place among the tree's ranks of the rank whose caption label the
+// pointer is on (null: none),
 // and the rank's name (null: none), its label underlined (by name: each
 // drawing has the ranks anew).
 let hoveredRank = null, hoveredLabel = null;
@@ -1368,20 +1404,16 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   const branches = settings.showTree ? treeBranches(structure, flowNow, layout.openAt, pNow, seen) : null;
 
   // the rings the item pinned has taxa on (see ringsOf; none for one only
-  // pointed at; 1), and the rank pointed at's (2), whose rings
-  // stand out
+  // pointed at; 1), which stand out
   const marked = ringsOf(structure, pinned ? hovered : null, layout.openAt, pNow, hoveredArc ? branches?.lines : null);
-  if (hoveredRank !== null && hoveredRank < marked.length) marked[hoveredRank] = 2;
   // a ring's color, black at its opacity, when the item pinned
-  // marks it at the faded tree's, when pointed at black; marked or not, the
-  // lines' width
-  const rankColor = (mark) =>
-    mark === 2 ? BLACK : `rgba(0, 0, 0, ${mark === 1 ? settings.fadeOpacity : settings.ringOpacity})`;
+  // marks it at the faded tree's; marked or not, the lines' width
+  const rankColor = (mark) => `rgba(0, 0, 0, ${mark === 1 ? settings.fadeOpacity : settings.ringOpacity})`;
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
   if (settings.showRanks) {
-    for (const mark of [0, 1, 2]) {
+    for (const mark of [0, 1]) {
       const rings = new Path2D();
       ctx.lineWidth = settings.lineWidth;
       radii.forEach((r, ring) => { if (marked[ring] === mark) addArc(rings, win, r * R, 0, TURN); });
@@ -1434,7 +1466,8 @@ function draw(canvas, allRanks, radii, structure, panelBoxes) {
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
-    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered, hoveredArc, pinned !== null);
+    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered, hoveredArc, pinned !== null,
+      settings.showRanks && hoveredRank !== null ? rankRings(structure, hoveredRank) : null);
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
@@ -1938,7 +1971,7 @@ function pointAt() {
   const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = onLabel || under ? "pointer" : "";
   // a ring: a rank's by its label, with the rank layout, pinned item or not
-  const rank = !onLabel || settings.layout !== "ranks" ? null : (label.rank.index ?? null);
+  const rank = !onLabel ? null : (label.rank.index ?? null);
   if (rank !== hoveredRank || (label?.rank.name ?? null) !== hoveredLabel) {
     hoveredRank = rank;
     hoveredLabel = label?.rank.name ?? null;
