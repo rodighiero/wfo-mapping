@@ -765,7 +765,7 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   for (const [ring, from, to, h] of arcs) {
     const r = radii[ring] * R;
     // (a taxon of the rank pointed at: its own ring is its first of the rank's)
-    const ofRank = near && h < n && near.to[h] === t.ring[h];
+    const ofRank = near && near.to[h] === t.ring[h];
     if (addArc(into((arc && h === hovered) || ofRank ? highlights : paths, colorFor(h)), win, r, from, to)) {
       hits.arcs.push({ h, arc: true, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
@@ -774,13 +774,14 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     if (to <= inner || !win.spans(a, a)) continue;
     const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
-    const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) ? highlights : paths, colorFor(h));
+    const color = colorFor(h);
+    const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) ? highlights : paths, color);
     win.moveTo(p, r0, a);
     win.lineTo(p, r1, a);
     if (near && near.to[h] !== RANK_NONE) {
       const s0 = Math.max(r0, radii[near.from[h]] * R), s1 = Math.min(r1, radii[near.to[h]] * R);
       if (s0 < s1) {
-        const q = into(highlights, colorFor(h));
+        const q = into(highlights, color);
         win.moveTo(q, s0, a);
         win.lineTo(q, s1, a);
       }
@@ -849,11 +850,16 @@ function rankRings(t, k) {
   const n = t.ring.length, items = t.lo.length;
   const to = new Int16Array(items).fill(RANK_NONE), from = new Int16Array(items);
   const take = (x, c) => {
-    if (to[c] < to[x]) [to[x], from[x]] = [to[c], from[c]];
+    if (to[c] < to[x]) {
+      to[x] = to[c];
+      from[x] = from[c];
+    }
   };
   for (let x = n - 1; x >= 0; x--) {
-    if (t.rank[x] === k) [to[x], from[x]] = [t.ring[x], t.from[x]];
-    else for (let c = t.first[x]; c < t.first[x + 1]; c++) take(x, t.kids[c]);
+    if (t.rank[x] === k) {
+      to[x] = t.ring[x];
+      from[x] = t.from[x];
+    } else for (let c = t.first[x]; c < t.first[x + 1]; c++) take(x, t.kids[c]);
   }
   for (let h = items - 1; h >= n; h--) {
     take(h, t.lo[h]);
@@ -1973,7 +1979,7 @@ function pointAt() {
   const onLabel = label !== undefined;
   const under = pointer && !onLabel ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = onLabel || under ? "pointer" : "";
-  // a ring: a rank's by its label, with the rank layout, pinned item or not
+  // the rank whose caption label the pointer is on, pinned item or not
   const rank = !onLabel ? null : (label.rank.index ?? null);
   if (rank !== hoveredRank || (label?.rank.name ?? null) !== hoveredLabel) {
     hoveredRank = rank;
