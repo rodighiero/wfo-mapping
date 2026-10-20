@@ -60,6 +60,9 @@ const settings = {
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
   colors: "none",       // what the lines' colors show: one of COLORINGS
   majority: 0.5,        // the least share of a clade's species in one biome, or continent, that colors it (see treeStructure)
+  showGlow: false,      // the glow layer: the lines' colors, blurred, behind everything (see drawGlow)
+  glowOpacity: 1,       // of the glow, where the lines are densest and agree (0: invisible)
+  glowBlur: 60,         // px, how far the glow's colors blend: its blur's standard deviation (its opacity's, GLOW_NEAR of it)
 };
 
 // The layouts, [value, label]: each taxon on its rank's ring, or one ring out
@@ -103,6 +106,8 @@ const DATES = {
   published: { column: "year", scale: "years", years: true, from: 1753 },
 };
 const dateShown = () => settings.colors in DATES;
+// (whether the glow is shown: the lines have colors to glow with)
+const glowShown = () => settings.showGlow && settings.colors !== "none";
 // The scale of each of DATES, worked out once per scale, over the known dates
 // of its kinds, in its unit, each no earlier than `from`: the first, middle
 // (half the taxa before) and last (0: none known); `step`, each date's step
@@ -158,6 +163,7 @@ const CONTROLS = [
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
   { section: "Colors", key: "colors", options: COLORINGS },
+  { key: "showGlow", label: "glow", when: () => settings.colors !== "none" },
   { key: "majority", label: "majority", min: 0.5, max: 1, step: 0.01, when: traitShown },
   { key: "biomeLegend", legend: "biomes", when: () => settings.colors === "biomes", hide: true },
   { key: "continentLegend", legend: "continents", when: () => settings.colors === "continents", hide: true },
@@ -172,6 +178,8 @@ const CONTROLS = [
   { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { key: "markOpacity", label: "marked ring opacity", min: 0, max: 1, step: 0.01 },
+  { key: "glowOpacity", label: "glow opacity", min: 0, max: 1, step: 0.01, when: glowShown },
+  { key: "glowBlur", label: "glow blur", min: 5, max: 300, log: true, when: glowShown },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
@@ -203,14 +211,29 @@ const YEAR_RAMP = [[0.52, 0.12, 160], [0.62, 0.15, 60]];
 const DATE_STEPS = 32;
 const rampColors = (ramp) => Array.from({ length: DATE_STEPS }, (_, i) => {
   const e = i / (DATE_STEPS - 1), [L, C, H] = ramp[0].map((v, k) => v + (ramp[1][k] - v) * e);
+  return `rgb(${oklchRgb(L, C, H).join(", ")})`;
+});
+// An OKLCH color (H in degrees) in sRGB, [r, g, b] from 0 to 255, clipped to
+// what sRGB holds.
+function oklchRgb(L, C, H) {
   const [a, b] = [C * Math.cos((H * Math.PI) / 180), C * Math.sin((H * Math.PI) / 180)];
   const [l, m, s] = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b,
     L - 0.0894841775 * a - 1.291485548 * b].map((v) => v ** 3);
   const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
-  const gamma = (c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
-  return `rgb(${rgb.map(gamma).join(", ")})`;
-});
+  return rgb.map((c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))));
+}
+// The OKLCH hue, in degrees, of a color as "#rrggbb".
+function hueOf(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+    0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return (Math.atan2(bb, a) * 180) / Math.PI;
+}
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue
 // and the cold violet. A clade with no biome holding settings.majority of its
@@ -711,7 +734,9 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
-// a0, a1 }, in screen px (the angles as on screen, the view's turn added).
+// a0, a1 }, in screen px (the angles as on screen, the view's turn added);
+// and `strokes`, its paths, by color, the rest's and what stands out's, for
+// the glow (see drawGlow). Without `ctx`, it only traces them.
 function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, near, clade = null) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
@@ -773,13 +798,14 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     const e0 = edgeAngle(t, clade, open, line, mid, false), e1 = edgeAngle(t, clade, open, line, mid, true);
     if (g >= 0 && t.ring[g] > inner) addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, e0, e1), Math.max(a, e0, e1));
   }
-  for (const [stroke, width] of [[paths, settings.lineWidth], [highlights, settings.hoverWidth]]) {
+  for (const [stroke, width] of ctx ? [[paths, settings.lineWidth], [highlights, settings.hoverWidth]] : []) {
     ctx.lineWidth = width;
     for (const [color, p] of stroke) {
       ctx.strokeStyle = color;
       ctx.stroke(p);
     }
   }
+  hits.strokes = [paths, highlights];
   return hits;
 }
 
@@ -1311,6 +1337,139 @@ let screenCounts = null;
 // in the ranks' panel, by name (null: none).
 let selected = null, focus = null, hoveredRank = null;
 
+// The glow (see settings.showGlow), as of a screen lit from behind: the
+// tree's band, from the ring its lines start on to the rim (`band`: the
+// centre on screen, X and Y, and their radii, r0 and r1, in screen px),
+// tinted behind its lines with their colors, behind all that is drawn in
+// `ctx`, as far as w × h. It tints with what the lines stand for, not with
+// their colors mixed, so that it shows no color the legend lacks: `tint`
+// gives each line color's class (see draw), a category or, with `ramp`, a
+// date's step on that ramp (see dateScale), and with `hues`, each
+// category's hue; a color it lacks (grey, black) stands for none. The
+// lines, `strokes` (see drawTree), are drawn on a grid of cells a few px
+// wide, a line's width each, class by class, and how much of each cell they
+// cover blurred (three passes of a box blur, nearly a Gaussian), glowBlur
+// wide, so that the tint shades from one part of the tree to the next: a
+// category's, the hue of the one that covers most round it; a date's, the
+// ramp's hue at the dates' mean. Its chroma, as far as the lines round it
+// agree (none where a third of them or fewer are of one category, or where
+// two thirds stand for none; less as the dates spread), so that where they are mixed it
+// goes grey, as their lines, and fainter (GLOW_GREY of its opacity where
+// grey); its lightness always GLOW_L, light enough for any line to stand out
+// on it. Its opacity, how many lines there are nearer it, GLOW_NEAR of
+// glowBlur (all where they are dense, as settings.glowOpacity, little where
+// one is alone), fading out over as far past the band's edges. The grid, drawn over the window, smooths out
+// between cells.
+const GLOW_NEAR = 0.25;
+const GLOW_L = 0.86, GLOW_C = 0.07;   // the tint's OKLCH lightness, and chroma where the lines agree
+const GLOW_GREY = 0.4;
+const glowGrid = document.createElement("canvas");
+const glowCtx = glowGrid.getContext("2d", { willReadFrequently: true });
+function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
+  // cells half the nearer blur, so it spans two of them, from 2 to 8 px
+  const blur = settings.glowBlur, near = blur * GLOW_NEAR, S = Math.max(2, Math.min(8, Math.round(near / 2)));
+  const gw = Math.ceil(w / S), gh = Math.ceil(h / S), n = gw * gh;
+  if (glowGrid.width !== gw || glowGrid.height !== gh) [glowGrid.width, glowGrid.height] = [gw, gh];
+  const g = glowCtx;
+  // the paths by class (-1: none)
+  const byClass = new Map();
+  for (const stroke of strokes) {
+    for (const [color, p] of stroke) {
+      const k = classes.get(color) ?? -1;
+      if (!byClass.has(k)) byClass.set(k, []);
+      byClass.get(k).push(p);
+    }
+  }
+  // how much of each cell the lines cover: per category, or of the dates,
+  // all of them, times their step and its square (for their mean and
+  // spread); then of none; then of any, to blur nearer
+  const K = ramp ? 3 : hues.length, NONE = K, ANY = K + 1;
+  const cover = Array.from({ length: K + 2 }, () => new Float32Array(n)), across = new Float32Array(n);
+  g.lineWidth = S;
+  for (const [k, paths] of byClass) {
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, gw, gh);
+    g.setTransform(1 / S, 0, 0, 1 / S, 0, 0);
+    for (const p of paths) g.stroke(p);
+    const px = g.getImageData(0, 0, gw, gh).data;
+    for (let i = 0; i < n; i++) {
+      const a = px[4 * i + 3] / 255;
+      if (a === 0) continue;
+      cover[ANY][i] += a;
+      if (k < 0) cover[NONE][i] += a;
+      else if (!ramp) cover[k][i] += a;
+      else {
+        cover[0][i] += a;
+        cover[1][i] += a * k;
+        cover[2][i] += a * k * k;
+      }
+    }
+  }
+  // (three passes of radius r: a standard deviation of about r cells)
+  const wide = Math.max(1, Math.round(blur / S)), close = Math.max(1, Math.round(near / S));
+  cover.forEach((v, c) => { for (let pass = 0; pass < 3; pass++) boxBlur(v, across, gw, gh, c < ANY ? wide : close); });
+  // (how far into the band a point at radius r is, 0 to 1 over `near` past its edges)
+  const fade = (d) => Math.min(1, Math.max(0, 1 + d / near));
+  const agree = (share) => Math.max(0, (3 * share - 1) / 2);
+  const image = g.createImageData(gw, gh), px = image.data;
+  for (let y = 0, i = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++, i++) {
+      const r = Math.hypot((x + 0.5) * S - band.X, (y + 0.5) * S - band.Y);
+      const alpha = Math.min(1, cover[ANY][i]) * fade(r - band.r0) * fade(band.r1 - r);
+      if (alpha <= 0) continue;
+      let hue = 0, chroma = 0;
+      if (ramp) {
+        const dated = cover[0][i], last = DATE_STEPS - 1;
+        if (dated > 0) {
+          const mean = cover[1][i] / dated, spread = Math.sqrt(Math.max(0, cover[2][i] / dated - mean * mean)) / last;
+          hue = ramp[0][2] + (ramp[1][2] - ramp[0][2]) * (mean / last);
+          chroma = agree(dated / (dated + cover[NONE][i])) * Math.max(0, 1 - 2 * spread);
+        }
+      } else {
+        let best = -1, all = cover[NONE][i];
+        for (let k = 0; k < K; k++) {
+          all += cover[k][i];
+          if (best < 0 || cover[k][i] > cover[best][i]) best = k;
+        }
+        if (all > 0 && best >= 0) [hue, chroma] = [hues[best], agree(cover[best][i] / all)];
+      }
+      const [red, green, blue] = oklchRgb(GLOW_L, GLOW_C * chroma, hue);
+      px.set([red, green, blue, 255 * alpha * (GLOW_GREY + (1 - GLOW_GREY) * chroma)], 4 * i);
+    }
+  }
+  g.putImageData(image, 0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.globalAlpha = settings.glowOpacity;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(glowGrid, 0, 0, gw * S, gh * S);
+  ctx.restore();
+}
+// One pass of a box blur 2r + 1 cells wide over v, a w × h grid, across
+// (into `across`) then down (back into v), the cells past the edges as those
+// on them.
+function boxBlur(v, across, w, h, r) {
+  const k = 1 / (2 * r + 1);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let sum = v[row] * (r + 1);
+    for (let x = 1; x <= r; x++) sum += v[row + Math.min(x, w - 1)];
+    for (let x = 0; x < w; x++) {
+      across[row + x] = sum * k;
+      sum += v[row + Math.min(x + r + 1, w - 1)] - v[row + Math.max(x - r, 0)];
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let sum = across[x] * (r + 1);
+    for (let y = 1; y <= r; y++) sum += across[Math.min(y, h - 1) * w + x];
+    for (let y = 0; y < h; y++) {
+      v[y * w + x] = sum * k;
+      sum += across[Math.min(y + r + 1, h - 1) * w + x] - across[Math.max(y - r, 0) * w + x];
+    }
+  }
+}
+
 // allRanks: every rank present; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
 // layoutOf).
 // The canvas fills the window, the panels floating over it.
@@ -1375,9 +1534,11 @@ function draw(canvas, allRanks, radii, structure) {
   }
   deepest = layout.deepest;
   const win = viewWindow(w, h, cx, cy);
-  // the branches at this zoom, walked only where some of them may show
+  // the branches at this zoom, walked only where some of them may show, for
+  // the tree or its glow
   const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
-  const branches = settings.showTree ? treeBranches(structure, flowNow, layout.openAt, pNow, seen) : null;
+  const glowing = glowShown();
+  const branches = settings.showTree || glowing ? treeBranches(structure, flowNow, layout.openAt, pNow, seen) : null;
 
   // what stands out: a rank's taxa's lines (see rankRings; none for a rank
   // hidden) or an item's lineage, and the rings they are on (see ringsOf),
@@ -1407,20 +1568,31 @@ function draw(canvas, allRanks, radii, structure) {
   // (light grey: none does; grey: no species of known biome or range), or its
   // date added or changed, or year published, on its ramp by its step among
   // the taxa's (see dateScale; grey: unknown)
-  let colorOf = null;
-  if (settings.colors === "groups") colorOf = (h) => groupColors[structure.group[h]] ?? BLACK;
-  else if (traitShown()) {
+  // (and for the glow, each color's class: a category, with its hue, or a
+  // date's step on its ramp; see drawGlow)
+  let colorOf = null, tint = null;
+  const categories = (colors) => ({ classes: new Map(colors.map((c, k) => [c, k])), hues: colors.map(hueOf) });
+  if (settings.colors === "groups") {
+    colorOf = (h) => groupColors[structure.group[h]] ?? BLACK;
+    tint = categories(GROUP_PALETTE);
+  } else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
     const { top, share } = structure.traits[kind];
     colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : MIXED_GREY);
+    tint = categories(Object.values(TRAIT_COLORS[kind]));
   } else if (dateShown()) {
     const day = structure.dates[settings.colors], { step, colors } = dateScale(settings.colors);
     colorOf = (h) => (day[h] ? colors[step[day[h]]] : OTHER_GREY);
+    tint = { classes: new Map(colors.map((c, i) => [c, i])), ramp: DATES[settings.colors].years ? YEAR_RAMP : DATE_RAMP };
   }
-  if (settings.showTree) {
+  if (settings.showTree || glowing) {
     // the root's rank hidden, its lines from the centre are left out: the
-    // others start at the first ring, leaving the middle empty
-    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, item?.h ?? null, focus?.arc === true, near, clade);
+    // others start at the first ring, leaving the middle empty. (The tree
+    // hidden, it is only traced, for its glow, and not pointed at.)
+    const inner = allRanks[0].hidden ? 1 : 0;
+    const traced = drawTree(settings.showTree ? ctx : null, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, inner, item?.h ?? null, focus?.arc === true, near, clade);
+    treeHits = settings.showTree ? traced : null;
+    if (glowing) drawGlow(ctx, traced.strokes, w, h, { X: win.X, Y: win.Y, r0: radii[inner] * R * win.k, r1: radii[radii.length - 1] * R * win.k }, tint);
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
