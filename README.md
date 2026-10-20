@@ -91,11 +91,11 @@ clicking pins the details, with links to WFO, POWO (or the curators' page) and I
 fading the rest of the tree and marking the lineage's ranks.
 The settings sit in panels on the left, in the order they apply (layout, what is shown,
 colors, major groups, ranks, spacing, style); each group and rank has a box to show or
-hide it, and clicking a rank's name selects it. On the right are the search and the
-selection: the taxon or rank pointed at, pinned or selected. Every panel folds to its title.
-The search field at the top right (or press `/`) finds a taxon by name or WFO ID as you
-type; picking one selects it, highlighting it and pinning its details, and the button
-beside the field zooms to what is selected.
+hide it, and clicking a rank's name selects it; each of these panels folds to its title.
+On the right is the search: its field (or press `/`) finds a taxon by name or WFO ID as
+you type, and picking one selects it. The field also names the taxon or rank pointed at,
+greyed, and holds the name of the one selected, its details pinned under it; beside it,
+one button zooms to what is selected, the other clears it.
 
 Tracked: scripts, `*.parquet`, the `web_` files, `pyproject.toml`, `uv.lock`, `package.json`,
 `package-lock.json`. Ignored (regenerable): the raw CSV, the download zip, `.venv/`,

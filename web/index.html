@@ -16,7 +16,7 @@
     /* the panels in two columns floating over the drawing, 14 px from the
        window's edges, one panel under another in a
        fixed order: on the left the settings, in the order they apply, on the
-       right what is looked at, the search and the selection. Between the panels the drawing shows, and takes
+       right the search, which holds what is looked at. Between the panels the drawing shows, and takes
        the pointer */
     .column {
       position: fixed; top: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px;
@@ -121,14 +121,19 @@
     /* the DOI, a link: the one part to be caught */
     .context a { color: inherit; pointer-events: auto; text-underline-offset: 2px; }
     .context a:hover { color: #000; }
-    /* the search, the first panel on the right, untitled: the field, a
-       hairline under it as the sliders' track, black while typing in, and
-       beside it the button that zooms to the taxon or rank selected (grey
-       while none is). Under the field, out to the panel's edges and not resizing it,
+    /* the search, the panel on the right, untitled: the field, a hairline
+       under it as the sliders' track, black while typing in, and beside it
+       the button that zooms to the taxon or rank selected, then the one
+       that empties the field, unselecting (each grey while it has nothing
+       to do). The field holds the name of what is selected, semibold;
+       empty, of what is pointed at, semibold and grey, else what to type
+       (see main.js). Under the field, out to the panel's edges and not resizing it,
        the taxa found, one per line, the best nearest the field, each with
        its rank in grey: the one Enter picks underlined, those left out of
-       the tree grey (see main.js), over the panels below */
-    #search .find { position: relative; }
+       the tree grey (see main.js), over what is under the field. The panel
+       shrinks to the column, what is under the field scrolling */
+    #search { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+    #search .find { position: relative; flex: none; }
     #search .field { display: flex; align-items: center; gap: 6px; }
     /* (round, grey under the pointer and darker pressed, to show it acts) */
     #search .field button {
@@ -141,10 +146,13 @@
     #search input {
       appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: 1; min-width: 0; padding: 2px 0;
       border: 0; border-bottom: 0.75px solid #999; border-radius: 0; background: none;
-      font: inherit; color: #000; outline: none;
+      font: inherit; color: #000; outline: none; text-overflow: ellipsis;
     }
     #search input:focus { border-bottom-color: #000; }
     #search input::placeholder { color: #999; }
+    #search input.held, #search input.pointing::placeholder { font-weight: 600; }
+    /* (the cross beside it empties it instead) */
+    #search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
     #search ol {
       position: absolute; left: -12px; right: -12px; top: 100%; list-style: none; margin: 0; padding: 8px 12px;
       display: flex; flex-direction: column; gap: 2px; background: #fff; z-index: 1;
@@ -155,32 +163,29 @@
     #search li .rank { flex: none; color: #999; }
     #search li.active .name, #search li:not(.out, .empty):hover .name { text-decoration: underline; text-underline-offset: 2px; }
     #search li.out, #search li.empty { color: #999; cursor: default; }
-    /* the selection, under the search: what the pointer is on in the tree
-       or the ranks, or what is selected (main.js fills it), one
-       line per detail, its label in grey before it, every line wrapping
-       within the panel; while there is nothing, a line saying how to have
-       something. Scrolling when taller than the column */
-    #inspector { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+    /* what is selected, under the field (main.js fills it), one line per
+       detail, its label in grey before it, every line wrapping within the
+       panel. Scrolling when taller than the column */
+    #inspector { flex: 0 1 auto; min-height: 0; margin-top: 8px; overflow-y: auto; }
     #inspector-lines { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 8px; color: #555; }
     /* lines wrap between words (a word broken only when wider than the
        panel), never inside a figure: a date or an ID stays whole */
     #inspector-lines > * { overflow-wrap: break-word; }
     #inspector .num { white-space: nowrap; }
-    #inspector .name { font-weight: 600; color: #000; }
+    /* a list, one item per line, as far apart as the lines */
+    #inspector .items { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+    #inspector .items > * { max-width: 100%; }
     #inspector .lineage { color: #000; }
     #inspector .published { font-style: italic; }
     #inspector .id { color: #999; }
-    /* nothing to say: a placeholder, fainter; nothing at all, the hint
-       across both columns */
+    /* nothing to say: a placeholder, fainter */
     #inspector .none { color: #bbb; }
-    #inspector .hint { grid-column: 1 / -1; color: #bbb; }
     /* each line's label before it, in grey, in a column always as wide, on
        one line, one too long (a page's site) cut short with an ellipsis */
     #inspector .label { color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    /* selected (by a click), its IDs are links, underlined, to follow */
-    /* (a link, an ID or a page, on one line, cut short with an ellipsis) */
+    /* its IDs are links, underlined, to follow, each on one line, cut short
+       with an ellipsis */
     #inspector a { color: #000; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #inspector:not(.selected) a { text-decoration: none; }
     /* the ranks, in their panel among the settings: one per line, in rank order
        from the top down (kingdom first), its box before it, the main ranks
        flush and medium, the others indented under the one before, a little
@@ -222,12 +227,17 @@
           <button type="button" id="locate" title="zoom to the selection" aria-label="zoom to the selection" disabled>
             <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="4"/><path d="M7 0.5v3 M7 10.5v3 M0.5 7h3 M10.5 7h3"/></svg>
           </button>
+          <!-- a cross: empty the field, unselecting -->
+          <button type="button" id="clear" title="clear" aria-label="empty the field and unselect" disabled>
+            <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M4 4l6 6 M10 4l-6 6"/></svg>
+          </button>
         </div>
         <ol id="search-results" hidden></ol>
       </div>
-    </div>
-    <div class="panel" id="inspector" data-title="Selection">
-      <div id="inspector-lines"></div>
+      <!-- under the field, all of what is selected (main.js fills it) -->
+      <div id="inspector" hidden>
+        <div id="inspector-lines"></div>
+      </div>
     </div>
   </div>
   <script type="module" src="main.js"></script>

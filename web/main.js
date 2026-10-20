@@ -24,9 +24,10 @@
 // bundle's) lineage from the centre, and at an arc, the arc and its
 // children's lines leaving it; a rank in the ranks' panel, its taxa's lines;
 // either, the rings they are on.
-// The search, the first panel on the right, looks the taxa up by name or WFO
-// ID, and picking one selects it (see pick); the button beside the field
-// zooms to the taxon selected (see flyTo).
+// The search, the panel on the right, looks the taxa up by name or WFO ID,
+// and picking one selects it (see pick); its field holds the name of what is
+// selected, all of it told under the field, and the buttons beside it zoom
+// to it (see flyTo) or unselect it.
 // The save button under the settings makes the current ones the defaults
 // (web/settings.json).
 
@@ -1906,22 +1907,21 @@ canvas.addEventListener("click", (e) => {
 // the line or arc nearest the pointer (see treeAt) stands for its item (not
 // while dragging; each drawing looks again, see update, as zooming moves the
 // tree under a pointer that stays put); in the ranks' panel, a rank shown.
-// What is pointed at stands out (see drawTree), and the inspector, in the
-// panel under the search, names it. Clicking it selects it: it stands out,
-// and the inspector tells all of it, its IDs linked to their pages; until a
-// click anywhere in the tree or the ranks, a double-click or Escape. While
-// something is selected, nothing else is pointed at or selected: it goes
-// first, and is unselected before another is. A taxon picked in the search, or by a link in the
-// inspector, is selected in its place (see pick).
+// What is pointed at stands out (see drawTree), and the search's field, while
+// empty, names it, greyed (see showField). Clicking it selects it: it stands
+// out, the field holds its name, and the inspector, under the field, tells
+// all of it, its IDs linked to their pages; until a click anywhere in the
+// tree or the ranks, a double-click, Escape or the cross beside the field.
+// While something is selected, nothing else is pointed at or selected: it
+// goes first, and is unselected before another is. A taxon picked in the
+// search, or by a link in the inspector, is selected in its place (see pick).
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
-foldable(inspector, inspector.dataset.title);
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
-let shown = null;     // what the inspector shows, as a key: kept while it does not change
+let shown = null;     // what the inspector shows, as a key: kept while it does not change (null: nothing)
 // where a click unselected, in screen px, or the rank row it was on: nothing
 // pointed at until the pointer is QUIET_REACH away, or on another row (null: none)
 let quiet = null;
 const QUIET_REACH = 4;   // px
-const HINT = "point at the tree or a rank, or search for a name";
 canvas.addEventListener("pointermove", (e) => {
   pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
   if (quiet && (quiet.x === undefined || Math.hypot(e.clientX - quiet.x, e.clientY - quiet.y) > QUIET_REACH)) quiet = null;
@@ -1945,8 +1945,10 @@ function taxon(x, arc, clade = false) {
 // rank, or the same item drawn, by its arc or not
 const same = (a, b) => a === b || (a !== null && b !== null
   && (a.rank !== undefined ? a.rank === b.rank : a.hit.h === b.hit?.h && a.arc === b.arc));
+// (the field giving up what is typed for it: see showField)
 function select(thing) {
   selected = thing;
+  typing = false;
   pointAt();
   update();
 }
@@ -1980,27 +1982,26 @@ function pointAt() {
   // (a copy, as the taxon selected changes its hit with the zoom)
   focus = now && { ...now };
   if (changed) update();
-  // all of what is selected, only the title of what is pointed at
-  const full = now !== null && now === selected;
-  inspector.classList.toggle("selected", full);
+  // A rank shown, or a taxon: the one picked in the search (even while in a
+  // bundle) or clicked, or pointed at, or for a run, its node (-1: none);
+  // when the line drawn is a bundle, what that line stands for (see drawnAs;
+  // else its own line).
   const rank = now?.rank === undefined ? undefined : presentRanks(data).find((r) => r.name === now.rank && r.index !== undefined);
-  // (nothing: how to have something)
-  if (!rank && !now?.hit) {
-    if (shown !== HINT) inspectorLines.replaceChildren(Object.assign(document.createElement("div"), { className: "hint", textContent: HINT }));
-    shown = HINT;
-    return;
-  }
-  // A taxon: the one picked in the search (even while in a bundle) or
-  // clicked, or pointed at, or for a run, its node; when the line drawn is a
-  // bundle, what that line stands for (see drawnAs; else its own line).
-  const t = structure, n = t.ring.length, { h, bundle } = now.hit ?? {};
-  let x = rank ? -1 : now.x;
+  const t = structure, n = t.ring.length, { h, bundle } = now?.hit ?? {};
+  let x = rank || !now?.hit ? -1 : now.x;
   while (x >= n) x = t.outer[x];
-  // (a rank's on the tree, its taxa on screen as they were drawn)
-  const key = rank ? `${rank.name} ${structureOf} ${full} ${screenCounts?.[rank.index]}`
-    : `${x} ${h} ${full} ${bundle}`;
+  // its name in the field: what is selected held, what is pointed at greyed
+  const full = now !== null && now === selected, name = rank ? rank.name : x >= 0 ? field(x, 0) : "";
+  [held, hint] = full ? [name, ""] : ["", name];
+  showField();
+  // under it, all of what is selected (a rank's on the tree, its taxa on
+  // screen as they were drawn); nothing while it is only pointed at
+  const key = !full || (!rank && x < 0) ? null
+    : rank ? `${rank.name} ${structureOf} ${screenCounts?.[rank.index]}` : `${x} ${h} ${bundle}`;
   if (key === shown) return;
   shown = key;
+  inspector.hidden = key === null;
+  if (key === null) return inspectorLines.replaceChildren();
   // each line its label, then its text (two cells of the inspector's grid)
   const cells = [];
   const lines = (list) => {
@@ -2015,18 +2016,17 @@ function pointAt() {
         return a;
       };
       let value;
-      // a list of links, [name, page or row] each: in a row, set apart by dots
+      // a list, one item per line, each its text, or [text, page or row] linked
       if (Array.isArray(text)) {
         value = document.createElement("div");
-        text.forEach(([name, page], i) => value.append(...(i ? [" · "] : []), link(name, page)));
+        value.append(...text.map((item) => (Array.isArray(item) ? link(...item) : setText(document.createElement("div"), item))));
       } else value = href ? link(text, href) : setText(document.createElement("div"), text);
       value.className = className;
+      if (Array.isArray(text)) value.classList.add("items");
       cells.push(Object.assign(document.createElement("div"), { textContent: label, className: "label" }), value);
     }
   };
-  // (only pointed at: its title alone, the first line; all once clicked)
-  const all = rank ? rankLines(rank) : taxonLines(x, bundle || h !== x ? drawnAs(x, h) : "its own line");
-  lines(full ? all : all.slice(0, 1));
+  lines(rank ? rankLines(rank) : taxonLines(x, bundle || h !== x ? drawnAs(x, h) : "its own line"));
   inspectorLines.replaceChildren(...cells);
 }
 
@@ -2035,18 +2035,35 @@ function pointAt() {
 // those that hold it anywhere, coarser ranks and then larger clades first
 // within each (see findTaxa); or, for a whole WFO ID, its taxon. Picking one,
 // by a click or Enter (the arrow keys move between them), selects it (see
-// pick); the button beside the field then flies to it (see flyTo), as to any
-// taxon or rank selected. A taxon left out of the tree, its rank or major group hidden, is
-// listed greyed, not to be picked. "/" goes to the field, Escape empties it,
-// or leaves it when empty.
+// pick). A taxon left out of the tree, its rank or major group hidden, is
+// listed greyed, not to be picked. The field holds the name of what is
+// selected, as of any taxon or rank selected, all of it marked as the field
+// is entered, for what is typed to replace it, and back when what is typed
+// is given up; empty, it names what is pointed at, greyed. The buttons beside
+// it fly to what is selected (see flyTo), and empty the field, unselecting.
+// "/" goes to the field; Escape undoes what is typed, else unselects, else
+// leaves the field.
 const SEARCH_LIMIT = 12;   // taxa listed at most
 const searchInput = document.getElementById("search-input"), searchList = document.getElementById("search-results");
-const locate = document.getElementById("locate");
+const locate = document.getElementById("locate"), clear = document.getElementById("clear");
 let lowerNames = null;     // every row's name in lower case, for matching (made at the first search)
 let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
+// the name of what is selected and of what is pointed at, for the field ("":
+// none, see pointAt); whether the field holds what is typed in it instead
+let held = "", hint = "", typing = false;
 // (the field waits for the names, see `names`)
 function searchReady() {
-  Object.assign(searchInput, { disabled: false, placeholder: "Search a name or WFO ID" });
+  searchInput.disabled = false;
+}
+// The field: what is typed in it, else the name held; empty, the name
+// pointed at, greyed, else what to type in it.
+function showField() {
+  if (!typing && searchInput.value !== held) searchInput.value = held;
+  searchInput.classList.toggle("held", !typing && held !== "");
+  searchInput.classList.toggle("pointing", hint !== "");
+  const placeholder = hint || (names ? "Search a name or WFO ID" : "loading names…");
+  if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder;
+  clear.disabled = !searchInput.value && selected === null;
 }
 // The rows matching `query`, best first, at most SEARCH_LIMIT: none for less
 // than two letters, or before the names have loaded.
@@ -2079,7 +2096,8 @@ function findTaxa(query) {
   return best.map((m) => m.x);
 }
 // List `results`, each with its rank, `active` marked; "no taxa found" when
-// the text finds none; nothing while the text is too short.
+// the text typed finds none; nothing while it is too short, or the field
+// holds a name.
 function showResults() {
   const items = results.map((x, i) => {
     const out = structure.ring[x] < 0, li = document.createElement("li");
@@ -2091,7 +2109,7 @@ function showResults() {
     if (!out) li.addEventListener("pointerdown", (e) => { e.preventDefault(); pick(x); });
     return li;
   });
-  if (!items.length && names && searchInput.value.trim().length >= 2) {
+  if (!items.length && names && typing && searchInput.value.trim().length >= 2) {
     items.push(Object.assign(document.createElement("li"), { className: "empty", textContent: "no taxa found" }));
   }
   searchList.replaceChildren(...items);
@@ -2106,13 +2124,34 @@ function nextResult(from, step) {
   return -1;
 }
 function searchAgain() {
-  results = findTaxa(searchInput.value);
+  results = typing ? findTaxa(searchInput.value) : [];
   active = nextResult(0, 1);
   showResults();
 }
-searchInput.addEventListener("input", searchAgain);
-searchInput.addEventListener("focus", searchAgain);
-searchInput.addEventListener("blur", () => (searchList.hidden = true));
+searchInput.addEventListener("input", () => {
+  typing = true;
+  showField();
+  searchAgain();
+});
+// (entered by a press, the field is marked once it is let go: the press
+// places the caret, unless it dragged over some of the name)
+let entering = false;
+searchInput.addEventListener("mousedown", () => (entering = document.activeElement !== searchInput));
+searchInput.addEventListener("click", () => {
+  if (entering && !typing && searchInput.selectionStart === searchInput.selectionEnd) searchInput.select();
+  entering = false;
+});
+searchInput.addEventListener("focus", () => {
+  if (!typing) searchInput.select();
+  searchAgain();
+});
+searchInput.addEventListener("blur", () => {
+  searchList.hidden = true;
+  if (typing && selected !== null) {
+    typing = false;
+    showField();
+  }
+});
 searchInput.addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
@@ -2122,13 +2161,21 @@ searchInput.addEventListener("keydown", (e) => {
     showResults();
   } else if (e.key === "Enter" && active >= 0) pick(results[active]);
   else if (e.key === "Escape") {
-    // (not to unselect as well)
+    // (not to unselect as well, as Escape does elsewhere, nor to empty the
+    // field, as it does in a search field)
     e.stopPropagation();
-    if (searchInput.value) {
-      searchInput.value = "";
+    e.preventDefault();
+    if (searchInput.value !== held) {
+      typing = false;
+      showField();
       searchAgain();
-    } else searchInput.blur();
+    } else if (selected !== null) select(null);
+    else searchInput.blur();
   }
+});
+clear.addEventListener("click", () => {
+  select(null);
+  searchInput.focus();
 });
 window.addEventListener("keydown", (e) => {
   if (e.key === "/" && document.activeElement !== searchInput && !searchInput.disabled) {
@@ -2408,9 +2455,10 @@ function treeAt(x, y) {
 }
 
 // What the inspector says of taxon h, one line each, [label, text, class,
-// link (if any)], those that fit on one first: its name and authorship; its
-// WFO ID, linked; its pages elsewhere, IPNI's and POWO's (or a checklist's),
-// as links ([name, page] each); its rank, its status only when not Valid,
+// link (if any)], the text a list for one item per line, each its text or
+// [text, page] linked, those that fit on one first: its authorship (its name in
+// the search's field, see pointAt); its WFO ID, linked; its pages elsewhere, IPNI's and POWO's (or a checklist's),
+// as links; its rank, its status only when not Valid,
 // as nearly all are; the year its name was published (see web_export.py);
 // when WFO added and last changed it; `as`, what the
 // line drawn for it stands for. Then its lineage, the shown taxa it is in,
@@ -2429,9 +2477,9 @@ function taxonLines(h, as) {
   const lineage = (x) => {
     const path = [];
     for (let g = x; g >= 0; g = t.outer[g]) if (g < n) path.push(field(g, 0));
-    return path.reverse().join(" › ");
+    return path.reverse().filter(Boolean);
   };
-  lines.push(["name", [field(h, 0), field(h, 2)].filter(Boolean).join(" "), "name"]);
+  lines.push(["authorship", field(h, 2), ""]);
   // its WFO ID, linking to WFO's page; then its pages elsewhere, each
   // named: IPNI's (by the IPNI ID), and the one WFO refers to, Kew's Plants
   // of the World Online for most (by the IPNI ID too) or a checklist's site
@@ -2445,21 +2493,21 @@ function taxonLines(h, as) {
   }
   lines.push(["links", links, ""]);
   const named = inf.statuses[status[h]];
-  lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean).join(" · "), ""]);
+  lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean), ""]);
   lines.push(["year", data.year[h] ? String(data.year[h]) : "", "id"]);
   lines.push(["added", date(data.created[h]), "id"]);
   lines.push(["changed", date(data.modified[h]), "id"]);
   // (what the line drawn for it stands for, see pointAt)
   lines.push(["drawn as", as, ""]);
   // then those that can take more than a line
-  lines.push(["lineage", t.outer[h] >= 0 ? lineage(t.outer[h]) : "", "lineage"]);
+  lines.push(["lineage", t.outer[h] >= 0 ? lineage(t.outer[h]) : [], "lineage"]);
   const below = t.end[h] - h - 1, kids = t.first[h + 1] - t.first[h], counts = [];
   if (below > 0) {
     counts.push(`${num(n_species[h])} species`, plural(n_leaves[h], "tip", "tips"), plural(below, "taxon", "taxa") + " below");
   }
   if (kids > 0) counts.push(plural(kids, "child", "children") + " shown");
   if (n_synonyms[h] > 0) counts.push(plural(n_synonyms[h], "synonym", "synonyms"));
-  lines.push(["counts", counts.join(" · "), "counts"]);
+  lines.push(["counts", counts, "counts"]);
   lines.push(["biome", traitLine("biomes", h), ""]);
   lines.push(["continents", traitLine("continents", h), ""]);
   lines.push(["published", field(h, 3), "published"]);
@@ -2468,7 +2516,8 @@ function taxonLines(h, as) {
 }
 
 // What the inspector says of a rank shown (see presentRanks), one line each
-// as of a taxon (see taxonLines): its name; its taxa in the tree, of WFO's;
+// as of a taxon (see taxonLines; its name in the search's field): its taxa
+// in the tree, of WFO's;
 // those on screen (see onScreen); their major groups, most first, each with
 // its share, the first three and how many more; their children shown, the
 // median and the most, whose; the largest, by tips in the tree, the first
@@ -2510,28 +2559,29 @@ function rankLines(rank) {
   }
   const { groups, median, mostKids, mostOf, largest, dates } = stats;
   const day = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
-  const lines = [["rank", rank.name, "name"]];
+  const lines = [];
   lines.push(["taxa", taxa.length === rank.count ? `${num(taxa.length)} in the tree, all of WFO's`
     : `${num(taxa.length)} in the tree, of ${num(rank.count)} in WFO`, "counts"]);
   lines.push(["on screen", screenCounts ? num(screenCounts[k]) : "", "counts"]);
   const order = [...groups.keys()].filter((g) => groups[g] > 0).sort((a, b) => groups[b] - groups[a]);
   const share = (g) => `${g === inf.no_group ? "no group" : inf.groups[g]} ${Math.round((100 * groups[g]) / taxa.length)}%`;
-  lines.push(["groups", [...order.slice(0, 3).map(share), ...(order.length > 3 ? [`${order.length - 3} more`] : [])].join(" · "), ""]);
-  lines.push(["children", mostKids ? `median ${num(median)} · most ${num(mostKids)}, ${field(mostOf, 0)}` : "", "counts"]);
+  lines.push(["groups", [...order.slice(0, 3).map(share), ...(order.length > 3 ? [`${order.length - 3} more`] : [])], ""]);
+  lines.push(["children", mostKids ? [`median ${num(median)}`, `most ${num(mostKids)}, ${field(mostOf, 0)}`] : [], "counts"]);
   lines.push(["largest", largest.filter((x) => t.tips[x] > 1).map((x) => [`${field(x, 0) || "–"} (${num(t.tips[x])})`, x]), "lineage"]);
   for (const [label, kind] of [["year", "published"], ["added", "added"], ["changed", "changed"]]) {
     const known = dates[kind], as = DATES[kind].years ? String : day;
-    lines.push([label, known.length ? `${as(known[0])} – ${as(known[known.length - 1])}, median ${as(known[known.length >> 1])}` : "", "id"]);
+    lines.push([label, known.length ? [`${as(known[0])} – ${as(known[known.length - 1])}`, `median ${as(known[known.length >> 1])}`] : [], "id"]);
   }
   return lines;
 }
 
 // The values of TRAITS[kind] of item h's species (see speciesTallies), most
 // first, each with its share of the species with any, the first three and
-// how many more, then how many species have any: "wet tropical 72% ·
-// temperate 20% · 1 more, of 1,234 species" (with a mask, a species counted
-// in each of its own, the shares may add up to more than 100%). A single
-// species, its own; a taxon below one, its species'; "" for none.
+// how many more, then how many species have any, one item each (see
+// taxonLines): "wet tropical 72%", "temperate 20%", "1 more, of 1,234
+// species" (with a mask, a species counted in each of its own, the shares
+// may add up to more than 100%). A single species, its own; a taxon below
+// one, its species'; none for none.
 function traitLine(kind, h) {
   const { inf } = data, K = inf[kind].length, t = structure, n = t.ring.length, { mask, column } = TRAITS[kind];
   const { counts, total } = speciesTallies(data, kind), tally = new Uint32Array(K);
@@ -2548,10 +2598,9 @@ function traitLine(kind, h) {
     for (let k = 0; k < K; k++) if (mask ? (own >> k) & 1 : own === k) tally[k] = 1;
   }
   const order = [...tally.keys()].filter((k) => tally[k] > 0).sort((a, b) => tally[b] - tally[a]);
-  if (all <= 1) return order.map((k) => inf[kind][k]).join(", ");
+  if (all <= 1) return order.map((k) => inf[kind][k]);
   const share = (k) => `${inf[kind][k]} ${Math.round((100 * tally[k]) / all)}%`;
-  const more = order.length > 3 ? [`${order.length - 3} more`] : [];
-  return `${[...order.slice(0, 3).map(share), ...more].join(" · ")}, of ${num(all)} species`;
+  return [...order.slice(0, 3).map(share), `${order.length > 3 ? `${order.length - 3} more, ` : ""}of ${num(all)} species`];
 }
 
 // Field i of node x's line in web_txt.txt.gz (see web_export.py): 0 its
