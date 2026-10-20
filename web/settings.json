@@ -12,7 +12,12 @@
   "markOpacity": 0.4,
   "hiddenRanks": [],
   "showRoot": false,
-  "hiddenGroups": [],
-  "colors": "added",
-  "majority": 0.5
+  "hiddenGroups": [
+    "Angiosperms"
+  ],
+  "colors": "groups",
+  "majority": 0.5,
+  "showGlow": true,
+  "glowOpacity": 1,
+  "glowBlur": 60
 }
