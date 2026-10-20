@@ -1626,7 +1626,9 @@ try {
 } catch {}
 // Give `panel` its title, which folds the panel to it, or unfolds it, when
 // clicked, as the sign after it does; folded at first with `folded`, unless
-// the viewer last left it otherwise.
+// the viewer last left it otherwise. Unfolding it folds the others in its
+// column, so that one is open at a time.
+const foldings = new Map();   // each foldable panel → how to fold it (true) or unfold it
 function foldable(panel, title, folded = false) {
   const header = document.createElement("header");
   const fold = Object.assign(document.createElement("button"), { type: "button", className: "fold" });
@@ -1636,11 +1638,16 @@ function foldable(panel, title, folded = false) {
     fold.textContent = folded ? "+" : "−";
     fold.setAttribute("aria-expanded", String(!folded));
     fold.title = folded ? `show ${title.toLowerCase()}` : `hide ${title.toLowerCase()}`;
+    folds[title] = folded;
   };
   set(folds[title] ?? folded);
+  foldings.set(panel, set);
   header.addEventListener("click", () => {
-    set(!panel.classList.contains("folded"));
-    folds[title] = panel.classList.contains("folded");
+    const opening = panel.classList.contains("folded");
+    if (opening) {
+      for (const [other, fold] of foldings) if (other !== panel && other.parentElement === panel.parentElement) fold(true);
+    }
+    set(!opening);
     try { localStorage.setItem(FOLDS, JSON.stringify(folds)); } catch {}
   });
   panel.prepend(header);
