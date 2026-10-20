@@ -198,8 +198,10 @@
     #ranks li.main { font-weight: 500; }
     #ranks li:not(.main) .name { padding-left: 5px; }
     #ranks li.hidden { color: #999; }
-    #ranks li:not(.hidden):hover .name, #ranks li.selected:not(.hidden) .name { text-decoration: underline; text-underline-offset: 2px; }
+    #ranks:not(.locked) li:not(.hidden):hover .name, #ranks li.selected:not(.hidden) .name { text-decoration: underline; text-underline-offset: 2px; }
     #ranks li.hidden { cursor: default; }
+    /* (while something is selected, or just unselected, the other ranks wait: see main.js) */
+    #ranks.locked li:not(.selected) { cursor: default; }
   </style>
 </head>
 <body>

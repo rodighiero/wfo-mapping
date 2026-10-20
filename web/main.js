@@ -701,7 +701,9 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // the item `hovered` (null: none), its line and those of the items it is in
 // and, on each one's ring, the arc from that line to the next one out; with
 // `arc` (by its arc), its own arc too and its children's lines, one level
-// out; nothing else it holds. Or the rank `near` (see rankRings; null: none), the
+// out; nothing else it holds, unless `clade` (a bundle selected, null:
+// none), all the lines and arcs drawn inside that item, as the zoom opens
+// it (a run's, open, on its node's ring). Or the rank `near` (see rankRings; null: none), the
 // lines of its taxa, each from its parent's ring to its own (in a bundle,
 // that stretch of the bundle's line, for the first one in it), and their
 // arcs.
@@ -709,10 +711,11 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added).
-function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, near) {
+function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, near, clade = null) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
+  const inside = clade === null ? () => false : insideOf(t, clade);
   const colorFor = (h) => (colorOf ? colorOf(h) : BLACK);
   const into = (stroke, color) => {
     if (!stroke.has(color)) stroke.set(color, new Path2D());
@@ -722,7 +725,7 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   for (const [ring, from, to, h] of arcs) {
     const r = radii[ring] * R;
     const ofRank = near && t.rank[h] === near.k;
-    if (addArc(into((arc && h === hovered) || ofRank ? highlights : paths, colorFor(h)), win, r, from, to)) {
+    if (addArc(into((arc && h === hovered) || ofRank || inside(h) ? highlights : paths, colorFor(h)), win, r, from, to)) {
       hits.arcs.push({ h, arc: true, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
   }
@@ -731,7 +734,7 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
     const color = colorFor(h);
-    const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) ? highlights : paths, color);
+    const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) || inside(h) ? highlights : paths, color);
     win.moveTo(p, r0, a);
     win.lineTo(p, r1, a);
     if (near && near.to[h] !== RANK_NONE) {
@@ -762,6 +765,13 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
     out = a;
   }
+  // a run selected, open: on its node's ring, the arc from the node's line
+  // across the run's outermost lines (see edgeAngle)
+  if (clade !== null && clade >= n && open(clade)) {
+    const g = parentNode(t, clade), a = line[g];
+    const e0 = edgeAngle(t, clade, open, line, mid, false), e1 = edgeAngle(t, clade, open, line, mid, true);
+    if (g >= 0 && t.ring[g] > inner) addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, e0, e1), Math.max(a, e0, e1));
+  }
   for (const [stroke, width] of [[paths, settings.lineWidth], [highlights, settings.hoverWidth]]) {
     ctx.lineWidth = width;
     for (const [color, p] of stroke) {
@@ -772,17 +782,48 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   return hits;
 }
 
+// The angle of the first (or with `last`, the last) line drawn among item
+// h's halves, open: down its first (last) halves while open, an open node's
+// line or a bundle's middle.
+function edgeAngle(t, h, open, line, mid, last) {
+  let g = h;
+  while (g >= t.ring.length && open(g)) g = last && t.hi[g] >= 0 ? t.hi[g] : t.lo[g];
+  if (g === h) return mid[h];
+  return g < t.ring.length && open(g) ? line[g] : mid[g];
+}
+
 // The rings of the taxa on the way to item h, 1 each: its own (a node's)
 // and those of the nodes it is in, and, h not open among the first p items
 // of the order (see treeOrder), a bundle, the deepest ring its line reaches;
 // with `lines` (its arc pointed at: the lines drawn, see treeBranches), the
-// rings its children's lines end on too; none for null.
-function ringsOf(t, h, openAt, p, lines) {
+// rings its children's lines end on too, or with `clade` (see drawTree),
+// those of the lines drawn inside it; none for null.
+function ringsOf(t, h, openAt, p, lines, clade = null) {
   const on = new Uint8Array(t.rings), n = t.ring.length;
   for (let g = h ?? -1; g >= 0; g = t.outer[g]) if (g < n) on[t.ring[g]] = 1;
   if (h !== null && openAt[h] >= p) on[t.maxRing[h]] = 1;
-  if (h !== null && lines) for (const [, , to, x] of lines) if (parentNode(t, x) === h) on[to] = 1;
+  if (h !== null && lines) {
+    const inside = clade === null ? null : insideOf(t, clade);
+    for (const [, , to, x] of lines) if (inside ? inside(x) : parentNode(t, x) === h) on[to] = 1;
+  }
   return on;
+}
+// Whether item h is item s or inside it, through the items it is in;
+// worked out once per item, kept for the last s asked, on the tree.
+function insideOf(t, s) {
+  if (t.inside?.s !== s) t.inside = { s, memo: new Uint8Array(t.lo.length) };   // 0: not yet, 1: in, 2: out
+  const { memo } = t.inside, path = [];
+  return (h) => {
+    let g = h;
+    while (g >= 0 && g !== s && !memo[g]) {
+      path.push(g);
+      g = t.outer[g];
+    }
+    const v = g === s || memo[g] === 1 ? 1 : 2;
+    while (path.length) memo[path.pop()] = v;
+    if (h === s) memo[h] = 1;
+    return memo[h] === 1;
+  };
 }
 
 // The node item h is a child of, through the runs it is in (-1: none, the root).
@@ -1342,7 +1383,8 @@ function draw(canvas, allRanks, radii, structure) {
   // which stand out too, 1 each
   const k = focus?.rank === undefined ? null : allRanks.find((rank) => rank.name === focus.rank)?.index ?? null;
   const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
-  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, layout.openAt, pNow, focus?.arc ? branches?.lines : null);
+  const clade = focus?.clade ? focus.x : null;
+  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, layout.openAt, pNow, focus?.arc || clade !== null ? branches?.lines : null, clade);
   // a ring's color, black at its opacity, marked or not; either, the lines'
   // width
   const rankColor = (mark) => `rgba(0, 0, 0, ${mark === 1 ? settings.markOpacity : settings.ringOpacity})`;
@@ -1377,7 +1419,7 @@ function draw(canvas, allRanks, radii, structure) {
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
-    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, item?.h ?? null, focus?.arc === true, near);
+    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, item?.h ?? null, focus?.arc === true, near, clade);
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
@@ -1687,7 +1729,7 @@ const update = () => {
     // major group hidden)
     if (key !== structureOf) {
       [structure, structureOf, focus, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
-      if (selected?.hit) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.arc) : null;
+      if (selected?.hit) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.arc, selected.clade) : null;
     }
     const radii = ringRadii(allRanks, structure.rings);
     draw(canvas, allRanks, radii, structure);
@@ -1772,6 +1814,7 @@ const shownRankOf = (e) => {
 function pointRank(name) {
   if (name === hoveredRank) return;
   hoveredRank = name;
+  if (quiet && quiet.rank !== name) quiet = null;
   pointAt();
 }
 rankList.addEventListener("pointerover", (e) => pointRank(shownRankOf(e)));
@@ -1864,17 +1907,24 @@ canvas.addEventListener("click", (e) => {
 // while dragging; each drawing looks again, see update, as zooming moves the
 // tree under a pointer that stays put); in the ranks' panel, a rank shown.
 // What is pointed at stands out (see drawTree), and the inspector, in the
-// panel under the search, names it. Clicking it selects it: it stands out
-// still while nothing else is pointed at, and the inspector tells all of it, its IDs linked to their pages; until a
-// click on it again or on nothing in the tree, a double-click or Escape. A
-// taxon picked in the search is selected too (see pick).
+// panel under the search, names it. Clicking it selects it: it stands out,
+// and the inspector tells all of it, its IDs linked to their pages; until a
+// click anywhere in the tree or the ranks, a double-click or Escape. While
+// something is selected, nothing else is pointed at or selected: it goes
+// first, and is unselected before another is. A taxon picked in the search, or by a link in the
+// inspector, is selected in its place (see pick).
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
 foldable(inspector, inspector.dataset.title);
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
 let shown = null;     // what the inspector shows, as a key: kept while it does not change
+// where a click unselected, in screen px, or the rank row it was on: nothing
+// pointed at until the pointer is QUIET_REACH away, or on another row (null: none)
+let quiet = null;
+const QUIET_REACH = 4;   // px
 const HINT = "point at the tree or a rank, or search for a name";
 canvas.addEventListener("pointermove", (e) => {
   pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
+  if (quiet && (quiet.x === undefined || Math.hypot(e.clientX - quiet.x, e.clientY - quiet.y) > QUIET_REACH)) quiet = null;
   pointAt();
 });
 canvas.addEventListener("pointerleave", () => {
@@ -1885,9 +1935,11 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") select(null);
 });
 // Taxon x of the tree, by its arc or not, to select (see `selected`), with
-// its node, the taxon kept when the tree is built again (see update).
-function taxon(x, arc) {
-  return { x, node: x < structure.ring.length ? x : parentNode(structure, x), hit: drawnHit(x), arc };
+// its node, the taxon kept when the tree is built again (see update); with
+// `clade`, as a bundle was clicked, standing for all it holds, as the zoom
+// opens it (see drawTree).
+function taxon(x, arc, clade = false) {
+  return { x, node: x < structure.ring.length ? x : parentNode(structure, x), hit: drawnHit(x), arc, clade };
 }
 // whether a and b, as `selected`, are the same (both null too): the same
 // rank, or the same item drawn, by its arc or not
@@ -1898,13 +1950,18 @@ function select(thing) {
   pointAt();
   update();
 }
-// (what is selected already: nothing)
-const toggle = (thing) => select(same(thing, selected) ? null : thing);
+// (while something is selected, any click unselects it, whatever is there,
+// and nothing is pointed at until the pointer moves on: see `quiet`)
+function toggle(thing) {
+  if (selected === null) return select(thing);
+  quiet = pointer ? { ...pointer } : { rank: hoveredRank };
+  select(null);
+}
 // a click at (x, y): select the item there, by its line or its arc
 function selectAt(x, y) {
   const hit = treeAt(x, y);
   pointer = { x, y };
-  toggle(hit && taxon(hit.h, hit.arc === true));
+  toggle(hit && taxon(hit.h, hit.arc === true, hit.bundle === true));
 }
 function pointAt() {
   // (what is drawn for the taxon selected now, as the zoom opens bundles or
@@ -1913,10 +1970,12 @@ function pointAt() {
   locate.disabled = !(selected?.hit || selected?.rank !== undefined);
   // what is under the pointer, looked for once, which a click acts on
   const under = pointer ? treeAt(pointer.x, pointer.y) : null;
-  canvas.style.cursor = under ? "pointer" : "";
-  // what stands out: what is pointed at, else what is selected
-  const pointed = hoveredRank !== null ? { rank: hoveredRank } : under && { x: under.h, hit: under, arc: under.arc === true };
-  const now = pointed && !same(pointed, selected) ? pointed : selected;
+  // what stands out: what is selected, else what is pointed at
+  const pointed = quiet ? null : hoveredRank !== null ? { rank: hoveredRank } : under && { x: under.h, hit: under, arc: under.arc === true, clade: under.bundle === true };
+  const now = selected ?? pointed;
+  // (a click selects what is pointed at while nothing is selected)
+  canvas.style.cursor = under && selected === null && !quiet ? "pointer" : "";
+  rankList.classList.toggle("locked", selected !== null || quiet !== null);
   const changed = !same(now, focus);
   // (a copy, as the taxon selected changes its hit with the zoom)
   focus = now && { ...now };
@@ -2148,7 +2207,7 @@ function flyTo(thing) {
   let boxAt;
   if (x >= 0) {
     // (x's angle on screen, the same all the way, see flyPlace and anchorTurn)
-    boxAt = pathBox(layout, x, drawnAngle(layout, drawnHit(x).h) + view.rot, radii);
+    boxAt = pathBox(layout, x, drawnAngle(layout, drawnHit(x).h) + view.rot, radii, thing.clade);
   } else {
     const rank = presentRanks(data).find((r) => r.name === thing.rank && r.index !== undefined);
     if (!rank) return;
@@ -2191,9 +2250,10 @@ function boxArc(b, r, a, c, ox, oy) {
 // where its lines start), at angle A (see flyTo): each item open on the way,
 // its line in from the ring it starts from and the arc from it to the next,
 // and the line drawn for x (its own, or its bundle's) out to x's ring; from
-// the first item whose line is drawn (see settings.showRoot). Each flow
-// worked out once.
-function pathBox(layout, x, A, radii) {
+// the first item whose line is drawn (see settings.showRoot); with `clade`
+// (a bundle selected), its sector too, out to its deepest ring, or, still in
+// a bundle, its line out there. Each flow worked out once.
+function pathBox(layout, x, A, radii, clade = false) {
   const t = structure, n = t.ring.length, items = t.lo.length, F = Float64Array, { openAt } = layout;
   const into = { wt: new F(items), a0: new F(items), a1: new F(items), mid: new F(items), edge0: new F(items),
     edge1: new F(items), line: new F(n) };
@@ -2227,6 +2287,11 @@ function pathBox(layout, x, A, radii) {
       boxArc(b, r, a, c, ox, oy);
     }
     radial(at(t.from[d]), rx, A);
+    if (clade) {
+      const r1 = at(t.maxRing[x]);
+      if (d === x || openAt[x] < p) for (const r of [rx, r1]) boxArc(b, r, flow.a0[x] + turn, flow.a1[x] + turn, ox, oy);
+      else radial(rx, r1, A);
+    }
     // (a point alone, x's line hidden: from the centre)
     if (b.x1 - b.x0 < 1e-9 && b.y1 - b.y0 < 1e-9) boxAdd(b, -ox, -oy);
     boxes.set(p, b);
