@@ -19,10 +19,11 @@
 // are shown by ticking them in the ranks' panel among them; each change
 // redraws the page.
 // Taxa and ranks alike, pointing at one makes it stand out and names it,
-// clicking it selects it, the rest of the tree faded, and tells all of it
-// (see pointAt): a line or arc, its taxon's (or bundle's) lineage from the
-// centre, and at an arc, the arc and its children's lines leaving it; a
-// rank in the ranks' panel, its taxa's lines; either, the rings they are on.
+// clicking it selects it, standing out until something else is pointed at,
+// and tells all of it (see pointAt): a line or arc, its taxon's (or
+// bundle's) lineage from the centre, and at an arc, the arc and its
+// children's lines leaving it; a rank in the ranks' panel, its taxa's lines;
+// either, the rings they are on.
 // The search, the first panel on the right, looks the taxa up by name or WFO
 // ID, and picking one selects it (see pick); the button beside the field
 // zooms to the taxon selected (see flyTo).
@@ -45,7 +46,6 @@ const settings = {
   layout: "ranks",      // where the taxa sit: one of LAYOUTS
   lineWidth: 0.3,       // px, every line: the tree's and the rings, highlighted or not
   hoverWidth: 1.6,      // px, the lines of what is pointed at or selected (see pointAt)
-  fadeOpacity: 0.6,     // of the tree's other lines while something is selected, and of the rings marked (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   lineGap: 4,           // px, the room each line drawn has, at its end (see treeRoom)
@@ -53,6 +53,7 @@ const settings = {
   showTree: true,       // the tree layer: the dendrogram's lines and arcs
   showRanks: true,      // the ranks layer: the rings
   ringOpacity: 0.2,     // of the rings, black (0: invisible)
+  markOpacity: 0.6,     // of the rings marked, those of what stands out (see pointAt)
   hiddenRanks: new Set(),   // ranks left out of the tree
   showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
@@ -168,8 +169,8 @@ const CONTROLS = [
   { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.1, when: () => settings.layout === "ranks" },
   { section: "Style", folded: true, key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
   { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
-  { key: "fadeOpacity", label: "faded opacity", min: 0, max: 1, step: 0.01 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
+  { key: "markOpacity", label: "marked ring opacity", min: 0, max: 1, step: 0.01 },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
@@ -696,12 +697,11 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // distances from the centre and each arc to its angles (see addArc). Lines
 // start no further in than the ring `inner`. `flow`, where each item's line
 // is (see treeFlow), and `open`, whether an item is open (see treeBranches).
-// What stands out (see pointAt) is stroked over the rest, hoverWidth wide,
-// the rest faded to fadeOpacity with `fade` (something selected): the item
-// `hovered` (null: none), its line and those of the items it is in and, on
-// each one's ring, the arc from that line to the next one out; with `arc`
-// (by its arc), its own arc too and its children's lines, one level out;
-// nothing else it holds. Or the rank `near` (see rankRings; null: none), the
+// What stands out (see pointAt) is stroked over the rest, hoverWidth wide:
+// the item `hovered` (null: none), its line and those of the items it is in
+// and, on each one's ring, the arc from that line to the next one out; with
+// `arc` (by its arc), its own arc too and its children's lines, one level
+// out; nothing else it holds. Or the rank `near` (see rankRings; null: none), the
 // lines of its taxa, each from its parent's ring to its own (in a bundle,
 // that stretch of the bundle's line, for the first one in it), and their
 // arcs.
@@ -709,7 +709,7 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added).
-function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, fade, near) {
+function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, near) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
@@ -762,16 +762,13 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
     out = a;
   }
-  for (const [stroke, width, alpha] of [[paths, settings.lineWidth, fade ? settings.fadeOpacity : 1],
-    [highlights, settings.hoverWidth, 1]]) {
+  for (const [stroke, width] of [[paths, settings.lineWidth], [highlights, settings.hoverWidth]]) {
     ctx.lineWidth = width;
-    ctx.globalAlpha = alpha;
     for (const [color, p] of stroke) {
       ctx.strokeStyle = color;
       ctx.stroke(p);
     }
   }
-  ctx.globalAlpha = 1;
   return hits;
 }
 
@@ -1345,9 +1342,9 @@ function draw(canvas, allRanks, radii, structure) {
   const k = focus?.rank === undefined ? null : allRanks.find((rank) => rank.name === focus.rank)?.index ?? null;
   const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
   const marked = near?.on ?? ringsOf(structure, item?.h ?? null, layout.openAt, pNow, focus?.arc ? branches?.lines : null);
-  // a ring's color, black at its opacity, marked at the faded tree's; marked
-  // or not, the lines' width
-  const rankColor = (mark) => `rgba(0, 0, 0, ${mark === 1 ? settings.fadeOpacity : settings.ringOpacity})`;
+  // a ring's color, black at its opacity, marked or not; either, the lines'
+  // width
+  const rankColor = (mark) => `rgba(0, 0, 0, ${mark === 1 ? settings.markOpacity : settings.ringOpacity})`;
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
@@ -1379,7 +1376,7 @@ function draw(canvas, allRanks, radii, structure) {
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
-    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, item?.h ?? null, focus?.arc === true, selected !== null, near);
+    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, item?.h ?? null, focus?.arc === true, near);
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
@@ -1867,8 +1864,7 @@ canvas.addEventListener("click", (e) => {
 // tree under a pointer that stays put); in the ranks' panel, a rank shown.
 // What is pointed at stands out (see drawTree), and the inspector, in the
 // panel under the search, names it. Clicking it selects it: it stands out
-// still while nothing else is pointed at, the rest of the tree faded, and
-// the inspector tells all of it, its IDs linked to their pages; until a
+// still while nothing else is pointed at, and the inspector tells all of it, its IDs linked to their pages; until a
 // click on it again or on nothing in the tree, a double-click or Escape. A
 // taxon picked in the search is selected too (see pick).
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
