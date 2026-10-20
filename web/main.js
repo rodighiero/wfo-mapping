@@ -1311,7 +1311,8 @@ function draw(canvas, allRanks, radii, structure) {
     fly = null;
     clearTimeout(flowTimer);
     flowTimer = setTimeout(() => {
-      anchor = { x, a: drawnAngle(kept, drawnHit(x).h) };
+      // (a rank's taxa round the centre, the tree turning none)
+      anchor = x < 0 ? null : { x, a: drawnAngle(kept, drawnHit(x).h) };
       [flowZoom, moveNext] = [view.k, true];
       update();
     }, FLOW_DELAY);
@@ -1909,7 +1910,7 @@ function pointAt() {
   // (what is drawn for the taxon selected now, as the zoom opens bundles or
   // folds it into one)
   if (selected?.hit) selected.hit = drawnHit(selected.x);
-  locate.disabled = !selected?.hit;
+  locate.disabled = !(selected?.hit || selected?.rank !== undefined);
   // what is under the pointer, looked for once, which a click acts on
   const under = pointer ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = under ? "pointer" : "";
@@ -1976,11 +1977,10 @@ function pointAt() {
 // within each (see findTaxa); or, for a whole WFO ID, its taxon. Picking one,
 // by a click or Enter (the arrow keys move between them), selects it (see
 // pick); the button beside the field then flies to it (see flyTo), as to any
-// taxon selected. A taxon left out of the tree, its rank or major group hidden, is
+// taxon or rank selected. A taxon left out of the tree, its rank or major group hidden, is
 // listed greyed, not to be picked. "/" goes to the field, Escape empties it,
 // or leaves it when empty.
 const SEARCH_LIMIT = 12;   // taxa listed at most
-const ZOOM_SPARE = 1.5;    // × the least zoom at which a taxon picked has its own line (see flyTo)
 const searchInput = document.getElementById("search-input"), searchList = document.getElementById("search-results");
 const locate = document.getElementById("locate");
 let lowerNames = null;     // every row's name in lower case, for matching (made at the first search)
@@ -2089,47 +2089,179 @@ function pick(x) {
 // that holds it, the first of them not open; a run open, which has no line,
 // its node's.
 function drawnHit(x) {
-  const t = structure, n = t.ring.length;
+  const t = structure;
   if (kept.structure !== t) return { h: x, bundle: false };
-  const { openAt, p } = kept, chain = [];
+  const { openAt, p } = kept, h = drawnIn(openAt, p, x);
+  return { h, bundle: openAt[h] >= p && (h >= t.ring.length || t.maxRing[h] > t.ring[h]) };
+}
+// (the item drawn for x with the first p items open)
+function drawnIn(openAt, p, x) {
+  const t = structure, n = t.ring.length, chain = [];
   for (let g = x; g >= 0; g = t.outer[g]) chain.push(g);
   // from the root, always open, out
   let i = chain.length - 1;
   while (i > 0 && openAt[chain[i]] < p) i--;
   let h = chain[i];
   while (h >= n && openAt[h] < p) h = t.outer[h];
-  return { h, bundle: openAt[h] >= p && (h >= n || t.maxRing[h] > t.ring[h]) };
+  return h;
 }
-// (to the taxon picked, not the bundle drawn for it)
+// (to the taxon picked, not the bundle drawn for it, or the rank)
 locate.addEventListener("click", () => {
-  if (selected?.hit) flyTo(selected.x);
+  if (selected?.hit || selected?.rank !== undefined) flyTo(selected);
 });
-// Fly to item x of the tree: over FLY_TIME, slow at both ends, the zoom goes
-// in ratio from where it is to as far as it takes for x to have a line of its
-// own, and its halves theirs (the items it is in open, and x unless a single
-// taxon: see treeOrder), ZOOM_SPARE times that, at least 1×, and x, its
-// line or its bundle's, glides from where it is on screen to the middle of
-// the window (all the way out, to where it is with the tree in the middle;
-// see flyPlace). The tree keeps its flow while flying; FLOW_DELAY after it
-// lands, it flows for the new zoom, moving there as after a zoom (see treeMove), x turned
-// to stay where it landed. Zooming, panning or a double-click stops it.
-const FLY_TIME = 900;   // ms
-// the flight under way, { x, k0: the zoom it starts from, k1: the one it ends
-// at, start: its time, s0: x's screen point at its first frame } (null: none)
+// Fly to what is selected: a taxon, its branch from the root out to it, or a
+// rank, all of its taxa. Over FLY_TIME, slow at both ends, the zoom goes in
+// ratio from where it is to as far as that fits the frame (see flyFrame),
+// at least 1×, the tree flowing for that zoom, and the box round what is
+// drawn for it (see pathBox and rankBox) glides to the
+// middle of the frame (all the way out, the tree stays in the middle of the
+// window; see flyPlace): x's point, on its line or the bundle's that holds
+// it as the zoom opens them, or the tree's centre, for a rank. The tree
+// keeps its flow while flying; FLOW_DELAY after it lands, it flows for the
+// new zoom, moving there as after a zoom (see treeMove), x turned to stay
+// where it landed. Zooming, panning or a double-click stops it.
+const FLY_TIME = 900;     // ms
+const FLY_MARGIN = 0.12;  // × the frame's smaller side, left round what is flown to on every side
+// the flight under way, { x (-1: a rank), k0: the zoom it starts from, k1:
+// the one it ends at, off: where x's point (the centre, for a rank) lands
+// from the middle of the window, start: its time, s0: that point's screen
+// point at its first frame } (null: none)
 let fly = null;
-function flyTo(x) {
+// The frame flown into: the window between the columns of panels, less
+// FLY_MARGIN; its middle and size, in screen px.
+function flyFrame() {
+  const left = document.getElementById("settings").getBoundingClientRect().right;
+  const right = document.getElementById("lookup").getBoundingClientRect().left;
+  const h = canvas.clientHeight, m = FLY_MARGIN * Math.min(right - left, h);
+  return { fx: (left + right) / 2, fy: h / 2, fw: Math.max(1, right - left - 2 * m), fh: Math.max(1, h - 2 * m) };
+}
+function flyTo(thing) {
   const t = structure, w = canvas.clientWidth, h = canvas.clientHeight, R = circleRadius(w, h);
   const radii = ringRadii(presentRanks(data), t.rings);
-  const { openAt, forced, room: { need } } = layoutOf(t, radii, R);
-  let p = forced;
-  if (t.outer[x] >= 0) p = Math.max(p, openAt[t.outer[x]] + 1);
-  if (openAt[x] !== NEVER) p = Math.max(p, openAt[x] + 1);
-  // (p items open once the room on screen exceeds need[p], see layoutOf)
-  const k1 = Math.max(1, (need[p] / screenRoom(R)) * ZOOM_SPARE);
+  const layout = layoutOf(t, radii, R), { forced, room: { need } } = layout, room = screenRoom(R);
+  const { fx, fy, fw, fh } = flyFrame();
+  const x = thing.rank === undefined ? thing.x : -1;
+  // (how many items open at zoom k, see layoutOf; the furthest zoom box b
+  // fits the frame at, at least 1×)
+  const pAt = (k) => Math.max(forced, below(need, room * k) - 1);
+  const fit = (b) => Math.min(maxZoom(), Math.max(1, Math.min(fw / ((b.x1 - b.x0) * R), fh / ((b.y1 - b.y0) * R))));
+  let boxAt;
+  if (x >= 0) {
+    // (x's angle on screen, the same all the way, see flyPlace and anchorTurn)
+    boxAt = pathBox(layout, x, drawnAngle(layout, drawnHit(x).h) + view.rot, radii);
+  } else {
+    const rank = presentRanks(data).find((r) => r.name === thing.rank && r.index !== undefined);
+    if (!rank) return;
+    boxAt = rankBox(layout, rank.index, radii);
+  }
+  // the box at zoom k, as the tree flows for it, and the furthest zoom it fits at
+  const boxOf = (k) => boxAt(pAt(k)), fits = (k) => fit(boxOf(k)) >= k;
+  let k1 = 1, far = maxZoom();
+  if (fits(far)) k1 = far;
+  // (in ratio, to within 5%)
+  else {
+    while (far / k1 > 1.05) {
+      const k = Math.sqrt(k1 * far);
+      if (fits(k)) k1 = k;
+      else far = k;
+    }
+  }
+  const b = boxOf(k1);
   clearTimeout(flowTimer);
   [anchor, upright, moveNext] = [null, false, false];
-  fly = { x, k0: view.k, k1, start: performance.now(), s0: null };
+  fly = { x, k0: view.k, k1, start: performance.now(), s0: null,
+    off: [fx - w / 2 - ((b.x0 + b.x1) / 2) * k1 * R, fy - h / 2 - ((b.y0 + b.y1) / 2) * k1 * R] };
   update();
+}
+// A box, in R at 1×, round points of the tree added to it (see boxAdd).
+const newBox = () => ({ x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+function boxAdd(b, X, Y) {
+  [b.x0, b.y0, b.x1, b.y1] = [Math.min(b.x0, X), Math.min(b.y0, Y), Math.max(b.x1, X), Math.max(b.y1, Y)];
+}
+// (and the arc at radius r from angle a to b, its furthest out up, right,
+// down or left, those it takes in)
+function boxArc(b, r, a, c, ox, oy) {
+  const [lo, hi] = a < c ? [a, c] : [c, a];
+  boxAdd(b, r * Math.sin(lo) - ox, -r * Math.cos(lo) - oy);
+  boxAdd(b, r * Math.sin(hi) - ox, -r * Math.cos(hi) - oy);
+  for (let q = Math.ceil(lo / (TURN / 4)) * (TURN / 4); q < hi; q += TURN / 4) boxAdd(b, r * Math.sin(q) - ox, -r * Math.cos(q) - oy);
+}
+// The box round the branch from the root out to item x on screen with the
+// first p items open (see treeFlow), from x's point on its ring (a run's,
+// where its lines start), at angle A (see flyTo): each item open on the way,
+// its line in from the ring it starts from and the arc from it to the next,
+// and the line drawn for x (its own, or its bundle's) out to x's ring; from
+// the first item whose line is drawn (see settings.showRoot). Each flow
+// worked out once.
+function pathBox(layout, x, A, radii) {
+  const t = structure, n = t.ring.length, items = t.lo.length, F = Float64Array, { openAt } = layout;
+  const into = { wt: new F(items), a0: new F(items), a1: new F(items), mid: new F(items), edge0: new F(items),
+    edge1: new F(items), line: new F(n) };
+  // (the root, its rank hidden, at the centre)
+  const at = (ring) => (ring < 0 ? 0 : radii[ring]);
+  const boxes = new Map(), rx = at(x < n ? t.ring[x] : t.from[x]);
+  // the nodes x is in, and x, from the root
+  const chain = [];
+  for (let g = x; g >= 0; g = t.outer[g]) if (g < n || g === x) chain.unshift(g);
+  return (p) => {
+    if (boxes.has(p)) return boxes.get(p);
+    const flow = treeFlow(t, layout, layout.room, p, settings.gapShare, into), drawn = { openAt, p, flow };
+    const d = drawnIn(openAt, p, x), turn = A - drawnAngle(drawn, d);
+    const ox = rx * Math.sin(A), oy = -rx * Math.cos(A), b = newBox();
+    // (the lines from the centre drawn only with the root's rank, see
+    // settings.showRoot; the root, and its children's when not, starting
+    // nothing)
+    const hidden = (g) => !g || (!settings.showRoot && at(t.from[g]) === 0);
+    const radial = (r0, r1, a) => {
+      for (const r of r0 > 0 || settings.showRoot ? [r0, r1] : [r1]) boxAdd(b, r * Math.sin(a) - ox, -r * Math.cos(a) - oy);
+    };
+    for (let i = 0; i < chain.length; i++) {
+      const g = chain[i];
+      if (g === d || openAt[g] >= p) break;
+      if (hidden(g)) continue;
+      const a = flow.line[g] + turn, r = at(t.ring[g]);
+      radial(at(t.from[g]), r, a);
+      // (on to the next node open, or the line drawn for x)
+      const next = chain[i + 1];
+      const c = drawnAngle(drawn, next === undefined || next === d || openAt[next] < p ? next ?? g : d) + turn;
+      boxArc(b, r, a, c, ox, oy);
+    }
+    radial(at(t.from[d]), rx, A);
+    // (a point alone, x's line hidden: from the centre)
+    if (b.x1 - b.x0 < 1e-9 && b.y1 - b.y0 < 1e-9) boxAdd(b, -ox, -oy);
+    boxes.set(p, b);
+    return b;
+  };
+}
+// The box round rank r's taxa on screen (r: its place among the ranks
+// shown) with the first p items open (see treeFlow), from the tree's centre:
+// the line drawn for each, its own or its bundle's (see drawnIn), from the
+// ring it starts from to its own, and over its children the arc of one
+// open. Each flow worked out once.
+function rankBox(layout, r, radii) {
+  const t = structure, n = t.ring.length, items = t.lo.length, F = Float64Array, { openAt } = layout;
+  const into = { wt: new F(items), a0: new F(items), a1: new F(items), mid: new F(items), edge0: new F(items),
+    edge1: new F(items), line: new F(n) };
+  // (the lines from the centre drawn only with the root's rank)
+  const at = (ring) => (ring < 0 ? 0 : radii[ring]);
+  const boxes = new Map();
+  return (p) => {
+    if (boxes.has(p)) return boxes.get(p);
+    const flow = p === layout.p ? layout.flow : treeFlow(t, layout, layout.room, p, settings.gapShare, into);
+    const drawn = { openAt, p, flow }, b = newBox(), turn = view.rot;
+    for (const i of t.atRank[r]) {
+      const h = drawnIn(openAt, p, i), a = drawnAngle(drawn, h) + turn, r1 = at(t.ring[i]), r0 = at(t.from[i]);
+      for (const rr of r0 > 0 || settings.showRoot ? [r0, r1] : [r1]) boxAdd(b, rr * Math.sin(a), -rr * Math.cos(a));
+      // (a node's own edges are its line: its halves' first and last, see treeFlow)
+      if (h === i && openAt[i] < p) {
+        const lo = t.lo[i], hi = t.hi[i] >= 0 ? t.hi[i] : lo;
+        const first = openAt[lo] < p ? flow.edge0[lo] : flow.mid[lo], last = openAt[hi] < p ? flow.edge1[hi] : flow.mid[hi];
+        boxArc(b, r1, first + turn, last + turn, 0, 0);
+      }
+    }
+    boxes.set(p, b);
+    return b;
+  };
 }
 // The flight's progress at this frame, 0 to 1, its zoom set for it (the
 // tree's flow kept until it lands, see draw).
@@ -2139,19 +2271,21 @@ function flyZoom() {
   return e;
 }
 // Once the tree has flowed for the frame (`layout`, see layoutOf), pan the
-// view to put the flight's item where it is on its way at progress e: its
-// point on its ring (a run's, where its line starts), on its line or on the
-// bundle's that holds it (see drawnHit), as the zoom opens them.
+// view to put the flight's item where it is on its way at progress e, for
+// what is flown to to land in the middle of the frame (see flyTo): its point
+// on its ring (a run's, where its line starts), on its line or on the
+// bundle's that holds it (see drawnHit), as the zoom opens them; the tree's
+// centre, for a rank.
 function flyPlace(layout, radii, R, cx, cy, e) {
-  const t = structure, n = t.ring.length, { x } = fly, { h } = drawnHit(x);
+  const t = structure, n = t.ring.length, { x } = fly;
   layout.move = null;
-  const a = drawnAngle(layout, h) + view.rot;
-  const r = view.k * radii[x < n ? t.ring[x] : t.from[x]] * R;
+  const a = x < 0 ? 0 : drawnAngle(layout, drawnHit(x).h) + view.rot;
+  const r = x < 0 ? 0 : view.k * radii[x < n ? t.ring[x] : t.from[x]] * R;
   // its screen point, the pan aside
   const px = view.k * cx + r * Math.sin(a), py = view.k * cy - r * Math.cos(a);
   fly.s0 ??= [px + view.x, py + view.y];
   // (at 1× there is no pan)
-  const [ex, ey] = fly.k1 === 1 ? [px, py] : [cx, cy], f = ease(e);
+  const [ex, ey] = fly.k1 === 1 ? [px, py] : [cx + fly.off[0], cy + fly.off[1]], f = ease(e);
   view.x = fly.s0[0] + (ex - fly.s0[0]) * f - px;
   view.y = fly.s0[1] + (ey - fly.s0[1]) * f - py;
 }

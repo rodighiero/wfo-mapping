@@ -123,16 +123,20 @@
     .context a:hover { color: #000; }
     /* the search, the first panel on the right, untitled: the field, a
        hairline under it as the sliders' track, black while typing in, and
-       beside it the button that zooms to the taxon selected (grey while
-       none is). Under the field, out to the panel's edges and not resizing it,
+       beside it the button that zooms to the taxon or rank selected (grey
+       while none is). Under the field, out to the panel's edges and not resizing it,
        the taxa found, one per line, the best nearest the field, each with
        its rank in grey: the one Enter picks underlined, those left out of
        the tree grey (see main.js), over the panels below */
     #search .find { position: relative; }
     #search .field { display: flex; align-items: center; gap: 6px; }
+    /* (round, grey under the pointer and darker pressed, to show it acts) */
     #search .field button {
-      display: flex; flex: none; padding: 2px; border: 0; background: none; color: #000; cursor: pointer;
+      display: flex; flex: none; padding: 4px; border: 0; border-radius: 50%; background: none; color: #000; cursor: pointer;
     }
+    #search .field button:not(:disabled):hover { background: #eee; }
+    #search .field button:not(:disabled):active { background: #ddd; }
+    #search .field button:focus-visible { outline: 0.75px solid #000; }
     #search .field button:disabled { color: #bbb; cursor: default; }
     #search input {
       appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: 1; min-width: 0; padding: 2px 0;
@@ -212,8 +216,8 @@
       <div class="find">
         <div class="field">
           <input type="search" id="search-input" placeholder="loading names…" aria-label="search the tree" autocomplete="off" spellcheck="false" disabled>
-          <!-- a crosshair: zoom to the taxon selected -->
-          <button type="button" id="locate" title="zoom to the selected taxon" aria-label="zoom to the selected taxon" disabled>
+          <!-- a crosshair: zoom to the taxon or rank selected -->
+          <button type="button" id="locate" title="zoom to the selection" aria-label="zoom to the selection" disabled>
             <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="4"/><path d="M7 0.5v3 M7 10.5v3 M0.5 7h3 M10.5 7h3"/></svg>
           </button>
         </div>
