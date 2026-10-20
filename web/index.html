@@ -180,16 +180,17 @@
     /* the ranks, in their panel among the settings: one per line, in rank order
        from the top down (kingdom first), its box before it, the main ranks
        flush and medium, the others indented under the one before, a little
-       more space before a main rank and after one; each with its taxa in the
-       tree, right aligned. Black for a rank shown, grey for one hidden; the
-       one pointed at, and the one selected, underlined, as the search's
-       results (see main.js) */
+       more space before a main rank and after one, as padding, the rows
+       touching so that moving down the list leaves no gap unpointed at; each
+       with its taxa in the tree, right aligned. Black for a rank shown, grey
+       for one hidden; the one pointed at, and the one selected, underlined,
+       as the search's results (see main.js) */
     #ranks { list-style: none; margin-bottom: 0; padding: 0; }
     #ranks li { display: flex; align-items: baseline; gap: 5px; line-height: 1.2; cursor: pointer; }
     #ranks li .name { flex: 1; }
-    #ranks li + li { margin-top: 2px; }
-    #ranks li.main + li { margin-top: 4px; }
-    #ranks li + li.main { margin-top: 6px; }
+    #ranks li + li { padding-top: 2px; }
+    #ranks li.main + li { padding-top: 4px; }
+    #ranks li + li.main { padding-top: 6px; }
     #ranks li.main { font-weight: 500; }
     #ranks li:not(.main) .name { padding-left: 5px; }
     #ranks li.hidden { color: #999; }
