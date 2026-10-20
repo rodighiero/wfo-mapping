@@ -18,16 +18,14 @@
 // can be changed from the settings' panels on the left, and which ranks
 // are shown by ticking them in the ranks' panel among them; each change
 // redraws the page.
-// Pointing at a line or arc names its taxon (or bundle) and strokes its
-// lineage over the rest, from the centre to it, and, at an arc, the arc and
-// its children's lines leaving it; clicking it pins it, fading
-// the rest and marking the rings of the ranks on the way, out to
-// the ring its line ends on; pointing at a rank in the ranks' panel marks
-// its taxa's lines, and clicking it selects it, fading the rest (see
-// pointRank, selectRank and drawTree).
+// Taxa and ranks alike, pointing at one makes it stand out and names it,
+// clicking it selects it, the rest of the tree faded, and tells all of it
+// (see pointAt): a line or arc, its taxon's (or bundle's) lineage from the
+// centre, and at an arc, the arc and its children's lines leaving it; a
+// rank in the ranks' panel, its taxa's lines; either, the rings they are on.
 // The search, the first panel on the right, looks the taxa up by name or WFO
-// ID, and picking one pins it (see pick); the button beside the field zooms
-// to the item pinned (see flyTo).
+// ID, and picking one selects it (see pick); the button beside the field
+// zooms to the taxon selected (see flyTo).
 // The save button under the settings makes the current ones the defaults
 // (web/settings.json).
 
@@ -46,8 +44,8 @@ const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "s
 const settings = {
   layout: "ranks",      // where the taxa sit: one of LAYOUTS
   lineWidth: 0.3,       // px, every line: the tree's and the rings, highlighted or not
-  hoverWidth: 1.6,      // px, the lines of the lineage pointed at or pinned (see pointAt)
-  fadeOpacity: 0.6,     // of the tree's other lines while an item is pinned, and of the rings it marks (see pointAt)
+  hoverWidth: 1.6,      // px, the lines of what is pointed at or selected (see pointAt)
+  fadeOpacity: 0.6,     // of the tree's other lines while something is selected, and of the rings marked (see pointAt)
   mainGap: 2,           // extra space before each main ring, in steps (0: none)
   innerRadius: 0.2,     // the first ring round the centre, × the outer radius
   lineGap: 4,           // px, the room each line drawn has, at its end (see treeRoom)
@@ -698,16 +696,15 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // distances from the centre and each arc to its angles (see addArc). Lines
 // start no further in than the ring `inner`. `flow`, where each item's line
 // is (see treeFlow), and `open`, whether an item is open (see treeBranches).
-// The item `hovered` (null: none)
-// is stroked over the rest with its lineage, hoverWidth wide, the rest
-// faded to fadeOpacity with `fade` (an item pinned, or a rank selected): its
-// line and those of the items it is in and, on each one's ring, the arc from
-// that line to the next one out; with `arc` (its arc pointed at), its own arc
-// too and its children's lines, one level out; nothing else it holds. With
-// `near` (a rank pointed at or selected in the ranks' panel, see rankRings), the lines of its
-// taxa are stroked over the rest too, each from its parent's ring to its own
-// (in a bundle, that stretch of the bundle's line, for the first one in it),
-// and their arcs.
+// What stands out (see pointAt) is stroked over the rest, hoverWidth wide,
+// the rest faded to fadeOpacity with `fade` (something selected): the item
+// `hovered` (null: none), its line and those of the items it is in and, on
+// each one's ring, the arc from that line to the next one out; with `arc`
+// (by its arc), its own arc too and its children's lines, one level out;
+// nothing else it holds. Or the rank `near` (see rankRings; null: none), the
+// lines of its taxa, each from its parent's ring to its own (in a bundle,
+// that stretch of the bundle's line, for the first one in it), and their
+// arcs.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
@@ -801,8 +798,9 @@ function parentNode(t, h) {
 // Per item, the stretch of the line of its first taxon of rank k, from its
 // parent's ring (`from`) to its own (`to`; RANK_NONE: none in it), its
 // halves' and a node's children's before it: the taxon's own, or in a
-// bundle the one nearest the centre (`k`: the rank). Kept for the last rank
-// asked, on the tree.
+// bundle the one nearest the centre (`k`: the rank); and `on`, the rings its
+// taxa are on, 1 each (see ringsOf). Kept for the last rank asked, on the
+// tree.
 const RANK_NONE = 0x7fff;
 function rankRings(t, k) {
   if (t.rankRings?.k === k) return t.rankRings;
@@ -824,7 +822,9 @@ function rankRings(t, k) {
     take(h, t.lo[h]);
     take(h, t.hi[h]);
   }
-  return (t.rankRings = { k, from, to });
+  const on = new Uint8Array(t.rings);
+  for (const x of t.atRank[k]) on[t.ring[x]] = 1;
+  return (t.rankRings = { k, from, to, on });
 }
 
 // Add to `path` the arc of radius r round the centre from angle `from` to
@@ -1260,15 +1260,17 @@ function viewWindow(w, h, cx, cy) {
   return { rMin, rMax, spans, clip, meets, moveTo, lineTo, k, X, Y, rot };
 }
 // What the last drawing put of the tree, in screen px (see drawTree; null:
-// no tree), the item the pointer is on (null: none; see treeAt), and
-// whether by its arc (see drawTree) and pinned (faded around, its ranks marked).
-let treeHits = null, hovered = null, hoveredArc = false, hoveredPinned = false;
+// no tree).
+let treeHits = null;
 // The taxa the last drawing put on screen, per rank (see onScreen; null: no
 // tree drawn), for the inspector's ranks (see rankLines).
 let screenCounts = null;
-// The names of the ranks pointed at and selected in the ranks' panel (null:
-// none; by name: each drawing has the ranks anew).
-let hoveredRank = null, selectedRank = null;
+// What is selected and what stands out (see pointAt), each a rank, { rank:
+// its name (each drawing has the ranks anew) }, or a taxon, { x: the item
+// clicked or the row picked, hit: what is drawn for it (see treeAt and
+// drawnHit), arc: whether by its arc } (null: none); and the rank pointed at
+// in the ranks' panel, by name (null: none).
+let selected = null, focus = null, hoveredRank = null;
 
 // allRanks: every rank present; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
 // layoutOf).
@@ -1337,11 +1339,14 @@ function draw(canvas, allRanks, radii, structure) {
   const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
   const branches = settings.showTree ? treeBranches(structure, flowNow, layout.openAt, pNow, seen) : null;
 
-  // the rings the item pinned has taxa on (see ringsOf; none for one only
-  // pointed at; 1), which stand out
-  const marked = ringsOf(structure, pinned ? hovered : null, layout.openAt, pNow, hoveredArc ? branches?.lines : null);
-  // a ring's color, black at its opacity, when the item pinned
-  // marks it at the faded tree's; marked or not, the lines' width
+  // what stands out: a rank's taxa's lines (see rankRings; none for a rank
+  // hidden) or an item's lineage, and the rings they are on (see ringsOf),
+  // which stand out too, 1 each
+  const k = focus?.rank === undefined ? null : allRanks.find((rank) => rank.name === focus.rank)?.index ?? null;
+  const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
+  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, layout.openAt, pNow, focus?.arc ? branches?.lines : null);
+  // a ring's color, black at its opacity, marked at the faded tree's; marked
+  // or not, the lines' width
   const rankColor = (mark) => `rgba(0, 0, 0, ${mark === 1 ? settings.fadeOpacity : settings.ringOpacity})`;
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
@@ -1371,16 +1376,10 @@ function draw(canvas, allRanks, radii, structure) {
     const day = structure.dates[settings.colors], { step, colors } = dateScale(settings.colors);
     colorOf = (h) => (day[h] ? colors[step[day[h]]] : OTHER_GREY);
   }
-  // the place among the tree's ranks of the rank pointed at, or else of the
-  // one selected (null: none, or a rank hidden), and whether one is selected
-  // (the rest of the tree then faded, as round an item pinned)
-  const placeOf = (name) => allRanks.find((rank) => rank.name === name)?.index ?? null;
-  const near = placeOf(hoveredRank ?? selectedRank), chosen = placeOf(selectedRank) !== null;
   if (settings.showTree) {
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty
-    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, hovered, hoveredArc, pinned !== null || chosen,
-      near !== null ? rankRings(structure, near) : null);
+    treeHits = drawTree(ctx, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, allRanks[0].hidden ? 1 : 0, item?.h ?? null, focus?.arc === true, selected !== null, near);
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
@@ -1685,9 +1684,12 @@ const update = () => {
     const allRanks = presentRanks(data), ranks = allRanks.filter((rank) => rank.index !== undefined);
     const depth = settings.layout === "depth";
     const key = `${ranks.map((rank) => rank.level).join()}|${[...settings.hiddenGroups].sort().join()}|${depth}`;
-    // (the item pointed at is another tree's: none, until drawing looks again)
+    // (what stands out is another tree's: none, until drawing looks again;
+    // the taxon selected kept, as its node, unless left out, its rank or
+    // major group hidden)
     if (key !== structureOf) {
-      [structure, structureOf, hovered, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
+      [structure, structureOf, focus, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
+      if (selected?.hit) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.arc) : null;
     }
     const radii = ringRadii(allRanks, structure.rings);
     draw(canvas, allRanks, radii, structure);
@@ -1732,11 +1734,8 @@ const refreshControls = buildControls(settingsColumn, CONTROLS, () => { refreshC
 // per rank present, each ending with the rank's taxa in the tree, as the
 // filters leave it, whatever the zoom ("–": a hidden rank, none). Its box
 // shows or hides it, the first, the root's, its lines from the centre.
-// Pointing at a rank shown marks its taxa's lines (see drawTree); clicking it
-// selects it, its taxa's lines marked and the rest faded, until clicked
-// again, a click in the tree, a double-click or Escape. One thing is
-// selected at a time: a rank selected unpins the item pinned, and pinning
-// one (see pinAt and pick) unselects the rank.
+// Pointing at a rank shown and clicking it are as for a taxon in the tree
+// (see pointAt).
 const rankList = document.getElementById("ranks");
 const rankRows = new Map(presentRanks(data).map((rank) => {
   const row = Object.assign(document.createElement("li"), { className: rank.main ? "main" : "" });
@@ -1746,7 +1745,11 @@ const rankRows = new Map(presentRanks(data).map((rank) => {
   row.append(box, Object.assign(document.createElement("span"), { className: "name", textContent: rank.name }), count);
   box.addEventListener("change", () => {
     presentRanks(data).find((r) => r.name === rank.name).toggle();
-    if (!box.checked && selectedRank === rank.name) selectedRank = null;
+    // (a rank hidden is neither pointed at nor selected)
+    if (!box.checked) {
+      if (hoveredRank === rank.name) hoveredRank = null;
+      if (selected?.rank === rank.name) selected = null;
+    }
     update();
   });
   rankList.append(row);
@@ -1757,37 +1760,35 @@ function listRanks(allRanks) {
     const { row, box, count } = rankRows.get(rank.name);
     const text = rank.index === undefined ? "–" : num(structure.atRank[rank.index].length);
     row.classList.toggle("hidden", rank.hidden);
-    row.classList.toggle("selected", rank.name === selectedRank);
+    row.classList.toggle("selected", rank.name === selected?.rank);
     box.checked = !rank.hidden;
     if (count.textContent !== text) count.textContent = text;
   }
 }
 const rankOf = (e) => e.target.closest?.("li")?.dataset.rank ?? null;
+// (a rank hidden is as no rank)
+const shownRankOf = (e) => {
+  const name = rankOf(e);
+  return name === null || rankRows.get(name).row.classList.contains("hidden") ? null : name;
+};
 function pointRank(name) {
   if (name === hoveredRank) return;
   hoveredRank = name;
-  update();
+  pointAt();
 }
-function selectRank(name) {
-  if (name === selectedRank) return;
-  selectedRank = name;
-  if (name !== null) pinned = null;
-  update();
-}
-rankList.addEventListener("pointerover", (e) => pointRank(rankOf(e)));
+rankList.addEventListener("pointerover", (e) => pointRank(shownRankOf(e)));
 rankList.addEventListener("pointerleave", () => pointRank(null));
-// (the box shows or hides the rank: no selecting; nor of a rank hidden)
+// (the box shows or hides the rank: no selecting)
 rankList.addEventListener("click", (e) => {
-  const name = rankOf(e);
-  if (name === null || e.target.type === "checkbox" || rankRows.get(name).row.classList.contains("hidden")) return;
-  selectRank(name === selectedRank ? null : name);
+  const name = shownRankOf(e);
+  if (name !== null && e.target.type !== "checkbox") toggle({ rank: name });
 });
 
 update();
 window.addEventListener("resize", update);
 
 // Two-finger scroll or pinch zooms around the pointer, dragging pans,
-// double-click resets; clicking the tree pins what is there (see pinAt);
+// double-click resets; clicking the tree selects what is there (see selectAt);
 // pointing at it names what is there (see pointAt). Chrome and Firefox report a pinch as a wheel event with
 // ctrlKey set; Safari sends its own gesture events, so while one is under way
 // its wheel events are ignored to keep from zooming twice.
@@ -1857,23 +1858,22 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 // (the canvas starts at the window's top-left corner)
 canvas.addEventListener("click", (e) => {
-  if (!dragged) pinAt(e.clientX, e.clientY);
+  if (!dragged) selectAt(e.clientX, e.clientY);
 });
 
-// Pointing at the tree: the line or arc nearest the pointer (see treeAt)
-// stands for its item, whose lineage the drawing strokes over the rest (see
-// drawTree) and which the inspector names, in the taxon's panel under the
-// search. Not while dragging. Each drawing looks again (see update), as
-// zooming moves the tree under a pointer that stays put. Clicking an item
-// pins the inspector, its IDs then links to their pages, until a click elsewhere, on the same item again, a double-click or Escape; while
-// pinned, pointing elsewhere changes nothing.
+// Pointing and selecting, the same for taxa and ranks. Pointing at the tree,
+// the line or arc nearest the pointer (see treeAt) stands for its item (not
+// while dragging; each drawing looks again, see update, as zooming moves the
+// tree under a pointer that stays put); in the ranks' panel, a rank shown.
+// What is pointed at stands out (see drawTree), and the inspector, in the
+// panel under the search, names it. Clicking it selects it: it stands out
+// still while nothing else is pointed at, the rest of the tree faded, and
+// the inspector tells all of it, its IDs linked to their pages; until a
+// click on it again or on nothing in the tree, a double-click or Escape. A
+// taxon picked in the search is selected too (see pick).
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
 foldable(inspector, inspector.dataset.title);
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
-// the item pinned, { hit, tree: the structure it is of, `target`: the item
-// clicked or the taxon picked in the search, `arc`: whether its arc was
-// clicked } (null: none)
-let pinned = null;
 let shown = null;     // what the inspector shows, as a key: kept while it does not change
 const HINT = "point at the tree or a rank, or search for a name";
 canvas.addEventListener("pointermove", (e) => {
@@ -1885,63 +1885,64 @@ canvas.addEventListener("pointerleave", () => {
   pointAt();
 });
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && pinned) unpin();
-  if (e.key === "Escape") selectRank(null);
+  if (e.key === "Escape") select(null);
 });
-function unpin() {
-  pinned = null;
-  pointAt();
+// Taxon x of the tree, by its arc or not, to select (see `selected`), with
+// its node, the taxon kept when the tree is built again (see update).
+function taxon(x, arc) {
+  return { x, node: x < structure.ring.length ? x : parentNode(structure, x), hit: drawnHit(x), arc };
 }
-// a click at (x, y): pin the item there, by its line or its arc, or unpin
-// (the same one again)
-function pinAt(x, y) {
-  const hit = treeAt(x, y), arc = hit?.arc === true;
-  pinned = hit && !(pinned && pinned.hit.h === hit.h && pinned.arc === arc) ? { hit, tree: structure, target: hit.h, arc } : null;
-  // (the rank selected goes, whatever the click pinned)
-  selectRank(null);
-  pointer = { x, y };
+// whether a and b, as `selected`, are the same (both null too): the same
+// rank, or the same item drawn, by its arc or not
+const same = (a, b) => a === b || (a !== null && b !== null
+  && (a.rank !== undefined ? a.rank === b.rank : a.hit.h === b.hit?.h && a.arc === b.arc));
+function select(thing) {
+  selected = thing;
   pointAt();
+  update();
+}
+// (what is selected already: nothing)
+const toggle = (thing) => select(same(thing, selected) ? null : thing);
+// a click at (x, y): select the item there, by its line or its arc
+function selectAt(x, y) {
+  const hit = treeAt(x, y);
+  pointer = { x, y };
+  toggle(hit && taxon(hit.h, hit.arc === true));
 }
 function pointAt() {
-  // (a tree built again has other items: the pin goes)
-  if (pinned && pinned.tree !== structure) pinned = null;
-  // (what is drawn for the item pinned now, as the zoom opens bundles or
+  // (what is drawn for the taxon selected now, as the zoom opens bundles or
   // folds it into one)
-  if (pinned) pinned.hit = drawnHit(pinned.target);
-  locate.disabled = pinned === null;
+  if (selected?.hit) selected.hit = drawnHit(selected.x);
+  locate.disabled = !selected?.hit;
   // what is under the pointer, looked for once, which a click acts on
   const under = pointer ? treeAt(pointer.x, pointer.y) : null;
   canvas.style.cursor = under ? "pointer" : "";
-  // (while a rank is selected, as while an item is pinned, pointing at the
-  // tree changes nothing)
-  const at = pinned ?? (under && selectedRank === null ? { hit: under } : null);
-  const hit = at?.hit ?? null, h = hit ? hit.h : null, arc = pinned ? pinned.arc : hit?.arc === true;
-  if (h !== hovered || arc !== hoveredArc || (pinned !== null) !== hoveredPinned) {
-    hovered = h;
-    hoveredArc = arc;
-    hoveredPinned = pinned !== null;
-    update();
-  }
-  inspector.classList.toggle("pinned", pinned !== null || selectedRank !== null);
-  // the rank selected, or else pointed at while nothing is pinned, when shown
-  // (see rankLines), before what is pointed at in the tree
-  const rankName = pinned ? null : selectedRank ?? hoveredRank;
-  const rank = rankName === null ? undefined : presentRanks(data).find((r) => r.name === rankName && r.index !== undefined);
+  // what stands out: what is pointed at, else what is selected
+  const pointed = hoveredRank !== null ? { rank: hoveredRank } : under && { x: under.h, hit: under, arc: under.arc === true };
+  const now = pointed && !same(pointed, selected) ? pointed : selected;
+  const changed = !same(now, focus);
+  // (a copy, as the taxon selected changes its hit with the zoom)
+  focus = now && { ...now };
+  if (changed) update();
+  // all of what is selected, only the title of what is pointed at
+  const full = now !== null && now === selected;
+  inspector.classList.toggle("selected", full);
+  const rank = now?.rank === undefined ? undefined : presentRanks(data).find((r) => r.name === now.rank && r.index !== undefined);
   // (nothing: how to have something)
-  if (!rank && !hit) {
+  if (!rank && !now?.hit) {
     if (shown !== HINT) inspectorLines.replaceChildren(Object.assign(document.createElement("div"), { className: "hint", textContent: HINT }));
     shown = HINT;
     return;
   }
-  // Always a taxon: the one pinned (picked in the search, even while in a
-  // bundle) or pointed at, or for a run, its node; when the line drawn is a
+  // A taxon: the one picked in the search (even while in a bundle) or
+  // clicked, or pointed at, or for a run, its node; when the line drawn is a
   // bundle, what that line stands for (see drawnAs; else its own line).
-  const t = structure, n = t.ring.length;
-  let x = pinned ? pinned.target : h;
+  const t = structure, n = t.ring.length, { h, bundle } = now.hit ?? {};
+  let x = rank ? -1 : now.x;
   while (x >= n) x = t.outer[x];
   // (a rank's on the tree, its taxa on screen as they were drawn)
-  const key = rank ? `${rank.name} ${structureOf} ${selectedRank !== null} ${screenCounts?.[rank.index]}`
-    : `${x} ${h} ${pinned !== null} ${hit.bundle}`;
+  const key = rank ? `${rank.name} ${structureOf} ${full} ${screenCounts?.[rank.index]}`
+    : `${x} ${h} ${full} ${bundle}`;
   if (key === shown) return;
   shown = key;
   // each line its label, then its text (two cells of the inspector's grid)
@@ -1967,7 +1968,9 @@ function pointAt() {
       cells.push(Object.assign(document.createElement("div"), { textContent: label, className: "label" }), value);
     }
   };
-  lines(rank ? rankLines(rank) : taxonLines(x, hit.bundle || h !== x ? drawnAs(x, h) : "its own line"));
+  // (only pointed at: its title alone, the first line; all once clicked)
+  const all = rank ? rankLines(rank) : taxonLines(x, bundle || h !== x ? drawnAs(x, h) : "its own line");
+  lines(full ? all : all.slice(0, 1));
   inspectorLines.replaceChildren(...cells);
 }
 
@@ -1975,9 +1978,9 @@ function pointAt() {
 // whose names start with the text, then those with a word that does, then
 // those that hold it anywhere, coarser ranks and then larger clades first
 // within each (see findTaxa); or, for a whole WFO ID, its taxon. Picking one,
-// by a click or Enter (the arrow keys move between them), pins it (see pick);
-// the button beside the field then flies to it (see flyTo), as to any item
-// pinned. A taxon left out of the tree, its rank or major group hidden, is
+// by a click or Enter (the arrow keys move between them), selects it (see
+// pick); the button beside the field then flies to it (see flyTo), as to any
+// taxon selected. A taxon left out of the tree, its rank or major group hidden, is
 // listed greyed, not to be picked. "/" goes to the field, Escape empties it,
 // or leaves it when empty.
 const SEARCH_LIMIT = 12;   // taxa listed at most
@@ -2064,7 +2067,7 @@ searchInput.addEventListener("keydown", (e) => {
     showResults();
   } else if (e.key === "Enter" && active >= 0) pick(results[active]);
   else if (e.key === "Escape") {
-    // (not to unpin as well)
+    // (not to unselect as well)
     e.stopPropagation();
     if (searchInput.value) {
       searchInput.value = "";
@@ -2078,17 +2081,12 @@ window.addEventListener("keydown", (e) => {
     searchInput.focus();
   }
 });
-// Pick row x, if in the tree: pin what is drawn for it (see drawnHit), as a
-// click on it would, wherever the view is; as the zoom changes, what is
+// Pick row x, if in the tree: select it, standing out as what is drawn for
+// it (see drawnHit), wherever the view is; as the zoom changes, what is
 // drawn for it then (see pointAt).
 function pick(x) {
   searchInput.blur();
-  if (structure.ring[x] < 0) return;
-  pinned = { hit: drawnHit(x), tree: structure, target: x, arc: false };
-  selectedRank = null;
-  shown = null;
-  pointAt();
-  update();
+  if (structure.ring[x] >= 0) select(taxon(x, false));
 }
 // The item drawn for item x at the zoom the tree flows for, as a hit (see
 // treeAt): its own line, once the items it is in are open, or the bundle's
@@ -2108,7 +2106,7 @@ function drawnHit(x) {
 }
 // (to the taxon picked, not the bundle drawn for it)
 locate.addEventListener("click", () => {
-  if (pinned) flyTo(pinned.target);
+  if (selected?.hit) flyTo(selected.x);
 });
 // Fly to item x of the tree: over FLY_TIME, slow at both ends, the zoom goes
 // in ratio from where it is to as far as it takes for x to have a line of its
@@ -2279,7 +2277,7 @@ function taxonLines(h, as) {
 // those on screen (see onScreen); their major groups, most first, each with
 // its share, the first three and how many more; their children shown, the
 // median and the most, whose; the largest, by tips in the tree, the first
-// RANK_LARGEST, each a link that pins it (see pick); the years their names
+// RANK_LARGEST, each a link that selects it (see pick); the years their names
 // were published, and when WFO added and last changed them: the first,
 // median and last known. Worked out once per rank and tree, but the taxa on
 // screen.
@@ -2374,7 +2372,7 @@ function field(x, i) {
 }
 
 canvas.addEventListener("dblclick", () => {
-  pinned = fly = selectedRank = null;
+  selected = fly = null;
   clearTimeout(flowTimer);
   [view.k, view.x, view.y, view.rot, flowZoom, anchor, upright] = [1, 0, 0, 0, 1, null, false];
   update();
