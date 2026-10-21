@@ -91,7 +91,9 @@ export default defineConfig({
   root: "web",
   base: "./",
   plugins: [devServer],
-  server: { port: 8000, strictPort: true },
+  // settings.json unwatched: saving it would reload the page (main.js names
+  // it, so Vite counts it among the page's files)
+  server: { port: 8000, strictPort: true, watch: { ignored: [SETTINGS] } },
   build: {
     outDir: "../dist",
     emptyOutDir: true,
