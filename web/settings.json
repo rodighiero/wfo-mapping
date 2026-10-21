@@ -17,5 +17,6 @@
   "majority": 0.5,
   "showGlow": true,
   "glowOpacity": 0.5,
-  "glowBlur": 32
+  "glowBlur": 32,
+  "night": true
 }

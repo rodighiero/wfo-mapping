@@ -27,7 +27,7 @@
 // The search, the panel on the right, looks the taxa up by name or WFO ID,
 // and picking one selects it (see pick); its field holds the name of what is
 // selected, all of it told under the field, and the buttons beside it zoom
-// to it (see flyTo) or unselect it; the last switches day and night.
+// to it (see flyTo) or unselect it.
 // Each change to the settings saves them as the defaults (web/settings.json).
 
 // The data, from data/ (see vite.config.js: the build copies them, hashed).
@@ -59,11 +59,11 @@ const settings = {
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
   colors: "none",       // what the lines' colors show: one of COLORINGS
   majority: 0.5,        // the least share of a clade's species in one biome, or continent, that colors it (see treeStructure)
-  // (the glow's three, not in the panels: settings.json alone changes them)
+  // (the glow's opacity and blur, not in the panels: settings.json alone changes them)
   showGlow: true,       // the glow layer: the lines' colors, blurred, behind everything (see drawGlow)
   glowOpacity: 0.5,     // of the glow, where the lines are densest and agree (0: invisible)
   glowBlur: 32,         // px, how far the glow's colors blend: its blur's standard deviation (its opacity's, GLOW_NEAR of it)
-  theme: "system",      // day ("light") or night ("dark"), or as the system is; set by the button beside the search
+  night: matchMedia("(prefers-color-scheme: dark)").matches,   // the night colors (see THEMES); until saved, as the system is
 };
 
 // The layouts, [value, label]: each taxon on its rank's ring, or one ring out
@@ -160,21 +160,23 @@ function dateScale(kind) {
 // value with as many decimals as its step has (one for `log`), so the number
 // keeps its width while dragged.
 const CONTROLS = [
-  { section: "Layout", key: "layout", options: LAYOUTS },
-  { section: "Show", key: "showTree", label: "tree" },
+  { section: "Tree Layout", key: "layout", options: LAYOUTS },
+  { section: "Visible Layers", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
-  { section: "Colors", key: "colors", options: COLORINGS },
+  { key: "showGlow", label: "glow", when: () => settings.colors !== "none" },
+  { key: "night", label: "night mode" },
+  { section: "Color Scheme", key: "colors", options: COLORINGS },
   { key: "majority", label: "majority", min: 0.5, max: 1, step: 0.01, when: traitShown },
   { key: "biomeLegend", legend: "biomes", when: () => settings.colors === "biomes", hide: true },
   { key: "continentLegend", legend: "continents", when: () => settings.colors === "continents", hide: true },
   { key: "dateLegend", ramp: "dates", when: dateShown, hide: true },
-  { section: "Major groups", key: "hiddenGroups", hides: "groups" },
-  { section: "Ranks", holds: "ranks" },
-  { section: "Spacing", folded: true, key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
+  { section: "Filter Groups", key: "hiddenGroups", hides: "groups" },
+  { section: "Filter Ranks", holds: "ranks" },
+  { section: "Ring Spacing", folded: true, key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
   { key: "innerRadius", label: "inner ring radius", min: 0.1, max: 0.8, step: 0.01 },
   { key: "mainGap", label: "main rank gap", min: 0, max: 9, step: 0.1, when: () => settings.layout === "ranks" },
-  { section: "Style", folded: true, key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
+  { section: "Line Style", folded: true, key: "lineWidth", label: "line width", min: 0.1, max: 3, step: 0.1 },
   { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { key: "markOpacity", label: "marked ring opacity", min: 0, max: 1, step: 0.01 },
@@ -189,7 +191,7 @@ const turnFrom = (a, from) => (((a - from) % TURN) + TURN) % TURN;
 // clade's with no biome or continent of its own (`mixed`, nearer the page
 // than the rest, so the others stand out), and the glow's OKLCH lightness
 // (`glowL`, see drawGlow). The page's own, in index.html, which sets which
-// is in use (see the theme button).
+// is in use (see showTheme).
 const THEMES = {
   light: { ink: "#000", ring: "0, 0, 0", mixed: "#c8c6c0", glowL: 0.86 },
   dark: { ink: "#eee", ring: "238, 238, 238", mixed: "#4a4945", glowL: 0.3 },
@@ -1929,7 +1931,15 @@ const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_
   ["mixed", "var(--mixed-text)"], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
   biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => [kind, dateScale(kind)])) };
-const refreshControls = buildControls(settingsColumn, CONTROLS, () => { refreshControls(); update(); }, lists);
+// Day or night, as settings.night says (index.html starts as the system is,
+// before the settings load).
+function showTheme() {
+  const name = settings.night ? "dark" : "light";
+  document.documentElement.dataset.theme = name;
+  theme = THEMES[name];
+}
+showTheme();
+const refreshControls = buildControls(settingsColumn, CONTROLS, () => { showTheme(); refreshControls(); update(); }, lists);
 
 // The ranks' list, in its panel among the settings (see CONTROLS): one row
 // per rank present, each ending with the rank's taxa in the tree, as the
@@ -2201,27 +2211,6 @@ function pointAt() {
 // is entered, for what is typed to replace it, and back when what is typed
 // is given up; empty, it names what is pointed at, greyed. The buttons beside
 // it fly to what is selected (see flyTo), and empty the field, unselecting.
-// The theme button, beside the field: day to night, or night to day, saved
-// with the settings (settings.theme); until it is used, as the system is
-// (index.html starts as it is, before the settings load).
-const themeButton = document.getElementById("theme"), nightSystem = matchMedia("(prefers-color-scheme: dark)");
-function showTheme() {
-  const name = settings.theme in THEMES ? settings.theme : nightSystem.matches ? "dark" : "light";
-  document.documentElement.dataset.theme = name;
-  theme = THEMES[name];
-  const other = name === "dark" ? "day" : "night";
-  themeButton.title = `${other} mode`;
-  themeButton.setAttribute("aria-label", `switch to ${other} mode`);
-  update();
-}
-showTheme();
-themeButton.addEventListener("click", () => {
-  settings.theme = theme === THEMES.dark ? "light" : "dark";
-  saveSettings();
-  showTheme();
-});
-nightSystem.addEventListener("change", showTheme);
-
 // "/" goes to the field; Escape undoes what is typed, else unselects, else
 // leaves the field.
 const SEARCH_LIMIT = 12;   // taxa listed at most

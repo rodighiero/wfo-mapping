@@ -14,8 +14,8 @@
     document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   </script>
   <style>
-    /* the colors, by day (light) and by night (dark; see the button beside
-       the search, main.js) */
+    /* the colors, by day (light) and by night (dark; see the night mode
+       setting, main.js) */
     :root {
       color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9);
       --ink: #000; --ink-2: #555; --ink-3: #999; --ink-4: #bbb; --hover: #eee; --press: #ddd; --mixed-text: #a5a4a2;
@@ -24,8 +24,6 @@
       color-scheme: dark; --paper: #121212; --backing: rgba(18, 18, 18, 0.9);
       --ink: #eee; --ink-2: #aaa; --ink-3: #777; --ink-4: #555; --hover: #2a2a2a; --press: #383838; --mixed-text: #6e6d6a;
     }
-    /* the theme button: a moon by day, a sun by night */
-    :root[data-theme="dark"] #theme .moon, :root:not([data-theme="dark"]) #theme .sun { display: none; }
     html, body { margin: 0; height: 100%; background: var(--paper); }
     /* the drawing fills the window, so the canvas starts at the window's
        top-left corner (main.js relies on it) */
@@ -246,11 +244,6 @@
           <!-- a cross: empty the field, unselecting -->
           <button type="button" id="clear" title="clear" aria-label="empty the field and unselect" disabled>
             <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M4 4l6 6 M10 4l-6 6"/></svg>
-          </button>
-          <!-- a moon or a sun: switch to night or to day -->
-          <button type="button" id="theme" title="night mode" aria-label="switch to night mode">
-            <svg class="moon" viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M11.5 8.5A5 5 0 1 1 5.5 2.5a4 4 0 0 0 6 6z"/></svg>
-            <svg class="sun" viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="2.5"/><path d="M7 0.5v1.5 M7 12v1.5 M0.5 7h1.5 M12 7h1.5 M2.4 2.4l1.1 1.1 M10.5 10.5l1.1 1.1 M2.4 11.6l1.1-1.1 M10.5 3.5l1.1-1.1"/></svg>
           </button>
         </div>
         <ol id="search-results" hidden></ol>
