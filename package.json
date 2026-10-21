@@ -6,7 +6,8 @@
     "dev": "vite",
     "start": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "compare": "node scripts/compare.mjs"
   },
   "devDependencies": {
     "vite": "^8.3.4"

@@ -64,12 +64,25 @@ scripts find their data files next to themselves.
 
 To view the page, install [Vite](https://vite.dev/) once with [Node](https://nodejs.org/)
 and start its dev server, then open http://localhost:8000/; the page reloads itself
-whenever a file in `web/` changes, and the save button under the settings writes
+whenever a file in `web/` changes, and each change in the settings' panels is saved to
 `web/settings.json`:
 
 ```
 npm install                                   # once: Vite, into node_modules/
 npm run dev                                   # (or npm start) serves web/ and the data
+```
+
+To check that a change to the page draws what it did, compare it with a commit (`HEAD`
+unless another is given): the same scenario (zooms, the tree frozen part-way through its
+moves, lines pointed at and clicked, a pan, flights to a taxon and to a rank) is played on
+both in a headless Chrome or Brave, in a few settings, and every step's screenshot and text
+compared pixel for pixel; those that differ are kept, the pixels that do marked in red. The
+commit is served from a temporary git worktree, both sides on ports of their own, and no
+settings file is written (see `scripts/compare.mjs`):
+
+```
+npm run compare                               # HEAD against the working copy
+npm run compare -- HEAD~3 --variants none     # another commit, one settings variant
 ```
 
 To build the page for a static host, and check the result:

@@ -746,10 +746,12 @@ function treeBranches(t, { openAt, p, flow: { a0, a1, mid, line, ready } }, seen
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1 }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added);
-// and `strokes`, its paths, by color, the rest's and what stands out's, for
-// the glow (see drawGlow). Without `ctx`, it only traces them.
-function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, arc, near, clade = null) {
-  const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
+// and with `trace`, `glow`: every line and arc once, by color, whatever
+// stands out, for the glow (see drawGlow). Without `ctx`, it only traces
+// them.
+function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, arc, near, clade = null, trace = false) {
+  const n = t.ring.length, paths = new Map(), highlights = new Map(), all = new Map();
+  const hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const open = (h) => drawn.openAt[h] < drawn.p, { line } = drawn.flow;
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
@@ -766,6 +768,7 @@ function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner,
     if (addArc(into((arc && h === hovered) || ofRank || inside(h) ? highlights : paths, colorFor(h)), win, r, from, to)) {
       hits.arcs.push({ h, arc: true, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
+    if (trace) addArc(into(all, colorFor(h)), win, r, from, to);
   }
   for (const [a, from, to, h] of lines) {
     if (to <= inner || !win.spans(a, a)) continue;
@@ -775,6 +778,11 @@ function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner,
     const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) || inside(h) ? highlights : paths, color);
     win.moveTo(p, r0, a);
     win.lineTo(p, r1, a);
+    if (trace) {
+      const q = into(all, color);
+      win.moveTo(q, r0, a);
+      win.lineTo(q, r1, a);
+    }
     if (near && near.to[h] !== RANK_NONE) {
       const s0 = Math.max(r0, radii[near.from[h]] * R), s1 = Math.min(r1, radii[near.to[h]] * R);
       if (s0 < s1) {
@@ -817,7 +825,7 @@ function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner,
       ctx.stroke(p);
     }
   }
-  hits.strokes = [paths, highlights];
+  hits.glow = trace ? all : null;
   return hits;
 }
 
@@ -1407,7 +1415,8 @@ let selected = null, focus = null, hoveredRank = null;
 // any to stand out on it: light by day, dark by night. Its opacity, how many lines there are nearer it, GLOW_NEAR of
 // glowBlur (all where they are dense, as settings.glowOpacity, little where
 // one is alone), fading out over as far past the band's edges. The grid, drawn over the window, smooths out
-// between cells.
+// between cells. Without `paths` (null), the grid of the last drawing is
+// drawn again.
 const GLOW_NEAR = 0.25;
 const GLOW_C = 0.07;   // the tint's OKLCH chroma where the lines agree
 const GLOW_GREY = 0.4;
@@ -1417,20 +1426,32 @@ const glowCtx = glowGrid.getContext("2d", { willReadFrequently: true });
 // classes stay as many: { key, cover, across, image, used: the covers last
 // written, to clear }
 let glowKept = null;
-function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
+// what the last glow was drawn from (see draw)
+let glowLast = {};
+function drawGlow(ctx, paths, w, h, band, tint) {
   // cells half the nearer blur, so it spans two of them, from 2 to 8 px
   const blur = settings.glowBlur, near = blur * GLOW_NEAR, S = Math.max(2, Math.min(8, Math.round(near / 2)));
-  const gw = Math.ceil(w / S), gh = Math.ceil(h / S), n = gw * gh;
+  const gw = Math.ceil(w / S), gh = Math.ceil(h / S);
+  if (paths) glowOn(paths, gw, gh, S, blur, near, band, tint);
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.globalAlpha = settings.glowOpacity;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(glowGrid, 0, 0, gw * S, gh * S);
+  ctx.restore();
+}
+// (the grid, gw × gh cells of S px, worked out from `paths`)
+function glowOn(paths, gw, gh, S, blur, near, band, { classes, hues, ramp }) {
+  const n = gw * gh;
   if (glowGrid.width !== gw || glowGrid.height !== gh) [glowGrid.width, glowGrid.height] = [gw, gh];
   const g = glowCtx;
   // the paths by class (-1: none)
   const byClass = new Map();
-  for (const stroke of strokes) {
-    for (const [color, p] of stroke) {
-      const k = classes.get(color) ?? -1;
-      if (!byClass.has(k)) byClass.set(k, []);
-      byClass.get(k).push(p);
-    }
+  for (const [color, p] of paths) {
+    const k = classes.get(color) ?? -1;
+    if (!byClass.has(k)) byClass.set(k, []);
+    byClass.get(k).push(p);
   }
   // how much of each cell the lines cover: per category, or of the dates,
   // all of them, times their step and its square (for their mean and
@@ -1514,13 +1535,6 @@ function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
     }
   }
   g.putImageData(image, 0, 0);
-  ctx.save();
-  ctx.globalCompositeOperation = "destination-over";
-  ctx.globalAlpha = settings.glowOpacity;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(glowGrid, 0, 0, gw * S, gh * S);
-  ctx.restore();
 }
 // One pass of a box blur 2r + 1 cells wide over v, a w × h grid, across
 // (into `across`) then down (back into v), the cells past the edges as those
@@ -1665,9 +1679,16 @@ function draw(canvas, allRanks, radii, structure) {
     // others start at the first ring, leaving the middle empty. (The tree
     // hidden, it is only traced, for its glow, and not pointed at.)
     const inner = allRanks[0].hidden ? 1 : 0;
-    const traced = drawTree(settings.showTree ? ctx : null, structure, branches, drawn, R, radii, colorOf, win, inner, item?.h ?? null, focus?.arc === true, near, clade);
+    // the glow, drawn from all the lines whatever stands out, kept while
+    // what it is drawn from stays the same, the tree not moving: pointing
+    // and selecting redraw only the tree
+    const glowAs = glowing && drawn === layout
+      ? JSON.stringify([view, w, h, radii, layout.p, layout.share, settings], (key, v) => (v instanceof Set ? [...v] : v)) : null;
+    const fresh = glowing && (glowAs === null || glowAs !== glowLast.as || glowLast.structure !== structure);
+    const traced = drawTree(settings.showTree ? ctx : null, structure, branches, drawn, R, radii, colorOf, win, inner, item?.h ?? null, focus?.arc === true, near, clade, fresh);
     treeHits = settings.showTree ? traced : null;
-    if (glowing) drawGlow(ctx, traced.strokes, w, h, { X: win.X, Y: win.Y, r0: radii[inner] * R * win.k, r1: radii[radii.length - 1] * R * win.k }, tint);
+    if (glowing) drawGlow(ctx, traced.glow, w, h, { X: win.X, Y: win.Y, r0: radii[inner] * R * win.k, r1: radii[radii.length - 1] * R * win.k }, tint);
+    glowLast = { as: glowAs, structure };
   } else treeHits = null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
