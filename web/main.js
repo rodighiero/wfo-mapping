@@ -784,8 +784,7 @@ function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner,
       }
     }
     const sa = win.k * Math.sin(a + win.rot), ca = win.k * Math.cos(a + win.rot);
-    // (a bundle: a run, or a node drawn out past its ring)
-    const bundle = h >= n || to > t.ring[h];
+    const bundle = !open(h) && bundled(t, h);
     hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca });
   }
   // the lineage's arcs, from the hovered line in: each node's, on its ring,
@@ -881,6 +880,14 @@ function parentNode(t, h) {
   while (g >= t.ring.length) g = t.outer[g];
   return g;
 }
+// Whether item h, drawn as one line, is a bundle: a run, or a node with
+// more than its own line (its line drawn out past its ring).
+const bundled = (t, h) => h >= t.ring.length || t.maxRing[h] > t.ring[h];
+// The ring item x's point is on: a node's own, a run's where its lines start.
+const pointRing = (t, x) => (x < t.ring.length ? t.ring[x] : t.from[x]);
+// A rank shown in the tree (with an index, see presentRanks), by name; none:
+// undefined.
+const shownRank = (name) => presentRanks(data).find((r) => r.name === name && r.index !== undefined);
 
 // Per item, the stretch of the line of its first taxon of rank k, from its
 // parent's ring (`from`) to its own (`to`; RANK_NONE: none in it), its
@@ -1253,7 +1260,7 @@ function anchorAt(px, py) {
 // An item flown to (`x`, see flyTo) is kept at its angle `a` instead, its
 // line or its bundle's.
 function anchorTurn({ a, chain, x }) {
-  if (x !== undefined) return a - drawnAngle(kept, drawnHit(x).h);
+  if (x !== undefined) return a - drawnAngleOf(x);
   const { openAt, p, flow: { a0, a1 } } = kept;
   let j = 0;
   while (j < chain.length - 1 && openAt[chain[j][0]] < p) j++;
@@ -1582,7 +1589,7 @@ function draw(canvas, allRanks, radii, structure) {
     clearTimeout(flowTimer);
     flowTimer = setTimeout(() => {
       // (a rank's taxa round the centre, the tree turning none)
-      anchor = x < 0 ? null : { x, a: drawnAngle(kept, drawnHit(x).h) };
+      anchor = x < 0 ? null : { x, a: drawnAngleOf(x) };
       [flowZoom, moveNext] = [view.k, true];
       update();
     }, FLOW_DELAY);
@@ -1611,7 +1618,7 @@ function draw(canvas, allRanks, radii, structure) {
   // what stands out: a rank's taxa's lines (see rankRings; none for a rank
   // hidden) or an item's lineage, and the rings they are on (see ringsOf),
   // which stand out too, 1 each
-  const k = focus?.rank === undefined ? null : allRanks.find((rank) => rank.name === focus.rank)?.index ?? null;
+  const k = focus?.rank === undefined ? null : shownRank(focus.rank)?.index ?? null;
   const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
   const clade = focus?.clade ? focus.x : null;
   const marked = near?.on ?? ringsOf(structure, item?.h ?? null, drawn, focus?.arc || clade !== null ? branches?.lines : null, clade);
@@ -2213,7 +2220,7 @@ function pointAt() {
   // bundle) or clicked, or pointed at, or for a run, its node (-1: none);
   // when the line drawn is a bundle, what that line stands for (see drawnAs;
   // else its own line).
-  const rank = now?.rank === undefined ? undefined : presentRanks(data).find((r) => r.name === now.rank && r.index !== undefined);
+  const rank = now?.rank === undefined ? undefined : shownRank(now.rank);
   const t = structure, n = t.ring.length, { h, bundle } = now?.hit ?? {};
   let x = rank || !now?.hit ? -1 : now.x;
   if (x >= n) x = parentNode(t, x);
@@ -2425,7 +2432,7 @@ function drawnHit(x) {
   const t = structure;
   if (kept.structure !== t) return { h: x, bundle: false };
   const { openAt, p } = kept, h = drawnIn(openAt, p, x);
-  return { h, bundle: openAt[h] >= p && (h >= t.ring.length || t.maxRing[h] > t.ring[h]) };
+  return { h, bundle: openAt[h] >= p && bundled(t, h) };
 }
 // (the item drawn for x with the first p items open: the first of x and
 // the items it is in, from the root, always open, not open; the open being
@@ -2479,9 +2486,9 @@ function flyTo(thing) {
   let boxAt;
   if (x >= 0) {
     // (x's angle on screen, the same all the way, see flyPlace and anchorTurn)
-    boxAt = pathBox(layout, x, drawnAngle(layout, drawnHit(x).h) + view.rot, radii, thing.clade);
+    boxAt = pathBox(layout, x, drawnAngleOf(x) + view.rot, radii, thing.clade);
   } else {
-    const rank = presentRanks(data).find((r) => r.name === thing.rank && r.index !== undefined);
+    const rank = shownRank(thing.rank);
     if (!rank) return;
     boxAt = rankBox(layout, rank.index, radii);
   }
@@ -2529,7 +2536,7 @@ function pathBox(layout, x, A, radii, clade = false) {
   const t = structure, n = t.ring.length, { openAt } = layout;
   // (the root, its rank hidden, at the centre)
   const at = (ring) => (ring < 0 ? 0 : radii[ring]);
-  const boxes = new Map(), rx = at(x < n ? t.ring[x] : t.from[x]);
+  const boxes = new Map(), rx = at(pointRing(t, x));
   // the nodes x is in, and x, from the root
   const chain = [];
   for (let g = x; g >= 0; g = t.outer[g]) if (g < n || g === x) chain.unshift(g);
@@ -2612,8 +2619,8 @@ function flyZoom() {
 function flyPlace(layout, radii, R, cx, cy, e) {
   const t = structure, n = t.ring.length, { x } = fly;
   layout.move = null;
-  const a = x < 0 ? 0 : drawnAngle(layout, drawnHit(x).h) + view.rot;
-  const r = x < 0 ? 0 : view.k * radii[x < n ? t.ring[x] : t.from[x]] * R;
+  const a = x < 0 ? 0 : drawnAngleOf(x) + view.rot;
+  const r = x < 0 ? 0 : view.k * radii[pointRing(t, x)] * R;
   // its screen point, the pan aside
   const px = view.k * cx + r * Math.sin(a), py = view.k * cy - r * Math.cos(a);
   fly.s0 ??= [px + view.x, py + view.y];
@@ -2648,6 +2655,8 @@ function drawnAngle({ openAt, p, flow }, h) {
   flow.ready?.(h);
   return h < structure.ring.length && openAt[h] < p ? flow.line[h] : flow.mid[h];
 }
+// (of the line drawn for taxon x, as the tree flows: see drawnHit)
+const drawnAngleOf = (x) => drawnAngle(kept, drawnHit(x).h);
 
 // The line or arc of the last drawing (see drawTree) nearest (x, y), in
 // screen px, if within HOVER_REACH of it or half a line gap, whichever is
