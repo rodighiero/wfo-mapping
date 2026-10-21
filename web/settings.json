@@ -1,7 +1,7 @@
 {
   "layout": "depth",
   "lineWidth": 0.8,
-  "hoverWidth": 1.6,
+  "hoverWidth": 3,
   "mainGap": 3.5,
   "innerRadius": 0.2,
   "lineGap": 5,

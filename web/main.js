@@ -426,28 +426,18 @@ function speciesTallies(data, kind) {
 // spaced over every rank present (`ranks`, see presentRanks), hidden or not,
 // and only the shown ones' kept, so hiding a rank leaves the others in place.
 function ringRadii(ranks, rings) {
-  if (settings.layout === "ranks") {
-    const all = spacedRadii(ranks, ranks.length);
-    return all.filter((_, i) => ranks[i].index !== undefined);
+  const byRank = settings.layout === "ranks", count = byRank ? ranks.length : rings;
+  let radii = [0];
+  if (count >= 2) {
+    // each ring's place in the band, the centre aside, the first at 0
+    const p = [0];
+    for (let i = 2; i < count; i++) p.push(p[p.length - 1] + (byRank && ranks[i].main ? 1 + settings.mainGap : 1));
+    // from the share of the band inside each ring (first ring 0, rim 1) to
+    // its radius; a lone ring goes on the rim
+    const span = p[p.length - 1], inner = settings.innerRadius;
+    radii = [0, ...p.map((x) => (span > 0 ? inner + (x / span) * (1 - inner) : 1))];
   }
-  return spacedRadii(ranks, rings);
-}
-function spacedRadii(ranks, rings) {
-  if (rings < 2) return [0];
-  // each ring's place in the band, the centre aside, the first at 0
-  const p = [0];
-  for (let i = 2; i < rings; i++) {
-    const step = settings.layout === "ranks" && ranks[i].main ? 1 + settings.mainGap : 1;
-    p.push(p[p.length - 1] + step);
-  }
-  // from the share of the band inside each ring (first ring 0, rim 1) to its
-  // radius; a lone ring goes on the rim
-  const span = p[p.length - 1];
-  const inner = rings > 2 ? settings.innerRadius : 1;
-  return [0, ...p.map((x) => {
-    const t = span > 0 ? x / span : 1;
-    return inner + t * (1 - inner);
-  })];
+  return byRank ? radii.filter((_, i) => ranks[i].index !== undefined) : radii;
 }
 
 // The tree over the shown ranks: per node its rank (its place in `ranks`),
@@ -464,8 +454,7 @@ function spacedRadii(ranks, rings) {
 // out, and the root is always kept. A node's ring is its rank's, or with
 // `depth`, one out from its parent's (the root's: the centre, 0), so that
 // a ring holds taxa of any rank; `rings`, how many there are. And per rank,
-// the rows of its nodes, in order (`atRank`), to count its taxa; per node, its
-// parent among the shown nodes (`up`, -1: none). Per item and
+// the rows of its nodes, in order (`atRank`), to count its taxa. Per item and
 // kind of TRAITS (`traits[kind]`), the value most of its species with any
 // have (`top`, K: none) and the share of those that do (`share`, 0 when
 // another value has as many); a taxon with no species in it, below a
@@ -626,7 +615,7 @@ function treeStructure(data, ranks, hiddenGroups, depth) {
   }
   return { rank, ring, rings, maxRing, tips, traits, dates, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
     outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runEnd, group,
-    noGroup: inf.no_group, end, up, atRank };
+    noGroup: inf.no_group, end, atRank };
 }
 
 // The tree's layout: where each clade goes, in radians clockwise from the
@@ -674,8 +663,10 @@ function treeLayout(t, share, tips) {
   return { place, tipAngle };
 }
 
-// The lines and arcs to draw with the first p items of the order open (see
-// treeOrder; `openAt`, each item's place in it). An item is a node or a run
+// The lines and arcs to draw of the tree as `drawn`: with its first p items
+// of the order open (see treeOrder; `openAt`, each item's place in it), where
+// its `flow` puts them (see treeFlow, and treeMove, whose flow works out
+// each item once it is `ready`, as it is walked). An item is a node or a run
 // of a node's children (see treeStructure). An item not open is drawn as one
 // line out to the deepest ring it reaches, in the middle of its sector: a
 // bundle of all it holds. Once open, a node draws its own line out to its
@@ -686,7 +677,7 @@ function treeLayout(t, share, tips) {
 // little more than what is on screen.
 // lines: [angle, from ring, to ring, item]; arcs: [ring, from angle, to
 // angle, item].
-function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
+function treeBranches(t, { openAt, p, flow: { a0, a1, mid, line, ready } }, seen) {
   const n = t.ring.length, lines = [], arcs = [];
   // the arc's extent, [first, last], over a line at angle a too
   const reach = (ext, a) => {
@@ -700,6 +691,7 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
   };
   // the item h, under the arc `ext`
   const visit = (h, ext) => {
+    ready?.(h);
     const from = t.from[h], to = t.maxRing[h];
     if (openAt[h] >= p) {
       lines.push([mid[h], from, to, h]);
@@ -727,8 +719,8 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // viewWindow), one stroke per color (colorOf: an item's color, see draw;
 // without it all black). In screen px, each line cut to the window's
 // distances from the centre and each arc to its angles (see addArc). Lines
-// start no further in than the ring `inner`. `flow`, where each item's line
-// is (see treeFlow), and `open`, whether an item is open (see treeBranches).
+// start no further in than the ring `inner`. `drawn`, the tree as drawn
+// (see treeBranches): which items are open and where each one's line is.
 // What stands out (see pointAt) is stroked over the rest, hoverWidth wide:
 // the item `hovered` (null: none), its line and those of the items it is in
 // and, on each one's ring, the arc from that line to the next one out; with
@@ -741,12 +733,13 @@ function treeBranches(t, { a0, a1, mid, line }, openAt, p, seen) {
 // arcs.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
-// than h's own line, x0, y0, x1, y1, a: its angle }, and `arcs`, each { h, r,
+// than h's own line, x0, y0, x1, y1 }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added);
 // and `strokes`, its paths, by color, the rest's and what stands out's, for
 // the glow (see drawGlow). Without `ctx`, it only traces them.
-function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorOf, win, inner, hovered, arc, near, clade = null) {
+function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, arc, near, clade = null) {
   const n = t.ring.length, paths = new Map(), highlights = new Map(), hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
+  const open = (h) => drawn.openAt[h] < drawn.p, { line } = drawn.flow;
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
   const inside = clade === null ? () => false : insideOf(t, clade);
@@ -782,14 +775,15 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
     const sa = win.k * Math.sin(a + win.rot), ca = win.k * Math.cos(a + win.rot);
     // (a bundle: a run, or a node drawn out past its ring)
     const bundle = h >= n || to > t.ring[h];
-    hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca, a: a + win.rot });
+    hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca });
   }
   // the lineage's arcs, from the hovered line in: each node's, on its ring,
   // from its line to the next one out (runs, open, have none), from the flow
   // rather than the lines drawn, which leave out sectors off screen. The
   // hovered item's line: a bundle's in the middle of its sector, an open
-  // node's where it meets its ring (an open run has none).
-  let out = hovered === null ? undefined : !open(hovered) ? mid[hovered] : hovered < n ? line[hovered] : undefined;
+  // node's where it meets its ring (an open run has none; see drawnAngle,
+  // which makes it and the items it is in ready).
+  let out = hovered === null || (hovered >= n && open(hovered)) ? undefined : drawnAngle(drawn, hovered);
   for (let g = hovered === null ? -1 : t.outer[hovered]; g >= 0 && out !== undefined; g = t.outer[g]) {
     if (g >= n) continue;
     // (the root, without a line, meets its children at the centre; a node
@@ -802,8 +796,8 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   // a run selected, open: on its node's ring, the arc from the node's line
   // across the run's outermost lines (see edgeAngle)
   if (clade !== null && clade >= n && open(clade)) {
+    const e0 = edgeAngle(t, clade, drawn, false), e1 = edgeAngle(t, clade, drawn, true);
     const g = parentNode(t, clade), a = line[g];
-    const e0 = edgeAngle(t, clade, open, line, mid, false), e1 = edgeAngle(t, clade, open, line, mid, true);
     if (g >= 0 && t.ring[g] > inner) addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, e0, e1), Math.max(a, e0, e1));
   }
   for (const [stroke, width] of ctx ? [[paths, settings.lineWidth], [highlights, settings.hoverWidth]] : []) {
@@ -817,23 +811,23 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   return hits;
 }
 
-// The angle of the first (or with `last`, the last) line drawn among item
-// h's halves, open: down its first (last) halves while open, an open node's
-// line or a bundle's middle.
-function edgeAngle(t, h, open, line, mid, last) {
+// The angle of the first (or with `last`, the last) line drawn among the
+// halves of run h, open, in the tree as `drawn`: down its first (last)
+// halves while open runs, an open node's line or a bundle's middle (see
+// drawnAngle).
+function edgeAngle(t, h, drawn, last) {
   let g = h;
-  while (g >= t.ring.length && open(g)) g = last && t.hi[g] >= 0 ? t.hi[g] : t.lo[g];
-  if (g === h) return mid[h];
-  return g < t.ring.length && open(g) ? line[g] : mid[g];
+  while (g >= t.ring.length && drawn.openAt[g] < drawn.p) g = last && t.hi[g] >= 0 ? t.hi[g] : t.lo[g];
+  return drawnAngle(drawn, g);
 }
 
 // The rings of the taxa on the way to item h, 1 each: its own (a node's)
-// and those of the nodes it is in, and, h not open among the first p items
-// of the order (see treeOrder), a bundle, the deepest ring its line reaches;
+// and those of the nodes it is in, and, h not open in the tree as drawn (see
+// treeBranches), a bundle, the deepest ring its line reaches;
 // with `lines` (its arc pointed at: the lines drawn, see treeBranches), the
 // rings its children's lines end on too, or with `clade` (see drawTree),
 // those of the lines drawn inside it; none for null.
-function ringsOf(t, h, openAt, p, lines, clade = null) {
+function ringsOf(t, h, { openAt, p }, lines, clade = null) {
   const on = new Uint8Array(t.rings), n = t.ring.length;
   for (let g = h ?? -1; g >= 0; g = t.outer[g]) if (g < n) on[t.ring[g]] = 1;
   if (h !== null && openAt[h] >= p) on[t.maxRing[h]] = 1;
@@ -962,44 +956,23 @@ function treeOrder(t) {
       if (c >= n || (c >= 0 && t.group[c] === t.noGroup && lo[c] >= 0)) first.push(c);
     }
   }
-  // the rest, the most tips first: a binary heap
-  const heap = new Int32Array(items);
-  let size2 = 0;
-  const before = (a, b) => size[a] > size[b] || (size[a] === size[b] && a < b);
-  const push = (h) => {
-    let i = size2++;
-    while (i > 0) {
-      const q = (i - 1) >> 1;
-      if (!before(h, heap[q])) break;
-      heap[i] = heap[q];
-      i = q;
-    }
-    heap[i] = h;
-  };
-  const pop = () => {
-    const top = heap[0], h = heap[--size2];
-    let i = 0;
-    for (;;) {
-      let c = 2 * i + 1;
-      if (c >= size2) break;
-      if (c + 1 < size2 && before(heap[c + 1], heap[c])) c++;
-      if (!before(heap[c], h)) break;
-      heap[i] = heap[c];
-      i = c;
-    }
-    heap[i] = h;
-    return top;
-  };
-  const halves = (h) => {
-    for (const c of [lo[h], hi[h]]) if (c >= 0 && openAt[c] === NEVER && lo[c] >= 0) push(c);
-  };
   for (const h of first) open(h);
-  for (const h of first) halves(h);
-  while (size2) {
-    const h = pop();
-    open(h);
-    halves(h);
+  // the rest that have halves, the most tips first, of as many the first
+  // numbered: one sort, each coming after the item it is a half of (a half
+  // has fewer tips, or as many as a node's only child, numbered after it).
+  // Counted into place by tips, from the most (`next`: where the next item
+  // of as many goes), in number order.
+  const rest = (h) => lo[h] >= 0 && openAt[h] === NEVER, most = size[0], next = new Uint32Array(most + 1);
+  let total = 0;
+  for (let h = 0; h < items; h++) {
+    if (!rest(h)) continue;
+    next[most - size[h] + 1]++;
+    total++;
   }
+  for (let s = 1; s <= most; s++) next[s] += next[s - 1];
+  const sorted = new Int32Array(total);
+  for (let h = 0; h < items; h++) if (rest(h)) sorted[next[most - size[h]]++] = h;
+  for (const h of sorted) open(h);
   return { order: order.subarray(0, count), openAt, forced: first.length };
 }
 
@@ -1029,8 +1002,10 @@ function treeRoom(t, order, radii) {
 // per node open, where its line meets its ring (`line`), halfway between its
 // first and last children's lines (or bundles'), in the middle of the arc
 // over them. Written into `into`'s arrays, kept from one flow to the next.
-function treeFlow(t, { order, openAt, forced }, { weight }, p, share, into) {
-  const n = t.ring.length, { lo, hi } = t, { wt, a0, a1, mid, line, edge0, edge1 } = into;
+// The order and the room (see treeRoom) from `layout` (see layoutOf), the
+// gaps from the settings.
+function treeFlow(t, { order, openAt, forced, room: { weight } }, p, into) {
+  const n = t.ring.length, { lo, hi } = t, { wt, a0, a1, mid, line, edge0, edge1 } = into, share = settings.gapShare;
   // the weight of what each open item draws, its halves first (they open
   // after it)
   for (let i = p - 1; i >= 0; i--) {
@@ -1136,23 +1111,41 @@ function onScreen(t, hits, w, h, root, ringR) {
       counts[t.rank[hit.h]]++;
     }
   };
-  // a bundle: the taxa it holds (a node's clade, or a run's children's,
-  // contiguous rows, those of the tree its shown ones) whose stretches of
-  // its line meet the part of it in the window, from ra to rb from the
-  // centre (the line is radial: the distance goes evenly along it)
+  // the taxa bundle x holds: a node's clade, or a run's children's,
+  // contiguous rows, those of the tree its shown ones
+  const rows = (x, each) => {
+    const clade = (c) => {
+      for (let i = c; i < t.end[c]; i++) if (t.ring[i] >= 0) each(i);
+    };
+    if (x < n) clade(x);
+    else for (let k = t.runFirst[x - n]; k < t.runEnd[x - n]; k++) clade(t.kids[k]);
+  };
+  // a bundle: the taxa it holds whose stretches of its line meet the part
+  // of it in the window, from ra to rb from the centre (the line is radial:
+  // the distance goes evenly along it); all of them when all of its line is
+  // (theirs starting no further in than it, out from the ring it starts from
+  // or the first, and ending no further out than its deepest ring), tallied
+  // per rank once per tree
   const holds = (hit) => {
     if (!lineIn(hit)) return;
     const { h: x, x0, y0, x1, y1 } = hit;
     const r0 = Math.hypot(x0 - X, y0 - Y), r1 = Math.hypot(x1 - X, y1 - Y);
     // (a hair of slack for rounding, a ring on the window's edge counted)
     const ra = r0 + f0 * (r1 - r0) - 1e-6, rb = r0 + f1 * (r1 - r0) + 1e-6;
-    const clade = (c) => {
-      for (let i = c; i < t.end[c]; i++) {
-        if (t.ring[i] >= 0 && ringR[t.ring[i]] >= ra && ringR[t.ring[t.up[i]]] <= rb) counts[t.rank[i]]++;
+    if (ra <= ringR[Math.max(t.from[x], root ? 0 : 1)] && rb >= ringR[t.maxRing[x]]) {
+      t.tallies ??= new Map();
+      let tally = t.tallies.get(x);
+      if (!tally) {
+        tally = new Uint32Array(counts.length);
+        rows(x, (i) => tally[t.rank[i]]++);
+        t.tallies.set(x, tally);
       }
-    };
-    if (x < n) clade(x);
-    else for (let k = t.runFirst[x - n]; k < t.runEnd[x - n]; k++) clade(t.kids[k]);
+      for (let r = 0; r < counts.length; r++) counts[r] += tally[r];
+    } else {
+      rows(x, (i) => {
+        if (ringR[t.ring[i]] >= ra && ringR[t.from[i]] <= rb) counts[t.rank[i]]++;
+      });
+    }
   };
   for (const hit of hits.lines) {
     if (hit.bundle) holds(hit);
@@ -1175,27 +1168,40 @@ let kept = {};
 // The room on screen for a circle of radius R, in line gaps at the outer
 // radius: the circle less its gaps.
 const screenRoom = (R) => ((1 - settings.gapShare) * TURN * R) / settings.lineGap;
+// How many items are open in `layout` at zoom k, for a circle with `room` on
+// screen: as many as need no more than that (at least those that always are).
+const openCount = (layout, room, k) => Math.max(layout.forced, below(layout.room.need, room * k) - 1);
+// The arrays of a flow of tree t (see treeFlow), of `keys`: per item, but a
+// line per node.
+const FLOW = ["wt", "a0", "a1", "mid", "edge0", "edge1", "line"];
+const newFlow = (t, keys = FLOW) =>
+  Object.fromEntries(keys.map((key) => [key, new Float64Array(key === "line" ? t.ring.length : t.lo.length)]));
+// The flow of `layout` with its first p items open: its own, as many open,
+// else worked out into a spare one, kept on it.
+function flowAt(layout, p) {
+  if (p === layout.p) return layout.flow;
+  return treeFlow(layout.structure, layout, p, (layout.spare ??= newFlow(layout.structure)));
+}
 function layoutOf(structure, radii, R) {
-  if (kept.structure !== structure) {
-    const items = structure.lo.length, F = Float64Array;
-    kept = { structure, ...treeOrder(structure), p: -1,
-      flow: { wt: new F(items), a0: new F(items), a1: new F(items), mid: new F(items), edge0: new F(items),
-        edge1: new F(items), line: new F(structure.ring.length) } };
-  }
+  if (kept.structure !== structure) kept = { structure, ...treeOrder(structure), p: -1, flow: newFlow(structure) };
   const key = radii.join();
   if (kept.radii !== key) [kept.radii, kept.room, kept.p] = [key, treeRoom(structure, kept.order, radii), -1];
   const room = screenRoom(R);
-  const p = Math.max(kept.forced, below(kept.room.need, room * flowZoom) - 1);
+  const p = openCount(kept, room, flowZoom);
   const again = p !== kept.p || kept.share !== settings.gapShare;
   if (moveNext && kept.p >= 0 && kept.share === settings.gapShare) {
-    // (as many open, only the view's turn moves it)
-    const items = structure.lo.length, F = Float64Array;
-    kept.prev ??= { a0: new F(items), a1: new F(items), mid: new F(items), line: new F(structure.ring.length) };
-    for (const key of ["a0", "a1", "mid", "line"]) kept.prev[key].set(kept.flow[key]);
+    // (the flow it had: its arrays swapped with prev's when it flows again,
+    // which writes all it reads; as many open, only the view's turn moves
+    // it, copied)
+    kept.prev ??= newFlow(structure, ["a0", "a1", "mid", "line"]);
+    for (const key of ["a0", "a1", "mid", "line"]) {
+      if (again) [kept.prev[key], kept.flow[key]] = [kept.flow[key], kept.prev[key]];
+      else kept.prev[key].set(kept.flow[key]);
+    }
     kept.move = { pOld: kept.p, pNew: p, shift: 0, start: performance.now() };
   } else if (again) kept.move = null;
   if (again) {
-    treeFlow(structure, kept, kept.room, p, settings.gapShare, kept.flow);
+    treeFlow(structure, kept, p, kept.flow);
     [kept.p, kept.share] = [p, settings.gapShare];
   }
   moveNext = false;
@@ -1245,10 +1251,16 @@ let upright = false;    // the next drawing turns the tree back upright (see zoo
 // line moving from where it was to where it goes, those in one only growing
 // out of, or folding into, the bundle that holds them in the other. Into
 // `blend`'s arrays, as treeFlow's (see treeBranches), the sectors taking in
-// both, for what is on screen. Returns them, and how many are open.
-function treeMove(t, { order, openAt, flow, prev, move: { pOld, pNew, shift } }, e, blend) {
-  const n = t.ring.length, P = Math.max(pOld, pNew), { from, to, a0, a1, mid, line } = blend;
-  [from[0], to[0]] = [prev.mid[0] + shift, flow.mid[0]];
+// both; each item worked out once it is asked for (`ready`, its parents
+// first), so that a frame works out only what it draws, not all that is
+// open. Returns them as drawn, as `kept` is: { openAt, p, flow }, p how many
+// are open.
+function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } }, e, blend) {
+  const n = t.ring.length, P = Math.max(pOld, pNew), { from, to, a0, a1, mid, line, done } = blend;
+  // (what this frame has worked out: its number in `done`; the root, always
+  // open, needs nothing)
+  const frame = ++blend.frame;
+  done[0] = frame;
   // half c of h, open in P: where it was (or where h's bundle was) and goes
   const half = (h, c) => {
     const inOld = openAt[h] < pOld, inNew = openAt[h] < pNew;
@@ -1262,13 +1274,14 @@ function treeMove(t, { order, openAt, flow, prev, move: { pOld, pNew, shift } },
       const lo = openAt[c] < pOld ? prev.line[c] + shift : o, ln = openAt[c] < pNew ? flow.line[c] : m;
       line[c] = lo + (ln - lo) * e;
     }
+    done[c] = frame;
   };
-  for (let i = 0; i < P; i++) {
-    const h = order[i];
-    half(h, t.lo[h]);
-    if (t.hi[h] >= 0) half(h, t.hi[h]);
-  }
-  return { flow: blend, p: P };
+  blend.ready = (c) => {
+    if (done[c] === frame) return;
+    blend.ready(t.outer[c]);
+    half(t.outer[c], c);
+  };
+  return { openAt, p: P, flow: blend };
 }
 const MOVE_TIME = 350;   // ms, of the tree moving to how it flows again
 // (slow at both ends)
@@ -1526,17 +1539,16 @@ function draw(canvas, allRanks, radii, structure) {
       update();
     }, FLOW_DELAY);
   }
-  // the tree part of the way there while it moves (see treeMove), drawn
-  // again next frame
-  let flowNow = layout.flow, pNow = layout.p;
+  // the tree as drawn: as it flows, or part of the way there while it moves
+  // (see treeMove), drawn again next frame
+  let drawn = layout;
   if (layout.move) {
     const e = (performance.now() - layout.move.start) / MOVE_TIME;
     if (e >= 1) layout.move = null;
     else {
-      const items = structure.lo.length, F = Float64Array;
-      layout.blend ??= { from: new F(items), to: new F(items), a0: new F(items), a1: new F(items), mid: new F(items),
-        line: new F(structure.ring.length) };
-      ({ flow: flowNow, p: pNow } = treeMove(structure, layout, ease(e), layout.blend));
+      layout.blend ??= { ...newFlow(structure, ["from", "to", "a0", "a1", "mid", "line"]),
+        done: new Uint32Array(structure.lo.length), frame: 0 };
+      drawn = treeMove(structure, layout, ease(e), layout.blend);
       update();
     }
   }
@@ -1546,7 +1558,7 @@ function draw(canvas, allRanks, radii, structure) {
   // the tree or its glow
   const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
   const glowing = glowShown();
-  const branches = settings.showTree || glowing ? treeBranches(structure, flowNow, layout.openAt, pNow, seen) : null;
+  const branches = settings.showTree || glowing ? treeBranches(structure, drawn, seen) : null;
 
   // what stands out: a rank's taxa's lines (see rankRings; none for a rank
   // hidden) or an item's lineage, and the rings they are on (see ringsOf),
@@ -1554,7 +1566,7 @@ function draw(canvas, allRanks, radii, structure) {
   const k = focus?.rank === undefined ? null : allRanks.find((rank) => rank.name === focus.rank)?.index ?? null;
   const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
   const clade = focus?.clade ? focus.x : null;
-  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, layout.openAt, pNow, focus?.arc || clade !== null ? branches?.lines : null, clade);
+  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, drawn, focus?.arc || clade !== null ? branches?.lines : null, clade);
   // a ring's color, black at its opacity, marked or not; either, the lines'
   // width
   const rankColor = (mark) => `rgba(${theme.ring}, ${mark === 1 ? settings.markOpacity : settings.ringOpacity})`;
@@ -1598,7 +1610,7 @@ function draw(canvas, allRanks, radii, structure) {
     // others start at the first ring, leaving the middle empty. (The tree
     // hidden, it is only traced, for its glow, and not pointed at.)
     const inner = allRanks[0].hidden ? 1 : 0;
-    const traced = drawTree(settings.showTree ? ctx : null, structure, branches, flowNow, (h) => layout.openAt[h] < pNow, R, radii, colorOf, win, inner, item?.h ?? null, focus?.arc === true, near, clade);
+    const traced = drawTree(settings.showTree ? ctx : null, structure, branches, drawn, R, radii, colorOf, win, inner, item?.h ?? null, focus?.arc === true, near, clade);
     treeHits = settings.showTree ? traced : null;
     if (glowing) drawGlow(ctx, traced.strokes, w, h, { X: win.X, Y: win.Y, r0: radii[inner] * R * win.k, r1: radii[radii.length - 1] * R * win.k }, tint);
   } else treeHits = null;
@@ -1613,16 +1625,20 @@ function draw(canvas, allRanks, radii, structure) {
   // over it, the view (the taxa on screen, each on its own, bundled or not,
   // all accepted; the ranks of those taxa; no synonyms nor unchecked names, the
   // tree drawing none; set apart, the zoom). Both measured at once, then
-  // both placed.
-  setText(viewInfo, [
+  // both placed; again only when the text or the circle changes.
+  const text = [
     `${num(shownCounts ? shownCounts.reduce((sum, c) => sum + c, 0) : 0)} taxa`,
     `${shownCounts ? shownCounts.filter((c) => c > 0).length : 0} of ${allRanks.length} ranks`,
     "0 synonyms", "0 unchecked",
-  ].join(" · ") + ` — zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`);
+  ].join(" · ") + ` — zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`;
+  if (contextAs === `${text}|${cy}|${R}|${h}`) return;
+  contextAs = `${text}|${cy}|${R}|${h}`;
+  setText(viewInfo, text);
   const viewH = viewInfo.offsetHeight, wfoH = wfoInfo.offsetHeight;
   viewInfo.style.top = `${Math.max((cy - R - viewH) / 2, 0)}px`;
   wfoInfo.style.top = `${Math.min((cy + R + h - wfoH) / 2, h - wfoH)}px`;
 }
+let contextAs = "";   // what the lines of context were last placed for (see draw)
 
 // Which panels the viewer folded or unfolded, by title, kept in this browser
 // (none kept: each as it is at first).
@@ -2164,7 +2180,7 @@ function pointAt() {
   const rank = now?.rank === undefined ? undefined : presentRanks(data).find((r) => r.name === now.rank && r.index !== undefined);
   const t = structure, n = t.ring.length, { h, bundle } = now?.hit ?? {};
   let x = rank || !now?.hit ? -1 : now.x;
-  while (x >= n) x = t.outer[x];
+  if (x >= n) x = parentNode(t, x);
   // its name in the field: what is selected held, what is pointed at greyed
   const full = now !== null && now === selected, name = rank ? rank.name : x >= 0 ? field(x, 0) : "";
   [held, hint] = full ? [name, ""] : ["", name];
@@ -2375,14 +2391,14 @@ function drawnHit(x) {
   const { openAt, p } = kept, h = drawnIn(openAt, p, x);
   return { h, bundle: openAt[h] >= p && (h >= t.ring.length || t.maxRing[h] > t.ring[h]) };
 }
-// (the item drawn for x with the first p items open)
+// (the item drawn for x with the first p items open: the first of x and
+// the items it is in, from the root, always open, not open; the open being
+// the first of the order, the items they are in open too, those up from x
+// while not open)
 function drawnIn(openAt, p, x) {
-  const t = structure, n = t.ring.length, chain = [];
-  for (let g = x; g >= 0; g = t.outer[g]) chain.push(g);
-  // from the root, always open, out
-  let i = chain.length - 1;
-  while (i > 0 && openAt[chain[i]] < p) i--;
-  let h = chain[i];
+  const t = structure, n = t.ring.length;
+  let h = x;
+  for (let g = t.outer[x]; g >= 0 && openAt[g] >= p; g = t.outer[g]) h = g;
   while (h >= n && openAt[h] < p) h = t.outer[h];
   return h;
 }
@@ -2419,13 +2435,11 @@ function flyFrame() {
 function flyTo(thing) {
   const t = structure, w = canvas.clientWidth, h = canvas.clientHeight, R = circleRadius(w, h);
   const radii = ringRadii(presentRanks(data), t.rings);
-  const layout = layoutOf(t, radii, R), { forced, room: { need } } = layout, room = screenRoom(R);
+  const layout = layoutOf(t, radii, R), room = screenRoom(R);
   const { fx, fy, fw, fh } = flyFrame();
   const x = thing.rank === undefined ? thing.x : -1;
-  // (how many items open at zoom k, see layoutOf; the furthest zoom box b
-  // fits the frame at, at least 1×)
-  const pAt = (k) => Math.max(forced, below(need, room * k) - 1);
-  const fit = (b) => Math.min(maxZoom(), Math.max(1, Math.min(fw / ((b.x1 - b.x0) * R), fh / ((b.y1 - b.y0) * R))));
+  // (the furthest zoom box b fits the frame at, at least 1×)
+  const fit =(b) => Math.min(maxZoom(), Math.max(1, Math.min(fw / ((b.x1 - b.x0) * R), fh / ((b.y1 - b.y0) * R))));
   let boxAt;
   if (x >= 0) {
     // (x's angle on screen, the same all the way, see flyPlace and anchorTurn)
@@ -2436,7 +2450,7 @@ function flyTo(thing) {
     boxAt = rankBox(layout, rank.index, radii);
   }
   // the box at zoom k, as the tree flows for it, and the furthest zoom it fits at
-  const boxOf = (k) => boxAt(pAt(k)), fits = (k) => fit(boxOf(k)) >= k;
+  const boxOf = (k) => boxAt(openCount(layout, room, k)), fits = (k) => fit(boxOf(k)) >= k;
   let k1 = 1, far = maxZoom();
   if (fits(far)) k1 = far;
   // (in ratio, to within 5%)
@@ -2474,11 +2488,9 @@ function boxArc(b, r, a, c, ox, oy) {
 // and the line drawn for x (its own, or its bundle's) out to x's ring; from
 // the first item whose line is drawn (see settings.showRoot); with `clade`
 // (a bundle selected), its sector too, out to its deepest ring, or, still in
-// a bundle, its line out there. Each flow worked out once.
+// a bundle, its line out there. Each flow worked out once (see flowAt).
 function pathBox(layout, x, A, radii, clade = false) {
-  const t = structure, n = t.ring.length, items = t.lo.length, F = Float64Array, { openAt } = layout;
-  const into = { wt: new F(items), a0: new F(items), a1: new F(items), mid: new F(items), edge0: new F(items),
-    edge1: new F(items), line: new F(n) };
+  const t = structure, n = t.ring.length, { openAt } = layout;
   // (the root, its rank hidden, at the centre)
   const at = (ring) => (ring < 0 ? 0 : radii[ring]);
   const boxes = new Map(), rx = at(x < n ? t.ring[x] : t.from[x]);
@@ -2487,7 +2499,7 @@ function pathBox(layout, x, A, radii, clade = false) {
   for (let g = x; g >= 0; g = t.outer[g]) if (g < n || g === x) chain.unshift(g);
   return (p) => {
     if (boxes.has(p)) return boxes.get(p);
-    const flow = treeFlow(t, layout, layout.room, p, settings.gapShare, into), drawn = { openAt, p, flow };
+    const flow = flowAt(layout, p), drawn = { openAt, p, flow };
     const d = drawnIn(openAt, p, x), turn = A - drawnAngle(drawn, d);
     const ox = rx * Math.sin(A), oy = -rx * Math.cos(A), b = newBox();
     // (the lines from the centre drawn only with the root's rank, see
@@ -2524,17 +2536,15 @@ function pathBox(layout, x, A, radii, clade = false) {
 // shown) with the first p items open (see treeFlow), from the tree's centre:
 // the line drawn for each, its own or its bundle's (see drawnIn), from the
 // ring it starts from to its own, and over its children the arc of one
-// open. Each flow worked out once.
+// open. Each flow worked out once (see flowAt).
 function rankBox(layout, r, radii) {
-  const t = structure, n = t.ring.length, items = t.lo.length, F = Float64Array, { openAt } = layout;
-  const into = { wt: new F(items), a0: new F(items), a1: new F(items), mid: new F(items), edge0: new F(items),
-    edge1: new F(items), line: new F(n) };
+  const t = structure, { openAt } = layout;
   // (the lines from the centre drawn only with the root's rank)
   const at = (ring) => (ring < 0 ? 0 : radii[ring]);
   const boxes = new Map();
   return (p) => {
     if (boxes.has(p)) return boxes.get(p);
-    const flow = p === layout.p ? layout.flow : treeFlow(t, layout, layout.room, p, settings.gapShare, into);
+    const flow = flowAt(layout, p);
     const drawn = { openAt, p, flow }, b = newBox(), turn = view.rot;
     for (const i of t.atRank[r]) {
       const h = drawnIn(openAt, p, i), a = drawnAngle(drawn, h) + turn, r1 = at(t.ring[i]), r0 = at(t.from[i]);
@@ -2585,9 +2595,7 @@ function drawnAs(x, h) {
   const t = structure, n = t.ring.length;
   if (h >= n) {
     // (a run can sit in another: up to the node)
-    let p = t.outer[h];
-    while (p >= n) p = t.outer[p];
-    const held = t.runEnd[h - n] - t.runFirst[h - n];
+    const p = parentNode(t, h), held = t.runEnd[h - n] - t.runFirst[h - n];
     return `one line for ${num(held)} of ${num(t.first[p + 1] - t.first[p])} children${p === x ? "" : ` of ${field(p, 0)}`}`;
   }
   if (h === x) {
@@ -2597,9 +2605,11 @@ function drawnAs(x, h) {
   return `part of the line of ${field(h, 0)}`;
 }
 
-// The angle in the tree of drawn item h in `layout` (see layoutOf): of its
-// line, a taxon open, or of its bundle's middle.
+// The angle in the tree of drawn item h in `layout` (see layoutOf; or as
+// drawn while the tree moves, see treeMove): of its line, a taxon open, or
+// of its bundle's middle.
 function drawnAngle({ openAt, p, flow }, h) {
+  flow.ready?.(h);
   return h < structure.ring.length && openAt[h] < p ? flow.line[h] : flow.mid[h];
 }
 
