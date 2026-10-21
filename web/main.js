@@ -108,10 +108,10 @@ const dateShown = () => settings.colors in DATES;
 // (whether the glow is shown: the lines have colors to glow with)
 const glowShown = () => settings.showGlow && settings.colors !== "none";
 // The scale of each of DATES, worked out once per scale, over the known dates
-// of its kinds, in its unit, each no earlier than `from`: the first, middle
-// (half the taxa before) and last (0: none known); `step`, each date's step
-// among its DATE_STEPS colors, and `colors`, YEAR_RAMP's in years, DATE_RAMP's
-// in days. The steps hold as many taxa each, so that the colors spread over
+// of its kinds, in its unit, each no earlier than `from`: `step`, each date's
+// step among its DATE_STEPS colors; `colors`, YEAR_RAMP's in years,
+// DATE_RAMP's in days, and `labels`, the years of its first, middle (half the
+// taxa before) and last dates (none known: none). The steps hold as many taxa each, so that the colors spread over
 // the taxa rather than over the years, most of them recent; a date spans the
 // steps from the bounds it passes to those it reaches and is put in their
 // middle, so that one many taxa share (most records were added on one day,
@@ -129,8 +129,9 @@ function dateScale(kind) {
   const bounds = Array.from({ length: DATE_STEPS - 1 }, (_, i) => sorted[Math.floor(((i + 1) * count) / DATE_STEPS)] ?? Infinity);
   const step = new Uint8Array(65536);
   for (let d = 0; d < step.length; d++) step[d] = Math.round((below(bounds, d) + below(bounds, d + 1)) / 2);
-  const s = { first: sorted[0] ?? 0, mid: bounds[DATE_STEPS / 2 - 1], last: sorted[count - 1] ?? 0, step,
-    colors: rampColors(years ? YEAR_RAMP : DATE_RAMP) };
+  const year = (d) => (years ? d : new Date(d * 86400000).getUTCFullYear());
+  const labels = count ? [sorted[0], bounds[DATE_STEPS / 2 - 1], sorted[count - 1]].map(year) : [];
+  const s = { step, colors: rampColors(years ? YEAR_RAMP : DATE_RAMP), labels };
   dateScales.set(scale, s);
   return s;
 }
@@ -141,9 +142,8 @@ function dateScale(kind) {
 // setting is the Set of unticked ones, never all), with `min` a slider, else
 // a checkbox, with `legend` none: a list of names in their colors, the
 // entries of that list of the data ([name, color, its text's color if not
-// that] each); with `ramp` none either: its ramp (see dateScale) from the
-// first date to the last of the dates shown, by that list ({ kind: [first,
-// middle, last] }, in the dates' units), and grey for none. A control with
+// that] each); with `ramp` none either: the ramp of the dates shown, by that
+// list ({ kind: its scale }, see dateScale), and grey for none. A control with
 // `when` is greyed out, and changes nothing, while `when()` is false; with
 // `hide` too, it is hidden instead.
 // A control with `section` starts a new panel, with that title, which the
@@ -1687,19 +1687,19 @@ function buildControls(column, controls, onChange, lists) {
     let input, output, kind = "list";
     if (c.options || c.hides || c.legend || c.ramp) input = Object.assign(document.createElement("span"), { className: "choices" });
     if (c.ramp) {
-      // the ramp, its first, middle (half the taxa before) and last dates
-      // under it, then grey for none
+      // the ramp, three ticks under it (left, middle, right), the first,
+      // middle (half the taxa before) and last years under them, then grey
+      // for none
       const bar = Object.assign(document.createElement("span"), { className: "ramp" });
       const ends = Object.assign(document.createElement("span"), { className: "ends" });
       const none = Object.assign(document.createElement("span"), { textContent: "no date known", style: `color: ${OTHER_GREY}` });
       input.append(bar, ends, none);
-      const day = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
       syncs.push(() => {
-        const range = lists[c.ramp][settings.colors], years = DATES[settings.colors]?.years;
-        none.textContent = years ? "no year known" : "no date known";
-        if (!range) return;
-        bar.style.background = `linear-gradient(to right, ${dateScale(settings.colors).colors.join(", ")})`;
-        ends.replaceChildren(...range.map((d) => setText(document.createElement("span"), years ? String(d) : day(d))));
+        const dates = lists[c.ramp][settings.colors];
+        none.textContent = DATES[settings.colors]?.years ? "no year known" : "no date known";
+        if (!dates) return;
+        bar.style.background = `linear-gradient(to right, ${dates.colors.join(", ")})`;
+        ends.replaceChildren(...dates.labels.map((y) => setText(document.createElement("span"), String(y))));
       });
     } else if (c.legend) {
       // each name in its color, a line to it
@@ -1921,10 +1921,7 @@ if (doi) wfoInfo.append(setText(Object.assign(document.createElement("a"),
 const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_COLORS[kind][name] ?? OTHER_GREY]),
   ["mixed", MIXED_GREY, MIXED_TEXT], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
-  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => {
-    const { first, mid, last } = dateScale(kind);
-    return [kind, [first, mid, last]];
-  })) };
+  biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => [kind, dateScale(kind)])) };
 const refreshControls = buildControls(settingsColumn, CONTROLS, () => { refreshControls(); update(); }, lists);
 
 // The ranks' list, in its panel among the settings (see CONTROLS): one row

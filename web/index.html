@@ -98,9 +98,15 @@
     .panel .list > label { display: block; margin-bottom: 3px; color: #555; }
     .panel .choices { display: flex; flex-direction: column; gap: 2px; }
     .panel .choices label { white-space: nowrap; }
-    /* a ramp's legend: the ramp, a hairline's height times a few, its first,
-       middle and last dates under it */
-    .panel .choices .ramp { display: block; height: 4px; }
+    /* a ramp's legend: the ramp, a hairline's height times a few, three
+       hairline ticks under it (its left, middle and right), then its first,
+       middle and last years, under them */
+    .panel .choices .ramp { display: block; position: relative; height: 4px; margin-bottom: 3px; }
+    .panel .choices .ramp::after {
+      content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 3px;
+      border: solid #999; border-width: 0 0.75px;
+      background: linear-gradient(#999, #999) center / 0.75px 100% no-repeat;
+    }
     .panel .choices .ends { display: flex; justify-content: space-between; color: #555; }
     /* two lines of context in the middle, one over the circle (the view)
        and one under it (WFO), on a white backing like the panels'; main.js
