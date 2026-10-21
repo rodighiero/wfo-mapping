@@ -170,7 +170,7 @@ const CONTROLS = [
   { key: "continentLegend", legend: "continents", when: () => settings.colors === "continents", hide: true },
   { key: "dateLegend", ramp: "dates", when: dateShown, hide: true },
   { section: "Filter Groups", key: "hiddenGroups", hides: "groups" },
-  { section: "Filter Ranks", holds: "ranks" },
+  { section: "Taxonomic Ranks", holds: "ranks" },
   { section: "Ring Spacing", folded: true, key: "lineGap", label: "line spacing", min: 0.5, max: 50, log: true, zero: true },
   { key: "gapShare", label: "group gaps", min: 0, max: 0.5, step: 0.01 },
   { key: "innerRadius", label: "inner ring radius", min: 0.1, max: 0.8, step: 0.01 },
