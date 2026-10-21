@@ -35,6 +35,7 @@ const BROWSERS = [
 // the settings each run is drawn with, over web/settings.json's
 const VARIANTS = {
   none: { colors: "none" },
+  ranks: { colors: "none", layout: "ranks" },
   groups: { colors: "groups", showGlow: true, night: false },
   published: { colors: "published", showGlow: true, night: true },
 };
@@ -195,6 +196,15 @@ async function play(port, settings) {
   await key("Escape"); await sleep(200);
   await ev(`[...document.querySelectorAll("#ranks li")].find((l) => l.dataset.rank === "genus").click(), 1`); await sleep(300);
   await ev(`document.getElementById("locate").click(), 1`); await sleep(2600); await snap("fly-to-rank");
+  // from 1× (a double-click), to a moss: a branch from the root not by a subkingdom's ring
+  await key("Escape"); await sleep(200);
+  await mouse("mousePressed", 700, 450); await mouse("mouseReleased", 700, 450);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x: 700, y: 450, button: "left", clickCount: 2 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 700, y: 450, button: "left", clickCount: 2 });
+  await sleep(1500);
+  await ev(`document.getElementById("search-input").focus(), 1`);
+  await send("Input.insertText", { text: "Sphagnum palustre" }); await sleep(500); await key("Enter"); await sleep(400);
+  await ev(`document.getElementById("locate").click(), 1`); await sleep(2600); await snap("fly-to-moss");
   close();
   return { steps, errors };
 }

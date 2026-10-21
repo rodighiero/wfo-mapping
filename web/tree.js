@@ -65,6 +65,10 @@ export function ladderOrder({ inf, parent, n_leaves }) {
 // kept. This is the one place that tells the first rank from the others. The
 // taxa are counted once per data.
 const rankCounts = new WeakMap();   // level column → taxa per rank
+// The ring the tree's lines start from: the centre with the root's rank
+// shown (see settings.showRoot, and presentRanks), else the first ring, the
+// root's children's lines from the centre left out.
+export const innerRing = () => (settings.showRoot ? 0 : 1);
 export function presentRanks({ inf, level }) {
   if (!rankCounts.has(level)) {
     const counts = new Uint32Array(inf.ranks.length + 1);
@@ -488,21 +492,14 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
     const bundle = !open(h) && bundled(t, h);
     hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca });
   }
-  // the lineage's arcs, from the hovered line in: each node's, on its ring,
-  // from its line to the next one out (runs, open, have none), from the flow
-  // rather than the lines drawn, which leave out sectors off screen. The
-  // hovered item's line: a bundle's in the middle of its sector, an open
-  // node's where it meets its ring (an open run has none; see drawnAngle,
-  // which makes it and the items it is in ready).
-  let out = hovered === null || (hovered >= n && open(hovered)) ? undefined : drawnAngle(drawn, hovered);
-  for (let g = hovered === null ? -1 : t.outer[hovered]; g >= 0 && out !== undefined; g = t.outer[g]) {
-    if (g >= n) continue;
-    // (the root, without a line, meets its children at the centre; a node
-    // whose line is left out, ending no further out than `inner`, has no
-    // line for its arc to start from: neither has an arc)
-    const a = g === 0 || t.ring[g] <= inner ? out : line[g];
-    addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, out), Math.max(a, out));
-    out = a;
+  // the lineage's arcs (see lineagePath), each node's on its ring from its line
+  // to the next one out, from the hovered line in: from the flow rather
+  // than the lines drawn, which leave out sectors off screen (none for an
+  // open run, which has no line)
+  if (hovered !== null && !(hovered >= n && open(hovered))) {
+    for (const [g, a, next] of lineagePath(t, drawn, hovered, inner).reverse()) {
+      addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, next), Math.max(a, next));
+    }
   }
   // a run selected, open: on its node's ring, the arc from the node's line
   // across the run's outermost lines (see edgeAngle)
@@ -530,6 +527,23 @@ function edgeAngle(t, h, drawn, last) {
   let g = h;
   while (g >= t.ring.length && drawn.openAt[g] < drawn.p) g = last && t.hi[g] >= 0 ? t.hi[g] : t.lo[g];
   return drawnAngle(drawn, g);
+}
+// The lineage of drawn item d (not an open run, which has no line) in the
+// tree as `drawn`: the nodes it is in whose lines are drawn (ending further
+// out than the ring `inner`), from the root out, each as [node, its line's
+// angle, the angle of the next line out on the way to d: the next one's, or
+// d's own (see drawnAngle, which makes them ready)].
+export function lineagePath(t, drawn, d, inner) {
+  const path = [];
+  let next = drawnAngle(drawn, d);
+  for (let g = t.outer[d]; g >= 0; g = t.outer[g]) {
+    if (g >= t.ring.length) continue;
+    // (the nodes further in end no further out)
+    if (t.ring[g] <= inner) break;
+    path.unshift([g, drawn.flow.line[g], next]);
+    next = drawn.flow.line[g];
+  }
+  return path;
 }
 
 // The rings of the taxa on the way to item h, 1 each: its own (a node's)
@@ -770,11 +784,11 @@ export function treeFlow(t, { order, openAt, forced, room: { weight } }, p, into
 // not: a node with a line of its own, when some of its line or
 // arc (see drawTree) is; one in a bundle, when some of its stretch of the
 // bundle's line is, from its parent's ring out to its own (where its own
-// line would go, the bundle opened). A run, no taxon, counts none itself. The root has no line: with `root` (its rank
-// shown, its children's lines reaching in to the centre) it counts where
-// they meet, the centre, is in the window. ringR: each ring's radius on
+// line would go, the bundle opened). A run, no taxon, counts none itself. The root has no line: with `inner` 0 (its
+// rank shown, its children's lines reaching in to the centre, see
+// innerRing) it counts where they meet, the centre, is in the window. ringR: each ring's radius on
 // screen, in px.
-export function onScreen(t, hits, w, h, root, ringR) {
+export function onScreen(t, hits, w, h, inner, ringR) {
   const counts = new Uint32Array(t.atRank.length), n = t.ring.length, seen = new Set();
   const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
   // a line: clipped to the window, f from 0 to 1 along it, by each side's
@@ -838,7 +852,7 @@ export function onScreen(t, hits, w, h, root, ringR) {
     const r0 = Math.hypot(x0 - X, y0 - Y), r1 = Math.hypot(x1 - X, y1 - Y);
     // (a hair of slack for rounding, a ring on the window's edge counted)
     const ra = r0 + f0 * (r1 - r0) - 1e-6, rb = r0 + f1 * (r1 - r0) + 1e-6;
-    if (ra <= ringR[Math.max(t.from[x], root ? 0 : 1)] && rb >= ringR[t.maxRing[x]]) {
+    if (ra <= ringR[Math.max(t.from[x], inner)] && rb >= ringR[t.maxRing[x]]) {
       t.tallies ??= new Map();
       let tally = t.tallies.get(x);
       if (!tally) {
@@ -858,7 +872,7 @@ export function onScreen(t, hits, w, h, root, ringR) {
     else add(hit, lineIn);
   }
   for (const hit of hits.arcs) add(hit, arcIn);
-  if (root && inside(X, Y)) counts[t.rank[0]]++;
+  if (inner === 0 && inside(X, Y)) counts[t.rank[0]]++;
   return counts;
 }
 

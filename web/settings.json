@@ -1,5 +1,5 @@
 {
-  "layout": "depth",
+  "layout": "ranks",
   "lineWidth": 0.6,
   "hoverWidth": 1.2,
   "mainGap": 3.5,

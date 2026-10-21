@@ -39,7 +39,7 @@ import { TURN, below, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, glowShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "./data.js";
 import { DATE_RAMP, GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, YEAR_RAMP, dateScale, hueOf, showTheme, theme } from "./colors.js";
-import { MOVE_TIME, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
+import { MOVE_TIME, innerRing, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
 import { drawGlow } from "./glow.js";
 import { buildControls } from "./panels.js";
 
@@ -262,7 +262,7 @@ function draw(canvas, allRanks, radii, structure) {
     // the root's rank hidden, its lines from the centre are left out: the
     // others start at the first ring, leaving the middle empty. (The tree
     // hidden, it is only traced, for its glow, and not pointed at.)
-    const inner = allRanks[0].hidden ? 1 : 0;
+    const inner = innerRing();
     // the glow, drawn from all the lines whatever stands out, kept while
     // what it is drawn from stays the same, the tree not moving: pointing
     // and selecting redraw only the tree
@@ -277,7 +277,7 @@ function draw(canvas, allRanks, radii, structure) {
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
   // over the circle
-  const shownCounts = treeHits && onScreen(structure, treeHits, w, h, !allRanks[0].hidden, radii.map((r) => r * R * win.k));
+  const shownCounts = treeHits && onScreen(structure, treeHits, w, h, innerRing(), radii.map((r) => r * R * win.k));
   screenCounts = shownCounts;
 
   // The lines of context, centred over and under the circle, each halfway
@@ -901,44 +901,31 @@ function boxArc(b, r, a, c, ox, oy) {
 // first p items open (see treeFlow), from x's point on its ring (a run's,
 // where its lines start), at angle A (see flyTo): each item open on the way,
 // its line in from the ring it starts from and the arc from it to the next,
-// and the line drawn for x (its own, or its bundle's) out to x's ring; from
-// the first item whose line is drawn (see settings.showRoot); with `clade`
-// (a bundle selected), its sector too, out to its deepest ring, or, still in
-// a bundle, its line out there. Each flow worked out once (see flowAt).
+// and the line drawn for x (its own, or its bundle's) out to x's ring: as
+// drawn, from no further in than the inner ring (see innerRing); with
+// `clade` (a bundle selected), its sector too, out to its deepest ring, or,
+// still in a bundle, its line out there. Each flow worked out once (see
+// flowAt).
 function pathBox(layout, x, A, radii, clade = false) {
-  const t = structure, n = t.ring.length, { openAt } = layout;
-  // (the root, its rank hidden, at the centre)
-  const at = (ring) => (ring < 0 ? 0 : radii[ring]);
-  const boxes = new Map(), rx = at(pointRing(t, x));
-  // the nodes x is in, and x, from the root
-  const chain = [];
-  for (let g = x; g >= 0; g = t.outer[g]) if (g < n || g === x) chain.unshift(g);
+  const t = structure, { openAt } = layout, inner = innerRing();
+  const boxes = new Map(), rx = radii[pointRing(t, x)];
   return (p) => {
     if (boxes.has(p)) return boxes.get(p);
     const flow = flowAt(layout, p), drawn = { openAt, p, flow };
     const d = drawnIn(openAt, p, x), turn = A - drawnAngle(drawn, d);
     const ox = rx * Math.sin(A), oy = -rx * Math.cos(A), b = newBox();
-    // (the lines from the centre drawn only with the root's rank, see
-    // settings.showRoot; the root, and its children's when not, starting
-    // nothing)
-    const hidden = (g) => !g || (!settings.showRoot && at(t.from[g]) === 0);
-    const radial = (r0, r1, a) => {
-      for (const r of r0 > 0 || settings.showRoot ? [r0, r1] : [r1]) boxAdd(b, r * Math.sin(a) - ox, -r * Math.cos(a) - oy);
-    };
-    for (let i = 0; i < chain.length; i++) {
-      const g = chain[i];
-      if (g === d || openAt[g] >= p) break;
-      if (hidden(g)) continue;
-      const a = flow.line[g] + turn, r = at(t.ring[g]);
-      radial(at(t.from[g]), r, a);
-      // (on to the next node open, or the line drawn for x)
-      const next = chain[i + 1];
-      const c = drawnAngle(drawn, next === undefined || next === d || openAt[next] < p ? next ?? g : d) + turn;
-      boxArc(b, r, a, c, ox, oy);
+    // (a line, from radius r0 to r1 at angle a; one drawn from a ring starts
+    // no further in than the inner one)
+    const radial = (r0, r1, a) => { for (const r of [r0, r1]) boxAdd(b, r * Math.sin(a) - ox, -r * Math.cos(a) - oy); };
+    const start = (ring) => radii[Math.max(ring, inner)];
+    for (const [g, a, next] of lineagePath(t, drawn, d, inner)) {
+      const r = radii[t.ring[g]];
+      radial(start(t.from[g]), r, a + turn);
+      boxArc(b, r, a + turn, next + turn, ox, oy);
     }
-    radial(at(t.from[d]), rx, A);
+    radial(start(t.from[d]), rx, A);
     if (clade) {
-      const r1 = at(t.maxRing[x]);
+      const r1 = radii[t.maxRing[x]];
       if (d === x || openAt[x] < p) for (const r of [rx, r1]) boxArc(b, r, flow.a0[x] + turn, flow.a1[x] + turn, ox, oy);
       else radial(rx, r1, A);
     }
@@ -951,20 +938,19 @@ function pathBox(layout, x, A, radii, clade = false) {
 // The box round rank r's taxa on screen (r: its place among the ranks
 // shown) with the first p items open (see treeFlow), from the tree's centre:
 // the line drawn for each, its own or its bundle's (see drawnIn), from the
-// ring it starts from to its own, and over its children the arc of one
-// open. Each flow worked out once (see flowAt).
+// ring it starts from (no further in than the inner one, see innerRing) to
+// its own, and over its children the arc of one open. Each flow worked out
+// once (see flowAt).
 function rankBox(layout, r, radii) {
-  const t = structure, { openAt } = layout;
-  // (the lines from the centre drawn only with the root's rank)
-  const at = (ring) => (ring < 0 ? 0 : radii[ring]);
+  const t = structure, { openAt } = layout, inner = innerRing();
   const boxes = new Map();
   return (p) => {
     if (boxes.has(p)) return boxes.get(p);
     const flow = flowAt(layout, p);
     const drawn = { openAt, p, flow }, b = newBox(), turn = view.rot;
     for (const i of t.atRank[r]) {
-      const h = drawnIn(openAt, p, i), a = drawnAngle(drawn, h) + turn, r1 = at(t.ring[i]), r0 = at(t.from[i]);
-      for (const rr of r0 > 0 || settings.showRoot ? [r0, r1] : [r1]) boxAdd(b, rr * Math.sin(a), -rr * Math.cos(a));
+      const h = drawnIn(openAt, p, i), a = drawnAngle(drawn, h) + turn, r1 = radii[t.ring[i]], r0 = radii[Math.max(t.from[i], inner)];
+      for (const rr of [r0, r1]) boxAdd(b, rr * Math.sin(a), -rr * Math.cos(a));
       // (a node's own edges are its line: its halves' first and last, see treeFlow)
       if (h === i && openAt[i] < p) {
         const lo = t.lo[i], hi = t.hi[i] >= 0 ? t.hi[i] : lo;
