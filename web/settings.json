@@ -16,6 +16,6 @@
   "colors": "changed",
   "majority": 0.5,
   "showGlow": true,
-  "glowOpacity": 1,
-  "glowBlur": 60
+  "glowOpacity": 0.5,
+  "glowBlur": 32
 }
