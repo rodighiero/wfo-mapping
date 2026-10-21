@@ -222,14 +222,20 @@ const rampColors = (ramp) => Array.from({ length: DATE_STEPS }, (_, i) => {
   return `rgb(${oklchRgb(L, C, H).join(", ")})`;
 });
 // An OKLCH color (H in degrees) in sRGB, [r, g, b] from 0 to 255, clipped to
-// what sRGB holds.
-function oklchRgb(L, C, H) {
-  const [a, b] = [C * Math.cos((H * Math.PI) / 180), C * Math.sin((H * Math.PI) / 180)];
-  const [l, m, s] = [L + 0.3963377774 * a + 0.2158037573 * b, L - 0.1055613458 * a - 0.0638541728 * b,
-    L - 0.0894841775 * a - 1.291485548 * b].map((v) => v ** 3);
-  const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
-  return rgb.map((c) => Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055))));
+// what sRGB holds; into `out`, kept by a caller converting many (see
+// drawGlow).
+function oklchRgb(L, C, H, out = [0, 0, 0]) {
+  const a = C * Math.cos((H * Math.PI) / 180), b = C * Math.sin((H * Math.PI) / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  out[0] = srgbByte(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  out[1] = srgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  out[2] = srgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  return out;
+}
+// (a linear sRGB channel, encoded, 0 to 255)
+function srgbByte(c) {
+  return Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
 }
 // The OKLCH hue, in degrees, of a color as "#rrggbb".
 function hueOf(hex) {
@@ -454,11 +460,9 @@ function ringRadii(ranks, rings) {
 // out, and the root is always kept. A node's ring is its rank's, or with
 // `depth`, one out from its parent's (the root's: the centre, 0), so that
 // a ring holds taxa of any rank; `rings`, how many there are. And per rank,
-// the rows of its nodes, in order (`atRank`), to count its taxa. Per item and
-// kind of TRAITS (`traits[kind]`), the value most of its species with any
-// have (`top`, K: none) and the share of those that do (`share`, 0 when
-// another value has as many); a taxon with no species in it, below a
-// species, has its species' (share 1, or 0 when it has several).
+// the rows of its nodes, in order (`atRank`), to count its taxa. Its items'
+// traits and dates, worked out when first drawn: see treeTraits and
+// treeDates.
 function treeStructure(data, ranks, hiddenGroups, depth) {
   const { inf, parent, level, group: nodeGroup, n_leaves } = data;
   const n = inf.count;
@@ -570,52 +574,62 @@ function treeStructure(data, ranks, hiddenGroups, depth) {
     maxRing[h] = Math.max(maxRing[a], maxRing[b]);
     group[h] = group[a] === group[b] ? group[a] : inf.no_group;
   }
-  // per item, its traits: a node's from its clade's species, a run's from
-  // those of its halves (numbered after it, so walking backwards completes
-  // them first)
-  const traits = {};
-  for (const kind of Object.keys(TRAITS)) {
-    const K = inf[kind].length, { counts, total } = speciesTallies(data, kind), { column, mask } = TRAITS[kind];
-    const runCounts = new Uint32Array(runs * K), runTotal = new Uint32Array(runs);
-    const tallyAt = (x) => (x < n ? [counts, total, x] : [runCounts, runTotal, x - n]);
-    for (let h = items - 1; h >= n; h--) {
-      const [ca, ta, a] = tallyAt(lo[h]), [cb, tb, b] = tallyAt(hi[h]), r = h - n;
-      for (let k = 0; k < K; k++) runCounts[r * K + k] = ca[a * K + k] + cb[b * K + k];
-      runTotal[r] = ta[a] + tb[b];
-    }
-    const top = new Uint8Array(items).fill(K), share = new Float32Array(items);
-    for (let x = 0; x < items; x++) {
-      const [c, tot, o] = tallyAt(x);
-      if (tot[o] > 0) {
-        let best = 0, tie = false;
-        for (let k = 1; k < K; k++) {
-          const d = c[o * K + k] - c[o * K + best];
-          if (d > 0) [best, tie] = [k, false];
-          else if (d === 0) tie = true;
-        }
-        [top[x], share[x]] = [best, tie ? 0 : c[o * K + best] / tot[o]];
-        continue;
-      }
-      // no species: a taxon below one, or a run of them, has its species'
-      // (the runs' children are siblings, under one species)
-      const own = data[column][x < n ? x : kids[runFirst[x - n]]];
-      if (mask && own) [top[x], share[x]] = [31 - Math.clz32(own & -own), own & (own - 1) ? 0 : 1];
-      else if (!mask && own < K) [top[x], share[x]] = [own, 1];
-    }
-    traits[kind] = { top, share };
-  }
-  // per item, its dates (see DATES), in their units (0: unknown): a taxon's own, a
-  // run's its newest child's, from its halves as the traits
-  const dates = {};
-  for (const [kind, { column }] of Object.entries(DATES)) {
-    const day = new Uint16Array(items);
-    day.set(data[column].subarray(0, n));
-    for (let h = items - 1; h >= n; h--) day[h] = Math.max(day[lo[h]], day[hi[h]]);
-    dates[kind] = day;
-  }
-  return { rank, ring, rings, maxRing, tips, traits, dates, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
+  return { rank, ring, rings, maxRing, tips, first, kids, lo: lo.slice(0, items), hi: hi.slice(0, items),
     outer: outer.slice(0, items), from: from.slice(0, items), runFirst, runEnd, group,
     noGroup: inf.no_group, end, atRank };
+}
+
+// Per item of tree t (see treeStructure), for a kind of TRAITS, the value
+// most of its species with any have (`top`, K: none) and the share of those
+// that do (`share`, 0 when another value has as many): a node's from its
+// clade's species, a run's from those of its halves (numbered after it, so
+// walking backwards completes them first); a taxon with no species in it,
+// below a species, has its species' (share 1, or 0 when it has several).
+// Worked out the first time the tree is drawn by it, kept on the tree.
+function treeTraits(t, kind) {
+  t.traits ??= {};
+  if (t.traits[kind]) return t.traits[kind];
+  const n = t.ring.length, items = t.lo.length, runs = items - n, { lo, hi, kids, runFirst } = t;
+  const K = data.inf[kind].length, { counts, total } = speciesTallies(data, kind), { column, mask } = TRAITS[kind];
+  const runCounts = new Uint32Array(runs * K), runTotal = new Uint32Array(runs);
+  const tallyAt = (x) => (x < n ? [counts, total, x] : [runCounts, runTotal, x - n]);
+  for (let h = items - 1; h >= n; h--) {
+    const [ca, ta, a] = tallyAt(lo[h]), [cb, tb, b] = tallyAt(hi[h]), r = h - n;
+    for (let k = 0; k < K; k++) runCounts[r * K + k] = ca[a * K + k] + cb[b * K + k];
+    runTotal[r] = ta[a] + tb[b];
+  }
+  const top = new Uint8Array(items).fill(K), share = new Float32Array(items);
+  for (let x = 0; x < items; x++) {
+    const [c, tot, o] = tallyAt(x);
+    if (tot[o] > 0) {
+      let best = 0, tie = false;
+      for (let k = 1; k < K; k++) {
+        const d = c[o * K + k] - c[o * K + best];
+        if (d > 0) [best, tie] = [k, false];
+        else if (d === 0) tie = true;
+      }
+      [top[x], share[x]] = [best, tie ? 0 : c[o * K + best] / tot[o]];
+      continue;
+    }
+    // no species: a taxon below one, or a run of them, has its species'
+    // (the runs' children are siblings, under one species)
+    const own = data[column][x < n ? x : kids[runFirst[x - n]]];
+    if (mask && own) [top[x], share[x]] = [31 - Math.clz32(own & -own), own & (own - 1) ? 0 : 1];
+    else if (!mask && own < K) [top[x], share[x]] = [own, 1];
+  }
+  return (t.traits[kind] = { top, share });
+}
+// Per item of tree t, its dates of a kind of DATES, in their units (0:
+// unknown): a taxon's own, a run's its newest child's, from its halves as
+// the traits. Worked out the first time the tree is drawn by them, kept on
+// the tree.
+function treeDates(t, kind) {
+  t.dates ??= {};
+  if (t.dates[kind]) return t.dates[kind];
+  const n = t.ring.length, items = t.lo.length, { lo, hi } = t, day = new Uint16Array(items);
+  day.set(data[DATES[kind].column].subarray(0, n));
+  for (let h = items - 1; h >= n; h--) day[h] = Math.max(day[lo[h]], day[hi[h]]);
+  return (t.dates[kind] = day);
 }
 
 // The tree's layout: where each clade goes, in radians clockwise from the
@@ -1386,6 +1400,10 @@ const GLOW_C = 0.07;   // the tint's OKLCH chroma where the lines agree
 const GLOW_GREY = 0.4;
 const glowGrid = document.createElement("canvas");
 const glowCtx = glowGrid.getContext("2d", { willReadFrequently: true });
+// its grid's arrays, kept from one frame to the next while the grid and the
+// classes stay as many: { key, cover, across, image, used: the covers last
+// written, to clear }
+let glowKept = null;
 function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
   // cells half the nearer blur, so it spans two of them, from 2 to 8 px
   const blur = settings.glowBlur, near = blur * GLOW_NEAR, S = Math.max(2, Math.min(8, Math.round(near / 2)));
@@ -1403,9 +1421,16 @@ function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
   }
   // how much of each cell the lines cover: per category, or of the dates,
   // all of them, times their step and its square (for their mean and
-  // spread); then of none; then of any, to blur nearer
-  const K = ramp ? 3 : hues.length, NONE = K, ANY = K + 1;
-  const cover = Array.from({ length: K + 2 }, () => new Float32Array(n)), across = new Float32Array(n);
+  // spread); then of none; then of any, to blur nearer. A cover no line
+  // writes stays empty, and is neither cleared, blurred nor compared.
+  const K = ramp ? 3 : hues.length, NONE = K, ANY = K + 1, key = `${gw}×${gh}×${K}`;
+  if (glowKept?.key !== key) {
+    glowKept = { key, cover: Array.from({ length: K + 2 }, () => new Float32Array(n)), across: new Float32Array(n),
+      image: g.createImageData(gw, gh), used: new Uint8Array(K + 2) };
+  }
+  const { cover, across, image, used } = glowKept;
+  for (let c = 0; c < K + 2; c++) if (used[c]) cover[c].fill(0);
+  used.fill(0);
   g.lineWidth = S;
   for (const [k, paths] of byClass) {
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1413,9 +1438,11 @@ function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
     g.setTransform(1 / S, 0, 0, 1 / S, 0, 0);
     for (const p of paths) g.stroke(p);
     const px = g.getImageData(0, 0, gw, gh).data;
+    let any = false;
     for (let i = 0; i < n; i++) {
       const a = px[4 * i + 3] / 255;
       if (a === 0) continue;
+      any = true;
       cover[ANY][i] += a;
       if (k < 0) cover[NONE][i] += a;
       else if (!ramp) cover[k][i] += a;
@@ -1425,14 +1452,26 @@ function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
         cover[2][i] += a * k * k;
       }
     }
+    if (!any) continue;
+    used[ANY] = 1;
+    if (k < 0) used[NONE] = 1;
+    else if (!ramp) used[k] = 1;
+    else used[0] = used[1] = used[2] = 1;
   }
   // (three passes of radius r: a standard deviation of about r cells)
   const wide = Math.max(1, Math.round(blur / S)), close = Math.max(1, Math.round(near / S));
-  cover.forEach((v, c) => { for (let pass = 0; pass < 3; pass++) boxBlur(v, across, gw, gh, c < ANY ? wide : close); });
+  cover.forEach((v, c) => {
+    if (used[c]) for (let pass = 0; pass < 3; pass++) boxBlur(v, across, gw, gh, c < ANY ? wide : close);
+  });
+  // (the categories with lines, in order: the others cover nothing, so are
+  // never the most covered, or, all covering nothing, give no color either)
+  const shown = [];
+  for (let k = 0; k < (ramp ? 0 : K); k++) if (used[k]) shown.push(k);
   // (how far into the band a point at radius r is, 0 to 1 over `near` past its edges)
   const fade = (d) => Math.min(1, Math.max(0, 1 + d / near));
   const agree = (share) => Math.max(0, (3 * share - 1) / 2);
-  const image = g.createImageData(gw, gh), px = image.data;
+  const px = image.data, rgb = [0, 0, 0];
+  px.fill(0);
   for (let y = 0, i = 0; y < gh; y++) {
     for (let x = 0; x < gw; x++, i++) {
       const r = Math.hypot((x + 0.5) * S - band.X, (y + 0.5) * S - band.Y);
@@ -1448,14 +1487,17 @@ function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
         }
       } else {
         let best = -1, all = cover[NONE][i];
-        for (let k = 0; k < K; k++) {
+        for (const k of shown) {
           all += cover[k][i];
           if (best < 0 || cover[k][i] > cover[best][i]) best = k;
         }
         if (all > 0 && best >= 0) [hue, chroma] = [hues[best], agree(cover[best][i] / all)];
       }
-      const [red, green, blue] = oklchRgb(theme.glowL, GLOW_C * chroma, hue);
-      px.set([red, green, blue, 255 * alpha * (GLOW_GREY + (1 - GLOW_GREY) * chroma)], 4 * i);
+      oklchRgb(theme.glowL, GLOW_C * chroma, hue, rgb);
+      px[4 * i] = rgb[0];
+      px[4 * i + 1] = rgb[1];
+      px[4 * i + 2] = rgb[2];
+      px[4 * i + 3] = 255 * alpha * (GLOW_GREY + (1 - GLOW_GREY) * chroma);
     }
   }
   g.putImageData(image, 0, 0);
@@ -1597,11 +1639,11 @@ function draw(canvas, allRanks, radii, structure) {
     tint = categories(GROUP_PALETTE);
   } else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
-    const { top, share } = structure.traits[kind];
+    const { top, share } = treeTraits(structure, kind);
     colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : theme.mixed);
     tint = categories(Object.values(TRAIT_COLORS[kind]));
   } else if (dateShown()) {
-    const day = structure.dates[settings.colors], { step, colors } = dateScale(settings.colors);
+    const day = treeDates(structure, settings.colors), { step, colors } = dateScale(settings.colors);
     colorOf = (h) => (day[h] ? colors[step[day[h]]] : OTHER_GREY);
     tint = { classes: new Map(colors.map((c, i) => [c, i])), ramp: DATES[settings.colors].years ? YEAR_RAMP : DATE_RAMP };
   }
