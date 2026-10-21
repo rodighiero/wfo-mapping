@@ -28,8 +28,7 @@
 // and picking one selects it (see pick); its field holds the name of what is
 // selected, all of it told under the field, and the buttons beside it zoom
 // to it (see flyTo) or unselect it.
-// The save button under the settings makes the current ones the defaults
-// (web/settings.json).
+// Each change to the settings saves them as the defaults (web/settings.json).
 
 // The data, from data/ (see vite.config.js: the build copies them, hashed).
 const DATA = {
@@ -1652,8 +1651,8 @@ function foldable(panel, title, folded = false) {
 }
 
 // The settings' panels, one under another in `column`, one per section of
-// `controls` (see CONTROLS), each with one row per control, then the button
-// that saves them all as the defaults.
+// `controls` (see CONTROLS), each with one row per control; each change saves
+// them all as the defaults.
 // lists: the names a `hides` control draws on, e.g. { groups: [...] }
 // onChange: called after each change, the panels' checkboxes ticked again.
 // Returns a function that ticks them again after a change made elsewhere.
@@ -1661,7 +1660,7 @@ function buildControls(column, controls, onChange, lists) {
   let section;   // where the next row goes
   const syncs = [];         // checkboxes that follow settings changed elsewhere
   const refresh = () => { for (const sync of syncs) sync(); };
-  const changed = () => { refresh(); onChange(); };
+  const changed = () => { refresh(); onChange(); saveSettings(); };
   // a list's choice: its button (an input of `type`) before its text
   const choice = (list, type, text) => {
     const label = document.createElement("label"), box = Object.assign(document.createElement("input"), { type });
@@ -1779,22 +1778,6 @@ function buildControls(column, controls, onChange, lists) {
     }
   }
   refresh();
-
-  // the save button (a floppy disk, then what it does); what a save did shows
-  // in its place for a moment
-  const save = Object.assign(document.createElement("button"), { type: "button", id: "save", title: "save the settings as the defaults" });
-  save.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" ' +
-    'stroke="currentColor" stroke-linejoin="round"><path d="M1.5 1.5h10l3 3v10h-13z M4.5 1.5v4h6v-4 M3.5 14.5v-5h9v5"/></svg>';
-  const said = Object.assign(document.createElement("span"), { textContent: "save as defaults" });
-  save.append(said);
-  save.addEventListener("click", async () => {
-    said.textContent = (await saveSettings()) ? "saved as defaults" : "downloaded";
-    setTimeout(() => (said.textContent = "save as defaults"), 1500);
-  });
-  const foot = Object.assign(document.createElement("div"), { className: "panel" });
-  foot.append(save);
-  column.append(foot);
-
   return refresh;
 }
 
@@ -1827,21 +1810,17 @@ async function loadSettings() {
 }
 
 // Save the current settings as the page's defaults, through the dev server
-// (see vite.config.js). Without it (a built page, on a static host), download
-// them as JSON instead, named with the time they were saved. Returns whether they became the defaults.
-async function saveSettings() {
-  // the Sets as arrays
-  const json = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
-  try {
-    const response = await fetch("/settings", { method: "POST", body: json, headers: { "Content-Type": "application/json" } });
-    if (response.ok) return true;
-  } catch {}
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([json + "\n"], { type: "application/json" }));
-  a.download = `wfo-settings-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  return false;
+// (see vite.config.js), once they have stopped changing for a moment (a
+// slider changes them as it is dragged). Without it (a built page, on a
+// static host), they are not saved.
+let saving;
+function saveSettings() {
+  clearTimeout(saving);
+  saving = setTimeout(() => {
+    // the Sets as arrays
+    const json = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
+    fetch("/settings", { method: "POST", body: json, headers: { "Content-Type": "application/json" } }).catch(() => {});
+  }, 500);
 }
 
 const [, data] = await Promise.all([loadSettings(), load()]);

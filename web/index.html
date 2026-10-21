@@ -41,13 +41,6 @@
     .panel header .fold {
       margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: #000; cursor: pointer;
     }
-    /* the save button, under the settings: its icon, then what it does, or
-       for a moment, what it did */
-    #save {
-      display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
-      font: inherit; color: #777; cursor: pointer;
-    }
-    #save:hover { color: #000; }
     .panel h1 { margin: 0; font: inherit; font-weight: 600; }
     .panel .control + .control { margin-top: 6px; }
     .panel input { margin: 0; }
@@ -213,8 +206,8 @@
   <canvas id="tree"></canvas>
   <div class="context" id="view-info"></div>
   <div class="context" id="wfo-info"></div>
-  <!-- the settings' panels, and the save button under them (main.js builds
-       them, moving the ranks' list into its panel) -->
+  <!-- the settings' panels (main.js builds them, moving the ranks' list into
+       its panel) -->
   <div class="column" id="settings">
     <ol id="ranks"></ol>
   </div>

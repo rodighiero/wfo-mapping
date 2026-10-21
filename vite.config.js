@@ -12,7 +12,7 @@
 // does not reload the page. Only a JSON object sent as JSON from the page's own
 // origin is saved, and the server listens on this computer only, so no other
 // site or machine can overwrite it. A built page has no such endpoint, and
-// downloads the settings instead.
+// does not save them.
 
 import { createReadStream } from "node:fs";
 import { stat, writeFile } from "node:fs/promises";
