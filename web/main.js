@@ -851,22 +851,31 @@ function ringsOf(t, h, { openAt, p }, lines, clade = null) {
   }
   return on;
 }
-// Whether item h is item s or inside it, through the items it is in;
-// worked out once per item, kept for the last s asked, on the tree.
+// Whether item h is item s or inside it: in the items' order depth first
+// (each item, then its halves' items), at s's place or after it, before the
+// first place past the items s holds. The order worked out once per tree,
+// kept on it: `first`, each item's place; `end`, the place past its items.
 function insideOf(t, s) {
-  if (t.inside?.s !== s) t.inside = { s, memo: new Uint8Array(t.lo.length) };   // 0: not yet, 1: in, 2: out
-  const { memo } = t.inside, path = [];
-  return (h) => {
-    let g = h;
-    while (g >= 0 && g !== s && !memo[g]) {
-      path.push(g);
-      g = t.outer[g];
+  if (!t.depthFirst) {
+    const items = t.lo.length, first = new Int32Array(items), end = new Int32Array(items), order = new Int32Array(items);
+    const stack = [0];
+    let count = 0;
+    while (stack.length) {
+      const h = stack.pop();
+      first[h] = count;
+      order[count++] = h;
+      if (t.hi[h] >= 0) stack.push(t.hi[h]);
+      if (t.lo[h] >= 0) stack.push(t.lo[h]);
     }
-    const v = g === s || memo[g] === 1 ? 1 : 2;
-    while (path.length) memo[path.pop()] = v;
-    if (h === s) memo[h] = 1;
-    return memo[h] === 1;
-  };
+    // (backwards, an item's halves before it)
+    for (let i = count - 1; i >= 0; i--) {
+      const h = order[i], a = t.lo[h], b = t.hi[h];
+      end[h] = Math.max(i + 1, a >= 0 ? end[a] : 0, b >= 0 ? end[b] : 0);
+    }
+    t.depthFirst = { first, end };
+  }
+  const { first, end } = t.depthFirst, from = first[s], to = end[s];
+  return (h) => first[h] >= from && first[h] < to;
 }
 
 // The node item h is a child of, through the runs it is in (-1: none, the root).
