@@ -67,7 +67,10 @@
       margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
     }
     .panel h1 { margin: 0; font: inherit; font-weight: 600; }
-    .panel .control + .control { margin-top: 6px; }
+    /* the rows: 10 px apart, but checkboxes one under another 2 px apart, as
+       a list's choices, so that every run of boxes has one rhythm */
+    .panel .control + .control { margin-top: 10px; }
+    .panel .check + .check { margin-top: 2px; }
     .panel input { margin: 0; }
     /* checkbox, and a list's choice: the box, then its label */
     .panel .check, .panel .choices label { display: flex; align-items: baseline; gap: 5px; }
@@ -88,9 +91,10 @@
     .panel label:has(> input[type="radio"]:not(:checked)),
     .panel label:has(> input[type="checkbox"]:not(:checked):not(:indeterminate)),
     .panel .check:has(> input[type="checkbox"]:not(:checked)) { color: var(--ink-3); }
-    /* slider: label and value on one line, the slider full width below */
+    /* slider: label and value on one line, on one baseline, the slider full
+       width below */
     .panel .slider {
-      display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px;
+      display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px;
     }
     .panel .slider input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
     /* the slider as the boxes: a hairline track, an empty black square to
@@ -219,7 +223,7 @@
        for one hidden; the one pointed at, and the one selected, underlined,
        as the search's results (see main.js) */
     #ranks { list-style: none; margin: 0; padding: 0; }
-    #ranks li { display: flex; align-items: baseline; gap: 5px; line-height: 1.2; cursor: pointer; }
+    #ranks li { display: flex; align-items: baseline; gap: 5px; cursor: pointer; }
     #ranks li .name { flex: 1; }
     #ranks li + li { padding-top: 2px; }
     #ranks li.main + li { padding-top: 4px; }
