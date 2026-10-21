@@ -1635,28 +1635,34 @@ try {
 // Give `panel` its title, which folds the panel to it, or unfolds it, when
 // clicked, as the sign after it does; folded at first with `folded`, unless
 // the viewer last left it otherwise. Unfolding it folds the others in its
-// column, so that one is open at a time.
-const foldings = new Map();   // each foldable panel → how to fold it (true) or unfold it
+// column, so that one is open at a time: they at once, so that its title
+// does not slide along as they fold, only what it holds.
 function foldable(panel, title, folded = false) {
   const header = document.createElement("header");
-  const fold = Object.assign(document.createElement("button"), { type: "button", className: "fold" });
-  header.append(Object.assign(document.createElement("h1"), { textContent: title }), fold);
-  const set = (folded) => {
-    panel.classList.toggle("folded", folded);
-    fold.textContent = folded ? "+" : "−";
-    fold.setAttribute("aria-expanded", String(!folded));
-    fold.title = folded ? `show ${title.toLowerCase()}` : `hide ${title.toLowerCase()}`;
-    folds[title] = folded;
-  };
-  set(folds[title] ?? folded);
-  foldings.set(panel, set);
+  header.append(Object.assign(document.createElement("h1"), { textContent: title }),
+    Object.assign(document.createElement("button"), { type: "button", className: "fold" }));
+  panel.dataset.title = title;
+  panel.prepend(header);
+  fold(panel, folds[title] ?? folded);
   header.addEventListener("click", () => {
-    const opening = panel.classList.contains("folded");
-    if (opening) for (const other of panel.parentElement.children) if (other !== panel) foldings.get(other)?.(true);
-    set(!opening);
+    if (!panel.classList.contains("folded")) fold(panel, true);
+    else {
+      for (const other of panel.parentElement.children) if (other !== panel && other.dataset.title) fold(other, true, true);
+      fold(panel, false);
+    }
     try { localStorage.setItem(FOLDS, JSON.stringify(folds)); } catch {}
   });
-  panel.prepend(header);
+}
+// Fold foldable `panel` to its title, or unfold it, its sign saying so; with
+// `snap`, at once rather than sliding (see index.html).
+function fold(panel, folded, snap = false) {
+  const title = panel.dataset.title, sign = panel.querySelector("header .fold");
+  panel.classList.toggle("snap", snap);
+  panel.classList.toggle("folded", folded);
+  sign.textContent = folded ? "+" : "−";
+  sign.setAttribute("aria-expanded", String(!folded));
+  sign.title = `${folded ? "show" : "hide"} ${title.toLowerCase()}`;
+  folds[title] = folded;
 }
 
 // The settings' panels, one under another in `column`, one per section of
@@ -1677,8 +1683,6 @@ function buildControls(column, controls, onChange, lists) {
     list.append(label);
     return [box, label];
   };
-  // show (ticked) or hide each of `names`, in the Set settings[key]
-  const show = (key, names, shown) => { for (const name of names) settings[key][shown ? "delete" : "add"](name); };
   for (const c of controls) {
     if (c.section) {
       const panel = Object.assign(document.createElement("div"), { className: "panel" });
@@ -1731,7 +1735,8 @@ function buildControls(column, controls, onChange, lists) {
         box.addEventListener("change", () => {
           const others = lists[c.hides].filter((other) => other !== name);
           if (!box.checked && others.every((other) => settings[c.key].has(other))) { box.checked = true; return; }
-          show(c.key, [name], box.checked);
+          // (shown, ticked: out of the Set of the hidden)
+          settings[c.key][box.checked ? "delete" : "add"](name);
           changed();
         });
         if (lists.colors?.[c.hides]) {

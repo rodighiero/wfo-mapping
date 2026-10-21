@@ -49,10 +49,20 @@
     }
     .panel[hidden] { display: none; }
     /* every title folds its panel to it, or unfolds it, by a click on it or
-       the sign after it */
+       the sign after it; what it holds slides shut, or open, its row in the
+       panel's grid going from its height to none, the title's row kept to its
+       own height (not stretched, as it slides, by what the panel has to spare) */
     .panel header { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-    .panel header + * { margin-top: 8px; }
-    .panel.folded > :not(header) { display: none; }
+    .panel header + * { margin-top: 12px; }
+    .panel:has(> header) { display: grid; grid-template-rows: auto 1fr; align-content: start; transition: grid-template-rows 0.2s ease; }
+    .panel.folded { grid-template-rows: auto 0fr; }
+    .panel > header + section { min-height: 0; overflow: hidden; transition: margin-top 0.2s ease, visibility 0.2s; }
+    .panel.folded > header + section { margin-top: 0; visibility: hidden; }
+    /* (folded as another unfolds: at once; see main.js) */
+    .panel.snap, .panel.snap > section { transition: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .panel, .panel > section { transition: none; }
+    }
     .panel header .fold {
       margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
     }
@@ -208,7 +218,7 @@
        with its taxa in the tree, right aligned. Black for a rank shown, grey
        for one hidden; the one pointed at, and the one selected, underlined,
        as the search's results (see main.js) */
-    #ranks { list-style: none; margin-bottom: 0; padding: 0; }
+    #ranks { list-style: none; margin: 0; padding: 0; }
     #ranks li { display: flex; align-items: baseline; gap: 5px; line-height: 1.2; cursor: pointer; }
     #ranks li .name { flex: 1; }
     #ranks li + li { padding-top: 2px; }
