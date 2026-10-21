@@ -59,9 +59,10 @@ const settings = {
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
   colors: "none",       // what the lines' colors show: one of COLORINGS
   majority: 0.5,        // the least share of a clade's species in one biome, or continent, that colors it (see treeStructure)
-  showGlow: false,      // the glow layer: the lines' colors, blurred, behind everything (see drawGlow)
-  glowOpacity: 1,       // of the glow, where the lines are densest and agree (0: invisible)
-  glowBlur: 60,         // px, how far the glow's colors blend: its blur's standard deviation (its opacity's, GLOW_NEAR of it)
+  // (the glow's three, not in the panels: settings.json alone changes them)
+  showGlow: true,       // the glow layer: the lines' colors, blurred, behind everything (see drawGlow)
+  glowOpacity: 0.5,     // of the glow, where the lines are densest and agree (0: invisible)
+  glowBlur: 32,         // px, how far the glow's colors blend: its blur's standard deviation (its opacity's, GLOW_NEAR of it)
 };
 
 // The layouts, [value, label]: each taxon on its rank's ring, or one ring out
@@ -162,7 +163,6 @@ const CONTROLS = [
   { section: "Show", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
   { section: "Colors", key: "colors", options: COLORINGS },
-  { key: "showGlow", label: "glow", when: () => settings.colors !== "none" },
   { key: "majority", label: "majority", min: 0.5, max: 1, step: 0.01, when: traitShown },
   { key: "biomeLegend", legend: "biomes", when: () => settings.colors === "biomes", hide: true },
   { key: "continentLegend", legend: "continents", when: () => settings.colors === "continents", hide: true },
@@ -177,8 +177,6 @@ const CONTROLS = [
   { key: "hoverWidth", label: "highlight width", min: 0.1, max: 6, step: 0.1 },
   { key: "ringOpacity", label: "ring opacity", min: 0, max: 1, step: 0.01 },
   { key: "markOpacity", label: "marked ring opacity", min: 0, max: 1, step: 0.01 },
-  { key: "glowOpacity", label: "glow opacity", min: 0, max: 1, step: 0.01, when: glowShown },
-  { key: "glowBlur", label: "glow blur", min: 5, max: 300, log: true, when: glowShown },
 ];
 const LOG_STEPS = 1000;     // slider positions of a log control
 
