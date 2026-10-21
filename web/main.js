@@ -27,7 +27,7 @@
 // The search, the panel on the right, looks the taxa up by name or WFO ID,
 // and picking one selects it (see pick); its field holds the name of what is
 // selected, all of it told under the field, and the buttons beside it zoom
-// to it (see flyTo) or unselect it.
+// to it (see flyTo) or unselect it; the last switches day and night.
 // Each change to the settings saves them as the defaults (web/settings.json).
 
 // The data, from data/ (see vite.config.js: the build copies them, hashed).
@@ -63,6 +63,7 @@ const settings = {
   showGlow: true,       // the glow layer: the lines' colors, blurred, behind everything (see drawGlow)
   glowOpacity: 0.5,     // of the glow, where the lines are densest and agree (0: invisible)
   glowBlur: 32,         // px, how far the glow's colors blend: its blur's standard deviation (its opacity's, GLOW_NEAR of it)
+  theme: "system",      // day ("light") or night ("dark"), or as the system is; set by the button beside the search
 };
 
 // The layouts, [value, label]: each taxon on its rank's ring, or one ring out
@@ -183,7 +184,17 @@ const LOG_STEPS = 1000;     // slider positions of a log control
 const TURN = 2 * Math.PI;   // a full turn, in radians
 // How far round from angle `from` the angle a is, clockwise: 0 to a turn.
 const turnFrom = (a, from) => (((a - from) % TURN) + TURN) % TURN;
-const BLACK = "#000";       // the tree
+// The colors a day (light) or night (dark) page needs of its own: the
+// tree's, where it has no other (`ink`); the rings' (`ring`, as r, g, b); a
+// clade's with no biome or continent of its own (`mixed`, nearer the page
+// than the rest, so the others stand out), and the glow's OKLCH lightness
+// (`glowL`, see drawGlow). The page's own, in index.html, which sets which
+// is in use (see the theme button).
+const THEMES = {
+  light: { ink: "#000", ring: "0, 0, 0", mixed: "#c8c6c0", glowL: 0.86 },
+  dark: { ink: "#eee", ring: "238, 238, 238", mixed: "#4a4945", glowL: 0.3 },
+};
+let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.light;
 // The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
 // lightness 0.55 and chroma 0.16 (or the most sRGB holds, 0.10 for the
 // teal), so they stay vivid on a hairline; the cyan darker (0.45, 0.08), apart
@@ -194,8 +205,6 @@ const BLACK = "#000";       // the tree
 // fold into grey.
 const GROUP_PALETTE = ["#2171cc", "#ac5800", "#01856f", "#7a59c3", "#438502", "#a74696", "#867003", "#026071", "#bc3f53"];
 const OTHER_GREY = "#7b7a78";
-const MIXED_GREY = "#c8c6c0";   // a clade with no biome or continent of its own, light so the others stand out
-const MIXED_TEXT = "#a5a4a2";   // its name in the legend, darker to be read, still lighter than OTHER_GREY
 // The dates' colors, oldest to newest: blue to red, the newest red, through
 // purple rather than a grey that would read as a date unknown, itself grey;
 // both ends at 3:1 or more against the page, for a hairline. Blended in
@@ -234,7 +243,7 @@ function hueOf(hex) {
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue
 // and the cold violet. A clade with no biome holding settings.majority of its
-// species is light grey (MIXED_GREY); one with no species of known biome
+// species is light grey (theme.mixed); one with no species of known biome
 // (mosses and liverworts, all of them) grey.
 const BIOME_COLORS = {
   "wet tropical": "#01856f", "montane tropical": "#026071", "seasonally dry tropical": "#867003",
@@ -739,7 +748,7 @@ function drawTree(ctx, t, { lines, arcs }, { line, mid }, open, R, radii, colorO
   const lineage = new Set();   // hovered and the items it is in
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
   const inside = clade === null ? () => false : insideOf(t, clade);
-  const colorFor = (h) => (colorOf ? colorOf(h) : BLACK);
+  const colorFor = (h) => (colorOf ? colorOf(h) : theme.ink);
   const into = (stroke, color) => {
     if (!stroke.has(color)) stroke.set(color, new Path2D());
     return stroke.get(color);
@@ -1352,13 +1361,13 @@ let selected = null, focus = null, hoveredRank = null;
 // agree (none where a third of them or fewer are of one category, or where
 // two thirds stand for none; less as the dates spread), so that where they are mixed it
 // goes grey, as their lines, and fainter (GLOW_GREY of its opacity where
-// grey); its lightness always GLOW_L, light enough for any line to stand out
-// on it. Its opacity, how many lines there are nearer it, GLOW_NEAR of
+// grey); its lightness always theme.glowL, apart enough from the lines' for
+// any to stand out on it: light by day, dark by night. Its opacity, how many lines there are nearer it, GLOW_NEAR of
 // glowBlur (all where they are dense, as settings.glowOpacity, little where
 // one is alone), fading out over as far past the band's edges. The grid, drawn over the window, smooths out
 // between cells.
 const GLOW_NEAR = 0.25;
-const GLOW_L = 0.86, GLOW_C = 0.07;   // the tint's OKLCH lightness, and chroma where the lines agree
+const GLOW_C = 0.07;   // the tint's OKLCH chroma where the lines agree
 const GLOW_GREY = 0.4;
 const glowGrid = document.createElement("canvas");
 const glowCtx = glowGrid.getContext("2d", { willReadFrequently: true });
@@ -1430,7 +1439,7 @@ function drawGlow(ctx, strokes, w, h, band, { classes, hues, ramp }) {
         }
         if (all > 0 && best >= 0) [hue, chroma] = [hues[best], agree(cover[best][i] / all)];
       }
-      const [red, green, blue] = oklchRgb(GLOW_L, GLOW_C * chroma, hue);
+      const [red, green, blue] = oklchRgb(theme.glowL, GLOW_C * chroma, hue);
       px.set([red, green, blue, 255 * alpha * (GLOW_GREY + (1 - GLOW_GREY) * chroma)], 4 * i);
     }
   }
@@ -1546,7 +1555,7 @@ function draw(canvas, allRanks, radii, structure) {
   const marked = near?.on ?? ringsOf(structure, item?.h ?? null, layout.openAt, pNow, focus?.arc || clade !== null ? branches?.lines : null, clade);
   // a ring's color, black at its opacity, marked or not; either, the lines'
   // width
-  const rankColor = (mark) => `rgba(0, 0, 0, ${mark === 1 ? settings.markOpacity : settings.ringOpacity})`;
+  const rankColor = (mark) => `rgba(${theme.ring}, ${mark === 1 ? settings.markOpacity : settings.ringOpacity})`;
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
@@ -1570,12 +1579,12 @@ function draw(canvas, allRanks, radii, structure) {
   let colorOf = null, tint = null;
   const categories = (colors) => ({ classes: new Map(colors.map((c, k) => [c, k])), hues: colors.map(hueOf) });
   if (settings.colors === "groups") {
-    colorOf = (h) => groupColors[structure.group[h]] ?? BLACK;
+    colorOf = (h) => groupColors[structure.group[h]] ?? theme.ink;
     tint = categories(GROUP_PALETTE);
   } else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
     const { top, share } = structure.traits[kind];
-    colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : MIXED_GREY);
+    colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : theme.mixed);
     tint = categories(Object.values(TRAIT_COLORS[kind]));
   } else if (dateShown()) {
     const day = structure.dates[settings.colors], { step, colors } = dateScale(settings.colors);
@@ -1917,7 +1926,7 @@ if (doi) wfoInfo.append(setText(Object.assign(document.createElement("a"),
 // (the biomes' and continents' legends: each, then light grey and grey for
 // the clades without one)
 const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_COLORS[kind][name] ?? OTHER_GREY]),
-  ["mixed", MIXED_GREY, MIXED_TEXT], [unknown, OTHER_GREY]];
+  ["mixed", "var(--mixed-text)"], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
   biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => [kind, dateScale(kind)])) };
 const refreshControls = buildControls(settingsColumn, CONTROLS, () => { refreshControls(); update(); }, lists);
@@ -2192,6 +2201,27 @@ function pointAt() {
 // is entered, for what is typed to replace it, and back when what is typed
 // is given up; empty, it names what is pointed at, greyed. The buttons beside
 // it fly to what is selected (see flyTo), and empty the field, unselecting.
+// The theme button, beside the field: day to night, or night to day, saved
+// with the settings (settings.theme); until it is used, as the system is
+// (index.html starts as it is, before the settings load).
+const themeButton = document.getElementById("theme"), nightSystem = matchMedia("(prefers-color-scheme: dark)");
+function showTheme() {
+  const name = settings.theme in THEMES ? settings.theme : nightSystem.matches ? "dark" : "light";
+  document.documentElement.dataset.theme = name;
+  theme = THEMES[name];
+  const other = name === "dark" ? "day" : "night";
+  themeButton.title = `${other} mode`;
+  themeButton.setAttribute("aria-label", `switch to ${other} mode`);
+  update();
+}
+showTheme();
+themeButton.addEventListener("click", () => {
+  settings.theme = theme === THEMES.dark ? "light" : "dark";
+  saveSettings();
+  showTheme();
+});
+nightSystem.addEventListener("change", showTheme);
+
 // "/" goes to the field; Escape undoes what is typed, else unselects, else
 // leaves the field.
 const SEARCH_LIMIT = 12;   // taxa listed at most

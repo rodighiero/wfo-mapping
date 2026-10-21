@@ -8,8 +8,25 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+  <!-- day or night, before the page shows: as the system is, until main.js
+       has the settings, which may say otherwise -->
+  <script>
+    document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  </script>
   <style>
-    html, body { margin: 0; height: 100%; background: #fff; }
+    /* the colors, by day (light) and by night (dark; see the button beside
+       the search, main.js) */
+    :root {
+      color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9);
+      --ink: #000; --ink-2: #555; --ink-3: #999; --ink-4: #bbb; --hover: #eee; --press: #ddd; --mixed-text: #a5a4a2;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark; --paper: #121212; --backing: rgba(18, 18, 18, 0.9);
+      --ink: #eee; --ink-2: #aaa; --ink-3: #777; --ink-4: #555; --hover: #2a2a2a; --press: #383838; --mixed-text: #6e6d6a;
+    }
+    /* the theme button: a moon by day, a sun by night */
+    :root[data-theme="dark"] #theme .moon, :root:not([data-theme="dark"]) #theme .sun { display: none; }
+    html, body { margin: 0; height: 100%; background: var(--paper); }
     /* the drawing fills the window, so the canvas starts at the window's
        top-left corner (main.js relies on it) */
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
@@ -29,8 +46,8 @@
     /* a panel: its title, then what it holds, on a white backing (main.js
        adds the titles) */
     .panel {
-      flex: none; padding: 9px 12px 11px; background: rgba(255, 255, 255, 0.9);
-      font: 10px "IBM Plex Sans", system-ui, sans-serif; color: #000;
+      flex: none; padding: 9px 12px 11px; background: var(--backing);
+      font: 10px "IBM Plex Sans", system-ui, sans-serif; color: var(--ink);
     }
     .panel[hidden] { display: none; }
     /* every title folds its panel to it, or unfolds it, by a click on it or
@@ -39,7 +56,7 @@
     .panel header + * { margin-top: 8px; }
     .panel.folded > :not(header) { display: none; }
     .panel header .fold {
-      margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: #000; cursor: pointer;
+      margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
     }
     .panel h1 { margin: 0; font: inherit; font-weight: 600; }
     .panel .control + .control { margin-top: 6px; }
@@ -55,14 +72,14 @@
        grey text for the others */
     .panel input[type="checkbox"], .panel input[type="radio"] {
       appearance: none; -webkit-appearance: none; flex: none;
-      width: 6px; height: 6px; border: 0.75px solid #999; border-radius: 0; background: none;
+      width: 6px; height: 6px; border: 0.75px solid var(--ink-3); border-radius: 0; background: none;
       cursor: pointer;
     }
     .panel input[type="radio"] { border-radius: 50%; }
-    .panel input:checked { border-color: #000; }
+    .panel input:checked { border-color: var(--ink); }
     .panel label:has(> input[type="radio"]:not(:checked)),
     .panel label:has(> input[type="checkbox"]:not(:checked):not(:indeterminate)),
-    .panel .check:has(> input[type="checkbox"]:not(:checked)) { color: #999; }
+    .panel .check:has(> input[type="checkbox"]:not(:checked)) { color: var(--ink-3); }
     /* slider: label and value on one line, the slider full width below */
     .panel .slider {
       display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px;
@@ -75,19 +92,19 @@
       appearance: none; -webkit-appearance: none; height: 16px; margin-block: -3px;
       background: none; cursor: pointer;
     }
-    .panel input[type="range"]:active::-webkit-slider-thumb { background: #000; }
-    .panel input[type="range"]:active::-moz-range-thumb { background: #000; }
-    .panel input[type="range"]::-webkit-slider-runnable-track { height: 0.75px; background: #999; }
-    .panel input[type="range"]::-moz-range-track { height: 0.75px; background: #999; }
+    .panel input[type="range"]:active::-webkit-slider-thumb { background: var(--ink); }
+    .panel input[type="range"]:active::-moz-range-thumb { background: var(--ink); }
+    .panel input[type="range"]::-webkit-slider-runnable-track { height: 0.75px; background: var(--ink-3); }
+    .panel input[type="range"]::-moz-range-track { height: 0.75px; background: var(--ink-3); }
     .panel input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none; box-sizing: border-box; width: 7px; height: 7px; margin-top: -3.125px;
-      border: 0.75px solid #000; border-radius: 0; background: #fff;
+      border: 0.75px solid var(--ink); border-radius: 0; background: var(--paper);
     }
     .panel input[type="range"]::-moz-range-thumb {
       box-sizing: border-box; width: 7px; height: 7px;
-      border: 0.75px solid #000; border-radius: 0; background: #fff;
+      border: 0.75px solid var(--ink); border-radius: 0; background: var(--paper);
     }
-    .panel output { font: 9px "IBM Plex Mono", ui-monospace, monospace; color: #555; }
+    .panel output { font: 9px "IBM Plex Mono", ui-monospace, monospace; color: var(--ink-2); }
     /* every figure in the text in 9 px mono (main.js wraps them), as the
        ranks' counts */
     .num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
@@ -95,7 +112,7 @@
     .panel .control.off { opacity: 0.35; }
     .panel .control.off input, .panel .control.off label { cursor: default; }
     /* list: the label, then one choice per line */
-    .panel .list > label { display: block; margin-bottom: 3px; color: #555; }
+    .panel .list > label { display: block; margin-bottom: 3px; color: var(--ink-2); }
     .panel .choices { display: flex; flex-direction: column; gap: 2px; }
     .panel .choices label { white-space: nowrap; }
     /* a ramp's legend: the ramp, a hairline's height times a few, three
@@ -104,22 +121,22 @@
     .panel .choices .ramp { display: block; position: relative; height: 4px; margin-bottom: 3px; }
     .panel .choices .ramp::after {
       content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 3px;
-      border: solid #999; border-width: 0 0.75px;
-      background: linear-gradient(#999, #999) center / 0.75px 100% no-repeat;
+      border: solid var(--ink-3); border-width: 0 0.75px;
+      background: linear-gradient(var(--ink-3), var(--ink-3)) center / 0.75px 100% no-repeat;
     }
-    .panel .choices .ends { display: flex; justify-content: space-between; color: #555; }
+    .panel .choices .ends { display: flex; justify-content: space-between; color: var(--ink-2); }
     /* two lines of context in the middle, one over the circle (the view)
        and one under it (WFO), on a white backing like the panels'; main.js
        sets their tops and text */
     .context {
       position: fixed; left: 50%; transform: translateX(-50%); white-space: nowrap;
-      padding: 9px 8px; background: rgba(255, 255, 255, 0.9);
+      padding: 9px 8px; background: var(--backing);
       font: 9px "IBM Plex Sans", system-ui, sans-serif; letter-spacing: 0.08em;
-      text-transform: uppercase; color: #555; pointer-events: none;
+      text-transform: uppercase; color: var(--ink-2); pointer-events: none;
     }
     /* the DOI, a link: the one part to be caught */
     .context a { color: inherit; pointer-events: auto; text-underline-offset: 2px; }
-    .context a:hover { color: #000; }
+    .context a:hover { color: var(--ink); }
     /* the search, the panel on the right, untitled: the field, a hairline
        under it as the sliders' track, black while typing in, and beside it
        the button that zooms to the taxon or rank selected, then the one
@@ -136,37 +153,37 @@
     #search .field { display: flex; align-items: center; gap: 6px; }
     /* (round, grey under the pointer and darker pressed, to show it acts) */
     #search .field button {
-      display: flex; flex: none; padding: 4px; border: 0; border-radius: 50%; background: none; color: #000; cursor: pointer;
+      display: flex; flex: none; padding: 4px; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer;
     }
-    #search .field button:not(:disabled):hover { background: #eee; }
-    #search .field button:not(:disabled):active { background: #ddd; }
-    #search .field button:focus-visible { outline: 0.75px solid #000; }
-    #search .field button:disabled { color: #bbb; cursor: default; }
+    #search .field button:not(:disabled):hover { background: var(--hover); }
+    #search .field button:not(:disabled):active { background: var(--press); }
+    #search .field button:focus-visible { outline: 0.75px solid var(--ink); }
+    #search .field button:disabled { color: var(--ink-4); cursor: default; }
     #search input {
       appearance: none; -webkit-appearance: none; box-sizing: border-box; flex: 1; min-width: 0; padding: 2px 0;
-      border: 0; border-bottom: 0.75px solid #999; border-radius: 0; background: none;
-      font: inherit; color: #000; outline: none; text-overflow: ellipsis;
+      border: 0; border-bottom: 0.75px solid var(--ink-3); border-radius: 0; background: none;
+      font: inherit; color: var(--ink); outline: none; text-overflow: ellipsis;
     }
-    #search input:focus { border-bottom-color: #000; }
-    #search input::placeholder { color: #999; }
+    #search input:focus { border-bottom-color: var(--ink); }
+    #search input::placeholder { color: var(--ink-3); }
     #search input.held, #search input.pointing::placeholder { font-weight: 600; }
     /* (the cross beside it empties it instead) */
     #search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
     #search ol {
       position: absolute; left: -12px; right: -12px; top: 100%; list-style: none; margin: 0; padding: 8px 12px;
-      display: flex; flex-direction: column; gap: 2px; background: #fff; z-index: 1;
+      display: flex; flex-direction: column; gap: 2px; background: var(--paper); z-index: 1;
     }
     #search ol[hidden] { display: none; }
     #search li { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
     #search li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #search li .rank { flex: none; color: #999; }
+    #search li .rank { flex: none; color: var(--ink-3); }
     #search li.active .name, #search li:not(.out, .empty):hover .name { text-decoration: underline; text-underline-offset: 2px; }
-    #search li.out, #search li.empty { color: #999; cursor: default; }
+    #search li.out, #search li.empty { color: var(--ink-3); cursor: default; }
     /* what is selected, under the field (main.js fills it), one line per
        detail, its label in grey before it, every line wrapping within the
        panel. Scrolling when taller than the column */
     #inspector { flex: 0 1 auto; min-height: 0; margin-top: 8px; overflow-y: auto; }
-    #inspector-lines { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 8px; color: #555; }
+    #inspector-lines { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 8px; color: var(--ink-2); }
     /* lines wrap between words (a word broken only when wider than the
        panel), never inside a figure: a date or an ID stays whole */
     #inspector-lines > * { overflow-wrap: break-word; }
@@ -174,17 +191,17 @@
     /* a list, one item per line, as far apart as the lines */
     #inspector .items { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
     #inspector .items > * { max-width: 100%; }
-    #inspector .lineage { color: #000; }
+    #inspector .lineage { color: var(--ink); }
     #inspector .published { font-style: italic; }
-    #inspector .id { color: #999; }
+    #inspector .id { color: var(--ink-3); }
     /* nothing to say: a placeholder, fainter */
-    #inspector .none { color: #bbb; }
+    #inspector .none { color: var(--ink-4); }
     /* each line's label before it, in grey, in a column always as wide, on
        one line, one too long (a page's site) cut short with an ellipsis */
-    #inspector .label { color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #inspector .label { color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* its IDs are links, underlined, to follow, each on one line, cut short
        with an ellipsis */
-    #inspector a { color: #000; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #inspector a { color: var(--ink); justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     /* the ranks, in their panel among the settings: one per line, in rank order
        from the top down (kingdom first), its box before it, the main ranks
        flush and medium, the others indented under the one before, a little
@@ -201,7 +218,7 @@
     #ranks li + li.main { padding-top: 6px; }
     #ranks li.main { font-weight: 500; }
     #ranks li:not(.main) .name { padding-left: 5px; }
-    #ranks li.hidden { color: #999; }
+    #ranks li.hidden { color: var(--ink-3); }
     #ranks:not(.locked) li:not(.hidden):hover .name, #ranks li.selected:not(.hidden) .name { text-decoration: underline; text-underline-offset: 2px; }
     #ranks li.hidden { cursor: default; }
     /* (while something is selected, or just unselected, the other ranks wait: see main.js) */
@@ -229,6 +246,11 @@
           <!-- a cross: empty the field, unselecting -->
           <button type="button" id="clear" title="clear" aria-label="empty the field and unselect" disabled>
             <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M4 4l6 6 M10 4l-6 6"/></svg>
+          </button>
+          <!-- a moon or a sun: switch to night or to day -->
+          <button type="button" id="theme" title="night mode" aria-label="switch to night mode">
+            <svg class="moon" viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M11.5 8.5A5 5 0 1 1 5.5 2.5a4 4 0 0 0 6 6z"/></svg>
+            <svg class="sun" viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="2.5"/><path d="M7 0.5v1.5 M7 12v1.5 M0.5 7h1.5 M12 7h1.5 M2.4 2.4l1.1 1.1 M10.5 10.5l1.1 1.1 M2.4 11.6l1.1-1.1 M10.5 3.5l1.1-1.1"/></svg>
           </button>
         </div>
         <ol id="search-results" hidden></ol>
