@@ -1644,9 +1644,7 @@ function foldable(panel, title, folded = false) {
   foldings.set(panel, set);
   header.addEventListener("click", () => {
     const opening = panel.classList.contains("folded");
-    if (opening) {
-      for (const [other, fold] of foldings) if (other !== panel && other.parentElement === panel.parentElement) fold(true);
-    }
+    if (opening) for (const other of panel.parentElement.children) if (other !== panel) foldings.get(other)?.(true);
     set(!opening);
     try { localStorage.setItem(FOLDS, JSON.stringify(folds)); } catch {}
   });
