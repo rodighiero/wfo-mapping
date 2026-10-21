@@ -1,0 +1,127 @@
+// The colors: by day and by night (THEMES, `theme`), the major groups',
+// biomes', continents' and dates' (see dateScale), and OKLCH to sRGB.
+
+import { below } from "./util.js";
+import { DATES, settings } from "./settings.js";
+import { data } from "./data.js";
+
+// The scale of each of DATES, worked out once per scale, over the known dates
+// of its kinds, in its unit, each no earlier than `from`: `step`, each date's
+// step among its DATE_STEPS colors; `colors`, YEAR_RAMP's in years,
+// DATE_RAMP's in days, and `labels`, the years of its first, middle (half the
+// taxa before) and last dates (none known: none). The steps hold as many taxa each, so that the colors spread over
+// the taxa rather than over the years, most of them recent; a date spans the
+// steps from the bounds it passes to those it reaches and is put in their
+// middle, so that one many taxa share (most records were added on one day,
+// WFO's first) sits among them rather than at their newest.
+const dateScales = new Map();
+export function dateScale(kind) {
+  const { scale, years } = DATES[kind];
+  if (dateScales.has(scale)) return dateScales.get(scale);
+  const kinds = Object.values(DATES).filter((k) => k.scale === scale);
+  const known = new Uint16Array(kinds.reduce((sum, { column }) => sum + data[column].length, 0));
+  let count = 0;
+  for (const { column, from = 0 } of kinds) for (const d of data[column]) if (d) known[count++] = Math.max(d, from);
+  const sorted = known.subarray(0, count).sort();
+  // the first date of each step but the first
+  const bounds = Array.from({ length: DATE_STEPS - 1 }, (_, i) => sorted[Math.floor(((i + 1) * count) / DATE_STEPS)] ?? Infinity);
+  const step = new Uint8Array(65536);
+  for (let d = 0; d < step.length; d++) step[d] = Math.round((below(bounds, d) + below(bounds, d + 1)) / 2);
+  const year = (d) => (years ? d : new Date(d * 86400000).getUTCFullYear());
+  const labels = count ? [sorted[0], bounds[DATE_STEPS / 2 - 1], sorted[count - 1]].map(year) : [];
+  const s = { step, colors: rampColors(years ? YEAR_RAMP : DATE_RAMP), labels };
+  dateScales.set(scale, s);
+  return s;
+}
+
+// The colors a day (light) or night (dark) page needs of its own: the
+// tree's, where it has no other (`ink`); the rings' (`ring`, as r, g, b); a
+// clade's with no biome or continent of its own (`mixed`, nearer the page
+// than the rest, so the others stand out), and the glow's OKLCH lightness
+// (`glowL`, see drawGlow). The page's own, in index.html, which sets which
+// is in use (see showTheme).
+const THEMES = {
+  light: { ink: "#000", ring: "0, 0, 0", mixed: "#c8c6c0", glowL: 0.86 },
+  dark: { ink: "#eee", ring: "238, 238, 238", mixed: "#4a4945", glowL: 0.3 },
+};
+export let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.light;
+// The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
+// lightness 0.55 and chroma 0.16 (or the most sRGB holds, 0.10 for the
+// teal), so they stay vivid on a hairline; the cyan darker (0.45, 0.08), apart
+// from the teal. They are handed out around the circle from the largest
+// group, in this order, which keeps neighbouring sectors (12 o'clock included) apart
+// for colour-blind readers (worst neighbouring ΔE 9.2) and everyone else
+// (18.0), all at 3:1 or more against the page. Groups past the ninth by size
+// fold into grey.
+export const GROUP_PALETTE = ["#2171cc", "#ac5800", "#01856f", "#7a59c3", "#438502", "#a74696", "#867003", "#026071", "#bc3f53"];
+export const OTHER_GREY = "#7b7a78";
+// The dates' colors, oldest to newest: blue to red, the newest red, through
+// purple rather than a grey that would read as a date unknown, itself grey;
+// both ends at 3:1 or more against the page, for a hairline. Blended in
+// OKLCH ([lightness, chroma, hue]), so the purple keeps its chroma. In
+// DATE_STEPS steps, so that the lines go in few strokes. The years published,
+// over centuries rather than the dataset's few decades, have their own: green
+// to amber, through olive, so the two scales are not read as one.
+export const DATE_RAMP = [[0.53, 0.15, 256], [0.57, 0.186, 385]];
+export const YEAR_RAMP = [[0.52, 0.12, 160], [0.62, 0.15, 60]];
+export const DATE_STEPS = 32;
+const rampColors = (ramp) => Array.from({ length: DATE_STEPS }, (_, i) => {
+  const e = i / (DATE_STEPS - 1), [L, C, H] = ramp[0].map((v, k) => v + (ramp[1][k] - v) * e);
+  return `rgb(${oklchRgb(L, C, H).join(", ")})`;
+});
+// An OKLCH color (H in degrees) in sRGB, [r, g, b] from 0 to 255, clipped to
+// what sRGB holds; into `out`, kept by a caller converting many (see
+// drawGlow).
+export function oklchRgb(L, C, H, out = [0, 0, 0]) {
+  const a = C * Math.cos((H * Math.PI) / 180), b = C * Math.sin((H * Math.PI) / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  out[0] = srgbByte(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  out[1] = srgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  out[2] = srgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  return out;
+}
+// (a linear sRGB channel, encoded, 0 to 255)
+function srgbByte(c) {
+  return Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
+}
+// The OKLCH hue, in degrees, of a color as "#rrggbb".
+export function hueOf(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+    0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return (Math.atan2(bb, a) * 180) / Math.PI;
+}
+// The biomes' colors, from the same hues: the tropics green to cyan, the dry
+// tropics ochre, the subtropics green, deserts brown, the temperate zone blue
+// and the cold violet. A clade with no biome holding settings.majority of its
+// species is light grey (theme.mixed); one with no species of known biome
+// (mosses and liverworts, all of them) grey.
+const BIOME_COLORS = {
+  "wet tropical": "#01856f", "montane tropical": "#026071", "seasonally dry tropical": "#867003",
+  "subtropical": "#438502", "desert or dry shrubland": "#ac5800", "temperate": "#2171cc",
+  "subalpine or subarctic": "#7a59c3",
+};
+// The continents' colors (TDWG's, as WCVP gives the native ranges), the nine
+// hues again: Europe blue, Africa ochre, temperate Asia red, tropical Asia
+// green-blue, Australasia brown, the Pacific cyan, North America violet,
+// South America green and the Antarctic magenta. A clade with no continent
+// holding settings.majority of its species, or two holding as many, light grey;
+// one with no species of known range, grey.
+const CONTINENT_COLORS = {
+  "Europe": "#2171cc", "Africa": "#867003", "Asia-Temperate": "#bc3f53", "Asia-Tropical": "#01856f",
+  "Australasia": "#ac5800", "Pacific": "#026071", "Northern America": "#7a59c3", "Southern America": "#438502",
+  "Antarctic": "#a74696",
+};
+export const TRAIT_COLORS = { biomes: BIOME_COLORS, continents: CONTINENT_COLORS };
+// Day or night, as settings.night says (index.html starts as the system is,
+// before the settings load).
+export function showTheme() {
+  const name = settings.night ? "dark" : "light";
+  document.documentElement.dataset.theme = name;
+  theme = THEMES[name];
+}
