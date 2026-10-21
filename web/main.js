@@ -14,10 +14,9 @@
 // in (see treeOrder and treeFlow); zooming magnifies the tree, and once it
 // stops for a moment the tree flows again for the new zoom, the taxon under
 // the pointer kept in place (see zoomAt). Gaps keep the major groups apart (see
-// treeLayout). Every parameter in `settings`
-// can be changed from the settings' panels on the left, and which ranks
-// are shown by ticking them in the ranks' panel among them; each change
-// redraws the page.
+// treeLayout). Most parameters in `settings`
+// can be changed from the settings' panels on the left (which ranks are
+// hidden, only in web/settings.json); each change redraws the page.
 // Taxa and ranks alike, pointing at one makes it stand out and names it,
 // clicking it selects it, standing out until something else is pointed at,
 // and tells all of it (see pointAt): a line or arc, its taxon's (or
@@ -366,8 +365,8 @@ function ladderOrder({ inf, parent, n_leaves }) {
 
 // Ranks present in the data, coarse → fine, with how many taxa each holds,
 // whether it is a main rank (one of MAIN_RANKS), whether it is hidden, its
-// place among the ranks in the tree (`index`, undefined when it has none;
-// with the rank layout, its ring), and `toggle()`, which shows or hides it.
+// and its place among the ranks in the tree (`index`, undefined when it has
+// none; with the rank layout, its ring).
 // The first, the root's, is hidden unless settings.showRoot, but stays in the
 // tree, at the centre: its lines from the centre are then left out, the root
 // kept. This is the one place that tells the first rank from the others. The
@@ -388,8 +387,6 @@ function presentRanks({ inf, level }) {
   let index = 0;
   ranks.forEach((rank, i) => {
     if (i === 0 || !rank.hidden) rank.index = index++;
-    rank.toggle = i === 0 ? () => (settings.showRoot = !settings.showRoot)
-      : () => settings.hiddenRanks[rank.hidden ? "delete" : "add"](rank.name);
   });
   return ranks;
 }
@@ -2015,36 +2012,25 @@ const refreshControls = buildControls(settingsColumn, CONTROLS, () => { showThem
 
 // The ranks' list, in its panel among the settings (see CONTROLS): one row
 // per rank present, each ending with the rank's taxa in the tree, as the
-// filters leave it, whatever the zoom ("–": a hidden rank, none). Its box
-// shows or hides it, the first, the root's, its lines from the centre.
+// filters leave it, whatever the zoom ("–": a hidden rank, none; ranks are
+// hidden by the settings, the root's when its lines from the centre are).
 // Pointing at a rank shown and clicking it are as for a taxon in the tree
 // (see pointAt).
 const rankList = document.getElementById("ranks");
 const rankRows = new Map(presentRanks(data).map((rank) => {
   const row = Object.assign(document.createElement("li"), { className: rank.main ? "main" : "" });
-  const box = Object.assign(document.createElement("input"), { type: "checkbox", title: "show or hide this rank" });
   const count = Object.assign(document.createElement("span"), { className: "num" });
   row.dataset.rank = rank.name;
-  row.append(box, Object.assign(document.createElement("span"), { className: "name", textContent: rank.name }), count);
-  box.addEventListener("change", () => {
-    presentRanks(data).find((r) => r.name === rank.name).toggle();
-    // (a rank hidden is neither pointed at nor selected)
-    if (!box.checked) {
-      if (hoveredRank === rank.name) hoveredRank = null;
-      if (selected?.rank === rank.name) selected = null;
-    }
-    update();
-  });
+  row.append(Object.assign(document.createElement("span"), { className: "name", textContent: rank.name }), count);
   rankList.append(row);
-  return [rank.name, { row, box, count }];
+  return [rank.name, { row, count }];
 }));
 function listRanks(allRanks) {
   for (const rank of allRanks) {
-    const { row, box, count } = rankRows.get(rank.name);
+    const { row, count } = rankRows.get(rank.name);
     const text = rank.index === undefined ? "–" : num(structure.atRank[rank.index].length);
     row.classList.toggle("hidden", rank.hidden);
     row.classList.toggle("selected", rank.name === selected?.rank);
-    box.checked = !rank.hidden;
     if (count.textContent !== text) count.textContent = text;
   }
 }
@@ -2062,10 +2048,9 @@ function pointRank(name) {
 }
 rankList.addEventListener("pointerover", (e) => pointRank(shownRankOf(e)));
 rankList.addEventListener("pointerleave", () => pointRank(null));
-// (the box shows or hides the rank: no selecting)
 rankList.addEventListener("click", (e) => {
   const name = shownRankOf(e);
-  if (name !== null && e.target.type !== "checkbox") toggle({ rank: name });
+  if (name !== null) toggle({ rank: name });
 });
 
 update();
