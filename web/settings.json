@@ -13,7 +13,7 @@
   "hiddenRanks": [],
   "showRoot": false,
   "hiddenGroups": [],
-  "colors": "groups",
+  "colors": "changed",
   "majority": 0.5,
   "showGlow": true,
   "glowOpacity": 1,
