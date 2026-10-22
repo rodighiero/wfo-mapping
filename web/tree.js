@@ -12,7 +12,7 @@ import { OTHER_GREY, isNeutral, shown, theme } from "./colors.js";
 
 // The principal ranks of botanical nomenclature: the main ranks (they set the
 // ring spacings), flush in the ranks' panel.
-const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
+export const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
 
 // The children of each of m parents, given each row's parent (-1: none):
 // those of p are kids[first[p]] … kids[first[p + 1] - 1], in the order of

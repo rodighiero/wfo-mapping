@@ -195,13 +195,12 @@
        detail, its label in grey before it, every line wrapping within the
        panel. Scrolling when taller than the column */
     #inspector { flex: 0 1 auto; min-height: 0; margin-top: 8px; overflow-y: auto; }
-    #inspector-lines { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 8px; color: var(--ink-2); }
+    #inspector-lines { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 2px 8px; color: var(--ink-2); }
     /* lines wrap between words (a word broken only when wider than the
        panel), never inside a figure: a date or an ID stays whole */
     #inspector-lines > * { overflow-wrap: break-word; }
-    #inspector-lines > .wide { grid-column: 1 / -1; }
-    /* a line of more than one (a list, the bars, the histogram) set apart
-       from those around it, single lines kept together */
+    /* a line of more than one (a list) set apart from those around it,
+       single lines kept together */
     #inspector-lines > .multi { margin-block: 4px; }
     /* (but not by a section's title, every title as far from its lines) */
     #inspector-lines > .section + .multi, #inspector-lines > .section + .multi + .multi { margin-top: 0; }
@@ -215,33 +214,35 @@
       grid-column: 1 / -1; margin-top: 10px; padding-top: 6px; border-top: 0.75px solid var(--hover);
       font-weight: 600; color: var(--ink);
     }
-    /* counts: the figures right aligned in a column, the words after them */
-    #inspector .counts { display: grid; grid-template-columns: auto 1fr; gap: 2px 5px; justify-items: start; }
-    #inspector .counts > .num { justify-self: end; }
-    /* rows (the branch, from the centre out, each a step in; the largest
-       taxa), each with an aside to the right in grey, as the labels, over
-       a line as the bars' track, from its step, that ties the two */
-    #inspector .rows { display: flex; flex-direction: column; gap: 4px; }
-    #inspector .rows > div {
-      display: flex; justify-content: space-between; gap: 8px; min-width: 0;
-      padding-bottom: 2px; background: linear-gradient(var(--hover), var(--hover)) no-repeat left var(--step, 0px) bottom / calc(100% - var(--step, 0px)) 2px;
+    /* a line whose label is a rank (the branch's): the rank as in the ranks'
+       panel (see #ranks), a main one medium, the others stepped in; dots
+       from the end of the label to the text, across the gap between them,
+       on the baseline */
+    #inspector .label.leader { display: flex; align-items: baseline; }
+    #inspector .label.leader.main { font-weight: 500; }
+    #inspector .label.leader:not(.main) { padding-left: 5px; }
+    #inspector .label.leader::after {
+      content: ""; flex: 1; min-width: 4px; margin: 0 -8px 0 4px; border-bottom: 1px dotted var(--ink-4);
     }
-    #inspector .rows .aside { flex: none; color: var(--ink-3); }
-    /* (the taxon itself, in the branch, unlinked) */
-    #inspector .rows .self > :first-child { font-weight: 600; color: var(--ink); }
-    /* shares as bars: the name and its share, a bar under them, in its color
-       over a faint track as long as the whole */
-    #inspector .bars { display: flex; flex-direction: column; gap: 4px; }
-    #inspector .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; }
-    #inspector .bar .track { grid-column: 1 / -1; height: 3px; margin-top: 1px; background: var(--hover); }
+    #inspector-lines > .leader:not(.label)::before {
+      content: ""; display: inline-block; width: 0; margin-right: 4px; border-bottom: 1px dotted var(--ink-4);
+    }
+    /* (the taxon itself, in its branch, unlinked) */
+    #inspector .self { font-weight: 600; color: var(--ink); }
+    /* a share as a bar, in its color over a faint track as long as the
+       whole, the share after it, in a column as wide for every bar, so that
+       their tracks are as long */
+    #inspector .bar { display: flex; align-items: center; gap: 6px; }
+    #inspector .bar .track { flex: 1; height: 3px; background: var(--hover); }
     #inspector .bar .track > div { height: 100%; }
+    #inspector .bar > .num { flex: none; width: 26px; text-align: right; }
     #inspector .note { color: var(--ink-3); }
     #inspector .published { font-style: italic; }
     /* nothing to say: a placeholder, fainter */
     #inspector .none { color: var(--ink-4); }
-    /* each line's label before it, in grey, in a column always as wide, on
-       one line, one too long (a page's site) cut short with an ellipsis */
-    #inspector .label { color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* each line's label before it, in grey, in a column always as wide, one
+       too long for it (a biome's name) wrapping */
+    #inspector .label { color: var(--ink-3); }
     /* its IDs are links, underlined, to follow, each on one line, cut short
        with an ellipsis */
     #inspector a { color: var(--ink); justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

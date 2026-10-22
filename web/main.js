@@ -39,7 +39,7 @@ import { TURN, below, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "./data.js";
 import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
-import { MOVE_TIME, innerRing, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
+import { MAIN_RANKS, MOVE_TIME, innerRing, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
 import { buildControls } from "./panels.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
@@ -602,13 +602,13 @@ function pointAt() {
 
 // The inspector's cells, from what it says (see taxonLines and rankLines):
 // a section's title, across the panel, over a hairline; and each line its
-// label, then its text, two cells of the inspector's grid (with no label,
-// its text across both). A line's text is a string, or a list, one item per
-// line, each its text or [text, page or row] linked; or one of the kinds
-// below, by its key: `counts`, [figure, words] each, the figures aligned;
-// `rows`, [name, row, aside, class] each, linked by its row (if any), the
-// aside to the right in grey; `lineage`, the same, a step further in each;
-// `bars`, [name, share, color] each, a bar under each, and a note.
+// label, then its text, two cells of the inspector's grid. A label is its
+// text, or [text, row] linked; a line's text is a string, or a list, one
+// item per line, each its text or [text, page or row] linked; null, nothing
+// (not even the placeholder); or { bar: [share, color] }, a bar that long
+// in that color, the share after it. A line's fifth field, when there,
+// tells its label is a rank, main or not, shown as in the ranks' panel,
+// dots leading from it to the text.
 function inspectorCells(list) {
   const el = (tag, className, text) => {
     const e = document.createElement(tag);
@@ -627,36 +627,13 @@ function inspectorCells(list) {
     a.addEventListener("click", (e) => { e.preventDefault(); pick(href); });
     return a;
   };
-  const kinds = {
-    counts: (rows) => {
-      const value = el("div", "counts");
-      for (const [figure, words] of rows) value.append(el("span", "num", figure), el("span", "", words));
-      return value;
-    },
-    lineage: (rows) => kinds.rows(rows, true),
-    rows: (rows, steps = false) => {
-      const value = el("div", "rows");
-      rows.forEach(([name, row, aside, className], i) => {
-        const line = el("div", className);
-        if (steps) line.style.setProperty("--step", `${4 * i}px`), (line.style.paddingLeft = `${4 * i}px`);
-        line.append(typeof row === "number" ? link(name, row) : el("span", "", name), el("span", "aside", aside));
-        value.append(line);
-      });
-      return value;
-    },
-    bars: ({ rows, note }) => {
-      const value = el("div", "bars");
-      for (const [name, share, color] of rows) {
-        const bar = el("div", "bar"), fill = el("div");
-        fill.style.width = `${Math.max(1, 100 * share)}%`;
-        fill.style.background = shownColor(color);
-        bar.append(el("span", "", name), el("span", "num", `${Math.round(100 * share)}%`), el("div", "track"));
-        bar.lastChild.append(fill);
-        value.append(bar);
-      }
-      if (note) value.append(el("div", "note", note));
-      return value;
-    },
+  const bar = ([share, color]) => {
+    const value = el("div", "bar"), track = el("div", "track"), fill = el("div");
+    fill.style.width = `${Math.max(1, 100 * share)}%`;
+    fill.style.background = shownColor(color);
+    track.append(fill);
+    value.append(track, el("span", "num", `${Math.round(100 * share)}%`));
+    return value;
   };
   const cells = [];
   for (const entry of list) {
@@ -664,31 +641,28 @@ function inspectorCells(list) {
       cells.push(el("div", "section", entry));
       continue;
     }
-    let [label, text, className, href] = entry;
-    const kind = text && !Array.isArray(text) && typeof text === "object" ? Object.keys(text)[0] : null;
-    const empty = kind ? !(text[kind].length ?? text[kind].rows.length) : !text.length;
-    // (nothing to say: the placeholder, unlinked)
+    let [label, text, className, href, main] = entry;
     let value;
-    if (empty) value = el("div", "none", NONE);
-    else if (kind) value = kinds[kind](text[kind]);
+    if (text === null) value = el("div");
+    else if (text.bar) value = bar(text.bar);
+    // (nothing to say: the placeholder, unlinked)
+    else if (!text.length) value = el("div", "none", NONE);
     else if (Array.isArray(text)) {
       value = el("div", `items ${className}`);
       value.append(...text.map((item) => (Array.isArray(item) ? link(...item) : el("div", "", item))));
     } else {
-      value = href ? link(text, href) : el("div", "", text);
-      if (className) value.className = className;
+      value = href !== undefined && href !== null ? link(text, href) : el("div", "", text);
+      if (className) value.classList.add(className);
     }
-    // (a line of more than one, set apart from the others: see .multi)
-    const multi = !empty && (kind ? kind === "bars" || text[kind].length > 1 : Array.isArray(text) && text.length > 1);
-    // (with no label, across the panel)
-    if (label === null) {
-      value.classList.add("wide");
-      if (multi) value.classList.add("multi");
-      cells.push(value);
-      continue;
+    const labelCell = Array.isArray(label) ? el("div", "label") : el("div", "label", label);
+    if (Array.isArray(label)) labelCell.append(link(...label));
+    // (a rank, as in the ranks' panel, dots leading from it to the text: see .leader)
+    if (main !== undefined) {
+      [labelCell, value].forEach((cell) => cell.classList.add("leader"));
+      if (main) labelCell.classList.add("main");
     }
-    const labelCell = el("div", "label", label);
-    if (multi) [labelCell, value].forEach((cell) => cell.classList.add("multi"));
+    // (a list of more than one, set apart from the others: see .multi)
+    if (Array.isArray(text) && text.length > 1) [labelCell, value].forEach((cell) => cell.classList.add("multi"));
     cells.push(labelCell, value);
   }
   return cells;
@@ -1086,12 +1060,12 @@ function treeAt(x, y) {
 // basionym left out, so rarely known); who curates it, and when WFO added
 // and last changed it; the synonyms of its name; its pages, WFO's, IPNI's
 // and POWO's (or a checklist's), one line each. Under its own title, its
-// branch, the shown taxa it is in, from the centre out, each linked, then
-// it, then its clade's taxa at each shown rank going out, each with its
-// rank. Its biomes, and its continents, each under its own title (see
-// traitLine). Every line always, its text empty where there is nothing to
-// say (see NONE); without the names yet (see `names`), only what the binary
-// has.
+// branch, a line per rank, indented as in the ranks' panel, then the
+// shown taxa it is in, from the centre out, each linked, then it, then its
+// clade's taxa at each shown rank going out. Its biomes, and its
+// continents, each under its own title, a line each (see traitLines). Every
+// line always, its text empty where there is nothing to say (see NONE);
+// without the names yet (see `names`), only what the binary has.
 function taxonLines(h) {
   const t = structure, n = t.ring.length, { inf, level, n_synonyms, status, source } = data;
   const date = (d) => (d ? new Date(d * 86400000).toISOString().slice(0, 10) : "");
@@ -1118,19 +1092,19 @@ function taxonLines(h) {
     else lines.push(["page", `${site}${pathname}${search}`, "", page]);
   } else lines.push(["POWO", "", ""]);
   lines.push("Branch");
-  // its branch: the shown taxa it is in, from the centre out, then it, then
-  // going out, how many taxa its clade holds at each shown rank
+  // its branch, by rank: the shown taxa it is in,
+  // from the centre out, then it, then going out, how many taxa its clade
+  // holds at each shown rank
   const branch = [];
-  for (let g = t.outer[h]; g >= 0; g = t.outer[g]) if (g < n && field(g, 0)) branch.push([field(g, 0), g, inf.ranks[level[g]]]);
-  branch.reverse().push([field(h, 0) || NONE, null, inf.ranks[level[h]], "self"]);
+  for (let g = t.outer[h]; g >= 0; g = t.outer[g]) if (g < n && field(g, 0)) branch.push([inf.ranks[level[g]], field(g, 0), "", g]);
+  branch.reverse().push([inf.ranks[level[h]], field(h, 0) || NONE, "self", null]);
   const atLevel = new Uint32Array(inf.ranks.length + 1);
   for (let x = h + 1; x < t.end[h]; x++) if (t.ring[x] >= 0) atLevel[level[x]]++;
-  atLevel.forEach((count, l) => count && branch.push([num(count), null, inf.ranks[l] ?? "unranked", "count"]));
-  lines.push([null, { lineage: branch }]);
-  lines.push("Biome");
-  lines.push([null, traitLine("biomes", h), ""]);
-  lines.push("Continents");
-  lines.push([null, traitLine("continents", h), ""]);
+  atLevel.forEach((count, l) => count && branch.push([inf.ranks[l] ?? "unranked", num(count), "", null]));
+  // (indented as in the ranks' panel: the main ranks flush, the others in)
+  lines.push(...branch.map((line) => [...line, MAIN_RANKS.includes(line[0])]));
+  lines.push("Biome", ...traitLines("biomes", h));
+  lines.push("Continents", ...traitLines("continents", h));
   return lines;
 }
 
@@ -1138,10 +1112,11 @@ function taxonLines(h) {
 // (see taxonLines; its name in the search's field): its taxa in the tree, in
 // WFO and on screen (see onScreen); their children shown, the median and the
 // most, whose, linked; when WFO added and last changed them: the first and
-// last known, and the median. Then under their own titles, their major
-// groups, most first, each with its share, as bars in the groups' colors,
-// those under 1% only counted; and the largest, by species, the first
-// RANK_LARGEST, each a link that selects it (see pick).
+// last known, and the median. Then under their own titles, a line each,
+// their major groups, most first, each with a bar of its share in its
+// color, those under 1% only counted; and the largest, by species, the
+// first RANK_LARGEST, each a link that selects it (see pick), with its
+// species.
 // Worked out once per rank and tree, but the taxa on screen.
 const RANK_LARGEST = 5;
 const rankStats = new WeakMap();   // tree → its ranks' (by place among its ranks)
@@ -1190,22 +1165,26 @@ function rankLines(rank) {
   // (the groups as they color the tree, those under 1% folded into one note)
   lines.push("Groups");
   const order = [...groups.keys()].filter((g) => groups[g] > 0).sort((a, b) => groups[b] - groups[a]);
-  const rows = order.map((g) => [g === inf.no_group ? "no group" : inf.groups[g], groups[g] / taxa.length, groupColors[g] ?? OTHER_GREY]);
-  const shownRows = rows.filter(([, share]) => share >= 0.01);
-  lines.push([null, { bars: { rows: shownRows, note: rows.length > shownRows.length ? `${rows.length - shownRows.length} more, under 1% each` : "" } }]);
+  const shares = order.filter((g) => groups[g] / taxa.length >= 0.01);
+  for (const g of shares) lines.push([g === inf.no_group ? "no group" : inf.groups[g], { bar: [groups[g] / taxa.length, groupColors[g] ?? OTHER_GREY] }]);
+  if (order.length > shares.length) lines.push(["", `${order.length - shares.length} more, under 1% each`, "note"]);
   lines.push("Largest");
-  lines.push([null, { rows: largest.filter((x) => data.n_species[x] > 1).map((x) => [field(x, 0) || NONE, x, `${num(data.n_species[x])} species`]) }]);
+  const big = largest.filter((x) => data.n_species[x] > 1);
+  for (const x of big) lines.push([[field(x, 0) || NONE, x], `${num(data.n_species[x])} species`, ""]);
+  if (!big.length) lines.push(["", "", ""]);
   return lines;
 }
 
 // The values of TRAITS[kind] of item h's species (see speciesTallies), most
-// first, each with its share of the species with any and its color, as bars
-// (see inspectorCells), those under 1% only counted, in a note with how many
-// species have any: "wet tropical" 72%, "temperate" 20%, "1 more, under 1%,
-// of 1,234 species" (with a mask, a species counted in each of its own, the
-// shares may add up to more than 100%). A single species, its own, as a
-// list; a taxon below one, its species'; none for none.
-function traitLine(kind, h) {
+// first, as the inspector's lines (see inspectorCells), each its name and a
+// bar of its share of the species with any, in its color; the first
+// TRAIT_TOP, the others only counted, in a note with how many species have
+// any: "wet tropical" 72%, "temperate" 20%, "1 more, of 1,234 species" (with a mask, a
+// species counted in each of its own, the shares may add up to more than
+// 100%). A single species, its own, each only its name; a taxon below one,
+// its species'; none, the placeholder.
+const TRAIT_TOP = 3;
+function traitLines(kind, h) {
   const { inf } = data, K = inf[kind].length, t = structure, n = t.ring.length, { mask, column } = TRAITS[kind];
   const { counts, total } = speciesTallies(data, kind), tally = new Uint32Array(K);
   let all = 0;
@@ -1221,10 +1200,11 @@ function traitLine(kind, h) {
     for (let k = 0; k < K; k++) if (mask ? (own >> k) & 1 : own === k) tally[k] = 1;
   }
   const order = [...tally.keys()].filter((k) => tally[k] > 0).sort((a, b) => tally[b] - tally[a]);
-  if (all <= 1) return order.map((k) => inf[kind][k]);
-  const rows = order.map((k) => [inf[kind][k], tally[k] / all, TRAIT_COLORS[kind][inf[kind][k]] ?? OTHER_GREY]);
-  const shownRows = rows.filter(([, share]) => share >= 0.01), more = rows.length - shownRows.length;
-  return { bars: { rows: shownRows, note: `${more ? `${more} more, under 1%, ` : ""}of ${num(all)} species` } };
+  if (!order.length) return [["", "", ""]];
+  if (all <= 1) return order.map((k) => [inf[kind][k], null]);
+  const listed = order.slice(0, TRAIT_TOP), more = order.length - listed.length;
+  return [...listed.map((k) => [inf[kind][k], { bar: [tally[k] / all, TRAIT_COLORS[kind][inf[kind][k]] ?? OTHER_GREY] }]),
+    ["", `${more ? `${more} more, ` : ""}of ${num(all)} species`, "note"]];
 }
 
 // Field i of node x's line in web_txt.txt.gz (see web_export.py): 0 its
