@@ -36,8 +36,8 @@ const BROWSERS = [
 const VARIANTS = {
   none: { colors: "none" },
   ranks: { colors: "none", layout: "ranks" },
-  groups: { colors: "groups", showGlow: true, night: false },
-  published: { colors: "published", showGlow: true, night: true },
+  groups: { colors: "groups", night: false },
+  published: { colors: "published", night: true },
 };
 const PORTS = { base: 8101, work: 8102, devtools: 9339 };
 const SIZE = { width: 1400, height: 900 };

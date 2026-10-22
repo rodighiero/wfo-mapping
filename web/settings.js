@@ -21,10 +21,6 @@ export const settings = {
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
   colors: "none",       // what the lines' colors show: one of COLORINGS
   majority: 0.5,        // the least share of a clade's species in one biome, or continent, that colors it (see treeStructure)
-  // (the glow's opacity and blur, not in the panels: settings.json alone changes them)
-  showGlow: true,       // the glow layer: the lines' colors, blurred, behind everything (see drawGlow)
-  glowOpacity: 0.5,     // of the glow, where the lines are densest and agree (0: invisible)
-  glowBlur: 32,         // px, how far the glow's colors blend: its blur's standard deviation (its opacity's, GLOW_NEAR of it)
   night: matchMedia("(prefers-color-scheme: dark)").matches,   // the night colors (see THEMES); until saved, as the system is
 };
 
@@ -38,7 +34,7 @@ const LAYOUTS = [
 // What the lines' colors can show, [value, label]: nothing (all black), each
 // major group, or each clade's biome or continent (see treeStructure).
 const COLORINGS = [
-  ["none", "none"],
+  ["none", "all black"],
   ["groups", "major groups"],
   ["biomes", "biomes"],
   ["continents", "continents"],
@@ -69,8 +65,6 @@ export const DATES = {
   published: { column: "year", scale: "years", years: true, from: 1753 },
 };
 export const dateShown = () => settings.colors in DATES;
-// (whether the glow is shown: the lines have colors to glow with)
-export const glowShown = () => settings.showGlow && settings.colors !== "none";
 // A control with `options` is a row
 // of radio buttons, with `hides` a row of
 // checkboxes, one per name in that list of the data (ticked: shown; its
@@ -96,7 +90,6 @@ export const CONTROLS = [
   { section: "Tree Layout", key: "layout", options: LAYOUTS },
   { section: "Visible Layers", key: "showTree", label: "tree" },
   { key: "showRanks", label: "ranks" },
-  { key: "showGlow", label: "glow", when: () => settings.colors !== "none" },
   { key: "night", label: "night mode" },
   { section: "Color Scheme", key: "colors", options: COLORINGS },
   { key: "majority", label: "majority", min: 0.5, max: 1, step: 0.01, when: traitShown },

@@ -3,7 +3,7 @@
 
 import { setText } from "./util.js";
 import { DATES, LOG_STEPS, saveSettings, settings } from "./settings.js";
-import { OTHER_GREY } from "./colors.js";
+import { OTHER_GREY, shown } from "./colors.js";
 
 // Which panels the viewer folded or unfolded, by title, kept in this browser
 // (none kept: each as it is at first).
@@ -92,14 +92,16 @@ export function buildControls(column, controls, onChange, lists) {
         const dates = lists[c.ramp][settings.colors];
         none.textContent = DATES[settings.colors]?.years ? "no year known" : "no date known";
         if (!dates) return;
-        bar.style.background = `linear-gradient(to right, ${dates.colors.join(", ")})`;
+        bar.style.background = `linear-gradient(to right, ${dates.colors.map(shown).join(", ")})`;
         ends.replaceChildren(...dates.labels.map((y) => setText(document.createElement("span"), String(y))));
       });
     } else if (c.legend) {
-      // each name in its color, a line to it
-      // (in its own text color, if it has one)
+      // each name in its color, a line to it, as the theme shows it (see
+      // shown); in its own text color, if it has one
       for (const [name, color, text = color] of lists[c.legend]) {
-        input.append(Object.assign(document.createElement("span"), { textContent: name, style: `color: ${text}` }));
+        const span = Object.assign(document.createElement("span"), { textContent: name });
+        input.append(span);
+        syncs.push(() => (span.style.color = shown(text)));
       }
     } else if (c.options) {
       // all the choices in view, one radio button each
@@ -124,7 +126,7 @@ export function buildControls(column, controls, onChange, lists) {
           // the name in the group's color while the groups are colored (grey
           // when unticked, as any)
           const color = lists.colors[c.hides][i];
-          syncs.push(() => (label.style.color = settings.colors === "groups" && box.checked ? color : ""));
+          syncs.push(() => (label.style.color = settings.colors === "groups" && box.checked ? shown(color) : ""));
         }
       });
     } else if (c.min === undefined) {

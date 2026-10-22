@@ -30,22 +30,22 @@
 // Each change to the settings saves them as the defaults (web/settings.json).
 // The page's parts: settings.js (the settings, their controls and saving),
 // data.js (the data), colors.js, tree.js (the tree's structure, flow and
-// drawing), glow.js, panels.js (the settings' panels) and util.js; this
+// drawing), panels.js (the settings' panels) and util.js; this
 // file holds what the page shows and does with them: the drawing (see
 // draw), zooming and panning, pointing and selecting, the ranks' list, the
 // search, flights (see flyTo) and the inspector.
 
 import { TURN, below, ease, num, setText, turnFrom } from "./util.js";
-import { CONTROLS, DATES, TRAITS, dateShown, glowShown, loadSettings, settings, traitShown } from "./settings.js";
+import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "./data.js";
-import { DATE_RAMP, GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, YEAR_RAMP, dateScale, hueOf, showTheme, theme } from "./colors.js";
+import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, showTheme, theme } from "./colors.js";
 import { MOVE_TIME, innerRing, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
-import { drawGlow } from "./glow.js";
 import { buildControls } from "./panels.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest
 const CONTEXT_GAP = 8;      // px at least over and under each line of context, to the circle and the window's edge
+const RING_FADE = 0.5;      // × settings.ringOpacity, the rings unmarked while the lines are colored
 // The circle's radius in a w × h window: it fills the window, MARGIN round it,
 // and over and under it room for the lines of context (see draw), so that at
 // zoom 1 they never cover it (at least a pixel: a window too small for the
@@ -142,8 +142,6 @@ let screenCounts = null;
 // in the ranks' panel, by name (null: none).
 let selected = null, focus = null, hoveredRank = null;
 
-// what the last glow was drawn from (see draw)
-let glowLast = {};
 // allRanks: every rank present; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
 // layoutOf).
 // The canvas fills the window, the panels floating over it.
@@ -207,11 +205,9 @@ function draw(canvas, allRanks, radii, structure) {
   }
   deepest = layout.deepest;
   const win = viewWindow(w, h, cx, cy);
-  // the branches at this zoom, walked only where some of them may show, for
-  // the tree or its glow
+  // the branches at this zoom, walked only where some of them may show
   const seen = (from, to, start, end) => win.meets(radii[from] * R, radii[to] * R, start, end);
-  const glowing = glowShown();
-  const branches = settings.showTree || glowing ? treeBranches(structure, drawn, seen) : null;
+  const branches = settings.showTree ? treeBranches(structure, drawn, seen) : null;
 
   // what stands out: a rank's taxa's lines (see rankRings; none for a rank
   // hidden) or an item's lineage, and the rings they are on (see ringsOf),
@@ -220,9 +216,10 @@ function draw(canvas, allRanks, radii, structure) {
   const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
   const clade = focus?.clade ? focus.x : null;
   const marked = near?.on ?? ringsOf(structure, item?.h ?? null, drawn, focus?.arc || clade !== null ? branches?.lines : null, clade);
-  // a ring's color, black at its opacity, marked or not; either, the lines'
-  // width
-  const rankColor = (mark) => `rgba(${theme.ring}, ${mark === 1 ? settings.markOpacity : settings.ringOpacity})`;
+  // a ring's color, black at its opacity, marked or not (unmarked, RING_FADE
+  // of it while the lines are colored, so they stand out); either, the
+  // lines' width
+  const rankColor = (mark) => `rgba(${theme.ring}, ${mark === 1 ? settings.markOpacity : settings.ringOpacity * (settings.colors === "none" ? 1 : RING_FADE)})`;
 
   // rings on the same radii as the tree's arcs (below one device pixel a line
   // is drawn faded rather than thinner)
@@ -241,39 +238,22 @@ function draw(canvas, allRanks, radii, structure) {
   // (light grey: none does; grey: no species of known biome or range), or its
   // date added or changed, or year published, on its ramp by its step among
   // the taxa's (see dateScale; grey: unknown)
-  // (and for the glow, each color's class: a category, with its hue, or a
-  // date's step on its ramp; see drawGlow)
-  let colorOf = null, tint = null;
-  const categories = (colors) => ({ classes: new Map(colors.map((c, k) => [c, k])), hues: colors.map(hueOf) });
+  let colorOf = null;
   if (settings.colors === "groups") {
     colorOf = (h) => groupColors[structure.group[h]] ?? theme.ink;
-    tint = categories(GROUP_PALETTE);
   } else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
     const { top, share } = treeTraits(structure, kind);
     colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : theme.mixed);
-    tint = categories(Object.values(TRAIT_COLORS[kind]));
   } else if (dateShown()) {
     const day = treeDates(structure, settings.colors), { step, colors } = dateScale(settings.colors);
     colorOf = (h) => (day[h] ? colors[step[day[h]]] : OTHER_GREY);
-    tint = { classes: new Map(colors.map((c, i) => [c, i])), ramp: DATES[settings.colors].years ? YEAR_RAMP : DATE_RAMP };
   }
-  if (settings.showTree || glowing) {
-    // the root's rank hidden, its lines from the centre are left out: the
-    // others start at the first ring, leaving the middle empty. (The tree
-    // hidden, it is only traced, for its glow, and not pointed at.)
-    const inner = innerRing();
-    // the glow, drawn from all the lines whatever stands out, kept while
-    // what it is drawn from stays the same, the tree not moving: pointing
-    // and selecting redraw only the tree
-    const glowAs = glowing && drawn === layout
-      ? JSON.stringify([view, w, h, radii, layout.p, layout.share, settings], (key, v) => (v instanceof Set ? [...v] : v)) : null;
-    const fresh = glowing && (glowAs === null || glowAs !== glowLast.as || glowLast.structure !== structure);
-    const traced = drawTree(settings.showTree ? ctx : null, structure, branches, drawn, R, radii, colorOf, win, inner, item?.h ?? null, focus?.arc === true, near, clade, fresh);
-    treeHits = settings.showTree ? traced : null;
-    if (glowing) drawGlow(ctx, traced.glow, w, h, { X: win.X, Y: win.Y, r0: radii[inner] * R * win.k, r1: radii[radii.length - 1] * R * win.k }, tint);
-    glowLast = { as: glowAs, structure };
-  } else treeHits = null;
+  // (the root's rank hidden, its lines from the centre are left out: the
+  // others start at the first ring, leaving the middle empty)
+  treeHits = settings.showTree
+    ? drawTree(ctx, structure, branches, drawn, R, radii, colorOf, win, innerRing(), item?.h ?? null, focus?.arc === true, near, clade)
+    : null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
   // over the circle

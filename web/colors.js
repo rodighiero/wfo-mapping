@@ -1,5 +1,6 @@
 // The colors: by day and by night (THEMES, `theme`), the major groups',
-// biomes', continents' and dates' (see dateScale), and OKLCH to sRGB.
+// biomes', continents' and dates' (see dateScale), each drawn as the theme
+// shows it (see shown), and OKLCH to sRGB.
 
 import { below } from "./util.js";
 import { DATES, settings } from "./settings.js";
@@ -36,13 +37,17 @@ export function dateScale(kind) {
 
 // The colors a day (light) or night (dark) page needs of its own: the
 // tree's, where it has no other (`ink`); the rings' (`ring`, as r, g, b); a
-// clade's with no biome or continent of its own (`mixed`, nearer the page
-// than the rest, so the others stand out), and the glow's OKLCH lightness
-// (`glowL`, see drawGlow). The page's own, in index.html, which sets which
-// is in use (see showTheme).
+// clade's with no biome or continent of its own (`mixed`), and the lines' of
+// none known (`other`, for OTHER_GREY), both near the page, so the colored
+// lines stand out; how the colors below are shown on it (see shown): their
+// OKLCH lightness moved by `lift` and their chroma times `vivid`, darker by
+// day and lighter at night, each further from the page; and how the colored
+// lines are laid over each other (`blend`), so that where they gather they
+// darken by day and brighten at night. The page's own, in index.html, which
+// sets which is in use (see showTheme).
 const THEMES = {
-  light: { ink: "#000", ring: "0, 0, 0", mixed: "#c8c6c0", glowL: 0.86 },
-  dark: { ink: "#eee", ring: "238, 238, 238", mixed: "#4a4945", glowL: 0.3 },
+  light: { ink: "#000", ring: "0, 0, 0", mixed: "#dcdad5", other: "#a9a8a5", lift: -0.05, vivid: 1, blend: "multiply", shown: new Map() },
+  dark: { ink: "#eee", ring: "238, 238, 238", mixed: "#353431", other: "#5e5d5a", lift: 0.2, vivid: 1.15, blend: "screen", shown: new Map() },
 };
 export let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.light;
 // The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
@@ -51,42 +56,72 @@ export let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.ligh
 // from the teal. They are handed out around the circle from the largest
 // group, in this order, which keeps neighbouring sectors (12 o'clock included) apart
 // for colour-blind readers (worst neighbouring ΔE 9.2) and everyone else
-// (18.0), all at 3:1 or more against the page. Groups past the ninth by size
-// fold into grey.
+// (18.0), all at 3:1 or more against the page, by day as by night (see
+// shown). Groups past the ninth by size fold into grey.
 export const GROUP_PALETTE = ["#2171cc", "#ac5800", "#01856f", "#7a59c3", "#438502", "#a74696", "#867003", "#026071", "#bc3f53"];
 export const OTHER_GREY = "#7b7a78";
 // The dates' colors, oldest to newest: blue to red, the newest red, through
 // purple rather than a grey that would read as a date unknown, itself grey;
-// both ends at 3:1 or more against the page, for a hairline. Blended in
+// both ends at 3:1 or more against the page, for a hairline (see shown). Blended in
 // OKLCH ([lightness, chroma, hue]), so the purple keeps its chroma. In
 // DATE_STEPS steps, so that the lines go in few strokes. The years published,
 // over centuries rather than the dataset's few decades, have their own: green
 // to amber, through olive, so the two scales are not read as one.
-export const DATE_RAMP = [[0.53, 0.15, 256], [0.57, 0.186, 385]];
-export const YEAR_RAMP = [[0.52, 0.12, 160], [0.62, 0.15, 60]];
+const DATE_RAMP = [[0.53, 0.15, 256], [0.57, 0.186, 385]];
+const YEAR_RAMP = [[0.52, 0.12, 160], [0.62, 0.15, 60]];
 export const DATE_STEPS = 32;
 const rampColors = (ramp) => Array.from({ length: DATE_STEPS }, (_, i) => {
   const e = i / (DATE_STEPS - 1), [L, C, H] = ramp[0].map((v, k) => v + (ramp[1][k] - v) * e);
-  return `rgb(${oklchRgb(L, C, H).join(", ")})`;
+  return hexOf(oklchRgb(L, C, H));
 });
+// A color as the page's theme shows it: one of those above (as "#rrggbb",
+// with some chroma), its lightness and chroma as the theme says, the chroma
+// lessened as far as sRGB needs, so the hue holds; anything else as it is.
+export function shown(color) {
+  let out = theme.shown.get(color);
+  if (out) return out;
+  const [L, C, H] = /^#[0-9a-f]{6}$/i.test(color) ? oklchOf(color) : [0, 0, 0];
+  if (C < 0.03) out = color;
+  else {
+    const L1 = Math.min(1, Math.max(0, L + theme.lift));
+    let lo = 0, hi = C * theme.vivid;
+    if (!inGamut(oklchLinear(L1, hi, H))) {
+      for (let k = 0; k < 20; k++) {
+        const mid = (lo + hi) / 2;
+        if (inGamut(oklchLinear(L1, mid, H))) lo = mid;
+        else hi = mid;
+      }
+      hi = lo;
+    }
+    out = hexOf(oklchRgb(L1, hi, H));
+  }
+  theme.shown.set(color, out);
+  return out;
+}
+// (whether a color stands for nothing in particular: the tree's ink, mixed,
+// none known; see THEMES)
+export const isNeutral = (color) => color === theme.ink || color === theme.mixed || color === OTHER_GREY;
 // An OKLCH color (H in degrees) in sRGB, [r, g, b] from 0 to 255, clipped to
-// what sRGB holds; into `out`, kept by a caller converting many (see
-// drawGlow).
-export function oklchRgb(L, C, H, out = [0, 0, 0]) {
+// what sRGB holds.
+function oklchRgb(L, C, H) {
+  return oklchLinear(L, C, H).map(srgbByte);
+}
+// (in linear sRGB, unclipped; in sRGB when each channel is from 0 to 1)
+function oklchLinear(L, C, H) {
   const a = C * Math.cos((H * Math.PI) / 180), b = C * Math.sin((H * Math.PI) / 180);
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  out[0] = srgbByte(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
-  out[1] = srgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
-  out[2] = srgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
-  return out;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
 }
+const inGamut = (rgb) => rgb.every((c) => c > -1e-4 && c < 1 + 1e-4);
+const hexOf = (rgb) => `#${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
 // (a linear sRGB channel, encoded, 0 to 255)
 function srgbByte(c) {
   return Math.round(255 * Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)));
 }
-// The OKLCH hue, in degrees, of a color as "#rrggbb".
-export function hueOf(hex) {
+// A color as "#rrggbb" in OKLCH: [L, C, H], H in degrees.
+function oklchOf(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => {
     const c = parseInt(hex.slice(i, i + 2), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -94,7 +129,7 @@ export function hueOf(hex) {
   const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
     0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
   const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-  return (Math.atan2(bb, a) * 180) / Math.PI;
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.hypot(a, bb), (Math.atan2(bb, a) * 180) / Math.PI];
 }
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue

@@ -105,11 +105,6 @@ fading the rest of the tree and marking the lineage's ranks.
 The settings sit in panels on the left, in the order they apply (layout, what is shown,
 colors, major groups, ranks, spacing, style); each group and rank has a box to show or
 hide it, and clicking a rank's name selects it; each of these panels folds to its title.
-Any coloring can also glow behind the tree, as a screen lit from behind: the tree's band,
-from its first ring to the rim, tinted behind the lines, blurred, strong where they are dense
-and faint round a lone one. The tint is pale, so every line keeps its contrast, and shows
-what the lines stand for rather than their colors mixed: the category most of them share,
-or their mean date, going grey where they disagree (its opacity and blur under style).
 On the right is the search: its field (or press `/`) finds a taxon by name or WFO ID as
 you type, and picking one selects it. The field also names the taxon or rank pointed at,
 greyed, and holds the name of the one selected, its details pinned under it; beside it,

@@ -8,7 +8,7 @@
 import { TURN, below, turnFrom } from "./util.js";
 import { DATES, TRAITS, settings } from "./settings.js";
 import { data } from "./data.js";
-import { theme } from "./colors.js";
+import { OTHER_GREY, isNeutral, shown, theme } from "./colors.js";
 
 // The principal ranks of botanical nomenclature: the main ranks (they set the
 // ring spacings), flush in the ranks' panel.
@@ -423,6 +423,8 @@ export function treeBranches(t, { openAt, p, flow: { a0, a1, mid, line, ready } 
   return { lines, arcs };
 }
 
+// (the colored lines' width, not standing out, × settings.lineWidth)
+const COLOR_WIDTH = 1.5;
 // The dendrogram: every line and arc of the layout in the window `win` (see
 // viewWindow), one stroke per color (colorOf: an item's color, see draw;
 // without it all black). In screen px, each line cut to the window's
@@ -442,12 +444,9 @@ export function treeBranches(t, { openAt, p, flow: { a0, a1, mid, line, ready } 
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1 }, and `arcs`, each { h, r,
-// a0, a1 }, in screen px (the angles as on screen, the view's turn added);
-// and with `trace`, `glow`: every line and arc once, by color, whatever
-// stands out, for the glow (see drawGlow). Without `ctx`, it only traces
-// them.
-export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, arc, near, clade = null, trace = false) {
-  const n = t.ring.length, paths = new Map(), highlights = new Map(), all = new Map();
+// a0, a1 }, in screen px (the angles as on screen, the view's turn added).
+export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, arc, near, clade = null) {
+  const n = t.ring.length, paths = new Map(), highlights = new Map();
   const hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const open = (h) => drawn.openAt[h] < drawn.p, { line } = drawn.flow;
   const lineage = new Set();   // hovered and the items it is in
@@ -465,7 +464,6 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
     if (addArc(into((arc && h === hovered) || ofRank || inside(h) ? highlights : paths, colorFor(h)), win, r, from, to)) {
       hits.arcs.push({ h, arc: true, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
-    if (trace) addArc(into(all, colorFor(h)), win, r, from, to);
   }
   for (const [a, from, to, h] of lines) {
     if (to <= inner || !win.spans(a, a)) continue;
@@ -475,11 +473,6 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
     const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) || inside(h) ? highlights : paths, color);
     win.moveTo(p, r0, a);
     win.lineTo(p, r1, a);
-    if (trace) {
-      const q = into(all, color);
-      win.moveTo(q, r0, a);
-      win.lineTo(q, r1, a);
-    }
     if (near && near.to[h] !== RANK_NONE) {
       const s0 = Math.max(r0, radii[near.from[h]] * R), s1 = Math.min(r1, radii[near.to[h]] * R);
       if (s0 < s1) {
@@ -508,14 +501,22 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
     const g = parentNode(t, clade), a = line[g];
     if (g >= 0 && t.ring[g] > inner) addArc(into(highlights, colorFor(g)), win, radii[t.ring[g]] * R, Math.min(a, e0, e1), Math.max(a, e0, e1));
   }
-  for (const [stroke, width] of ctx ? [[paths, settings.lineWidth], [highlights, settings.hoverWidth]] : []) {
-    ctx.lineWidth = width;
-    for (const [color, p] of stroke) {
-      ctx.strokeStyle = color;
-      ctx.stroke(p);
+  // the colors as the theme shows them (see shown); the lines not standing
+  // out, the neutral ones first, faint and thin, then the colored ones,
+  // COLOR_WIDTH wider and laid over each other as the theme blends them
+  ctx.save();
+  for (const [stroke, width] of [[paths, settings.lineWidth], [highlights, settings.hoverWidth]]) {
+    const colors = [...stroke.keys()];
+    if (stroke === paths) colors.sort((a, b) => isNeutral(b) - isNeutral(a));
+    for (const color of colors) {
+      const plain = stroke !== paths || isNeutral(color);
+      ctx.lineWidth = plain ? width : width * COLOR_WIDTH;
+      ctx.globalCompositeOperation = plain ? "source-over" : theme.blend;
+      ctx.strokeStyle = color === OTHER_GREY && stroke === paths ? theme.other : shown(color);
+      ctx.stroke(stroke.get(color));
     }
   }
-  hits.glow = trace ? all : null;
+  ctx.restore();
   return hits;
 }
 
