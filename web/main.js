@@ -669,13 +669,16 @@ function inspectorCells(list) {
     const row = el("div", "line");
     row.append(labelCell, value);
     // (a rank, as in the ranks' panel, dots leading from it to the text: see
-    // .leader; its taxon linked, the whole line, its rank too, points at it
-    // and picks it, as a row of the ranks' panel)
+    // .leader)
     if (main !== undefined) {
       [labelCell, value].forEach((cell) => cell.classList.add("leader"));
       if (main) labelCell.classList.add("main");
-      if (typeof href === "number") row.dataset.x = href;
     }
+    // (a line linked to one taxon, by its label or its text, a largest or a
+    // line of the branch, points at it and picks it whole, as a row of the
+    // ranks' panel)
+    const x = Array.isArray(label) ? label[1] : href;
+    if (typeof x === "number") row.dataset.x = x;
     // (a list of more than one, set apart from the others: see .multi)
     if (Array.isArray(text) && text.length > 1) row.classList.add("multi");
     cells.push(row);

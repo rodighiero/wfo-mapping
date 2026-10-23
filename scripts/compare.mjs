@@ -208,8 +208,9 @@ async function play(port, settings) {
   await ev(`document.getElementById("locate").click(), 1`); await sleep(2600); await snap("fly-to-moss");
   // the panels, pointed at and clicked as the tree is: the moss's branch, a
   // line of it pointed at and picked; then the ranks', a rank pointed at,
-  // selected, another pointed at, the first clicked again, unselecting, and
-  // the pointer moved along its row, which stays quiet
+  // selected, its smallest largest pointed at by its species, another rank
+  // pointed at, the first clicked again, unselecting, and the pointer moved
+  // along its row, which stays quiet
   const centre = async (find) => {
     const box = await ev(`(() => { const e = ${find}; if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + Math.min(20, b.width / 2), b.top + b.height / 2]; })()`);
     if (!box) throw new Error(`nothing to point at: ${find}`);
@@ -226,6 +227,8 @@ async function play(port, settings) {
   const [fx, fy] = await centre(rankRow("family")), [gx, gy] = await centre(rankRow("genus"));
   await mouse("mouseMoved", fx, fy); await sleep(250); await snap("point-rank");
   await click(fx, fy); await sleep(400); await snap("select-rank");
+  const [lx, ly] = await centre(`[...document.querySelectorAll("#inspector .line")].at(-1)?.lastElementChild`);
+  await mouse("mouseMoved", lx, ly); await sleep(250); await snap("point-largest");
   await mouse("mouseMoved", gx, gy); await sleep(250); await snap("point-other-rank");
   await mouse("mouseMoved", fx, fy); await click(fx, fy); await sleep(400); await snap("unselect-rank");
   await mouse("mouseMoved", fx + 3, fy); await sleep(250); await snap("quiet-rank");
