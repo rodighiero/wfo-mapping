@@ -1178,8 +1178,8 @@ function rankLines(rank) {
 // The values of TRAITS[kind] of item h's species (see speciesTallies), most
 // first, as the inspector's lines (see inspectorCells), each its name and a
 // bar of its share of the species with any, in its color; the first
-// TRAIT_TOP, the others only counted, in a note with how many species have
-// any: "wet tropical" 72%, "temperate" 20%, "1 more, of 1,234 species" (with a mask, a
+// TRAIT_TOP, the others only counted, in a note: "wet tropical" 72%,
+// "temperate" 20%, "dry tropical" 5%, "2 more biomes" (with a mask, a
 // species counted in each of its own, the shares may add up to more than
 // 100%). A single species, its own, each only its name; a taxon below one,
 // its species'; none, the placeholder.
@@ -1203,8 +1203,9 @@ function traitLines(kind, h) {
   if (!order.length) return [["", "", ""]];
   if (all <= 1) return order.map((k) => [inf[kind][k], null]);
   const listed = order.slice(0, TRAIT_TOP), more = order.length - listed.length;
-  return [...listed.map((k) => [inf[kind][k], { bar: [tally[k] / all, TRAIT_COLORS[kind][inf[kind][k]] ?? OTHER_GREY] }]),
-    ["", `${more ? `${more} more, ` : ""}of ${num(all)} species`, "note"]];
+  const lines = listed.map((k) => [inf[kind][k], { bar: [tally[k] / all, TRAIT_COLORS[kind][inf[kind][k]] ?? OTHER_GREY] }]);
+  if (more) lines.push(["", `${more} more ${more > 1 ? kind : kind.slice(0, -1)}`, "note"]);
+  return lines;
 }
 
 // Field i of node x's line in web_txt.txt.gz (see web_export.py): 0 its
