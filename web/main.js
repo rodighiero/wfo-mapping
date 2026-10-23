@@ -36,7 +36,7 @@
 // draw), zooming and panning, pointing and selecting, the ranks' list, the
 // search, flights (see flyTo) and the inspector.
 
-import { TURN, below, ease, num, setText, turnFrom } from "./util.js";
+import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "./data.js";
 import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
@@ -143,8 +143,7 @@ let screenCounts = null;
 // name (null: none).
 let selected = null, focus = null, hoveredRank = null;
 
-// allRanks: every rank present; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
-// layoutOf).
+// allRanks: every rank present; radii: the tree's rings' (see ringRadii).
 // The canvas fills the window, the panels floating over it.
 function draw(canvas, allRanks, radii, structure) {
   const dpr = window.devicePixelRatio || 1;
@@ -258,8 +257,7 @@ function draw(canvas, allRanks, radii, structure) {
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
   // over the circle
-  const shownCounts = treeHits && onScreen(structure, treeHits, w, h, innerRing(), radii.map((r) => r * R * win.k));
-  screenCounts = shownCounts;
+  screenCounts = treeHits && onScreen(structure, treeHits, w, h, innerRing(), radii.map((r) => r * R * win.k));
 
   // The lines of context, centred over and under the circle, each halfway
   // between it and the window's edge (see wfoInfo for the one under it):
@@ -268,8 +266,8 @@ function draw(canvas, allRanks, radii, structure) {
   // tree drawing none; set apart, the zoom). Both measured at once, then
   // both placed; again only when the text or the circle changes.
   const text = [
-    `${num(shownCounts ? shownCounts.reduce((sum, c) => sum + c, 0) : 0)} taxa`,
-    `${shownCounts ? shownCounts.filter((c) => c > 0).length : 0} of ${allRanks.length} ranks`,
+    `${num(screenCounts ? screenCounts.reduce((sum, c) => sum + c, 0) : 0)} taxa`,
+    `${screenCounts ? screenCounts.filter((c) => c > 0).length : 0} of ${allRanks.length} ranks`,
     "0 synonyms", "0 unchecked",
   ].join(" · ") + ` — zoom ${view.k < 10 ? view.k.toFixed(1) : Math.round(view.k)}×`;
   if (contextAs === `${text}|${cy}|${R}|${h}`) return;
@@ -283,7 +281,8 @@ let contextAs = "";   // what the lines of context were last placed for (see dra
 
 await Promise.all([loadSettings(), loadData()]);
 // (the names, once fetched, looked up and shown)
-loadNames().then(() => { shown = null; pointAt(); searchReady(); }, () => {});
+// (the field waits for the names, see `names`)
+loadNames().then(() => { shown = null; pointAt(); searchInput.disabled = false; }, () => {});
 const canvas = document.getElementById("tree");
 // Saved settings may name ranks or groups this data lacks, or hide every
 // group: keep only the names it has, and at least one group shown.
@@ -332,7 +331,7 @@ const update = () => {
     // major group hidden)
     if (key !== structureOf) {
       [structure, structureOf, focus, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
-      if (selected?.hit) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.clade) : null;
+      if (selected?.x !== undefined) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.clade) : null;
     }
     const radii = ringRadii(allRanks, structure.rings);
     draw(canvas, allRanks, radii, structure);
@@ -369,7 +368,7 @@ const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
   biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => [kind, dateScale(kind)])) };
 showTheme();
-const refreshControls = buildControls(settingsColumn, CONTROLS, () => { showTheme(); refreshControls(); update(); }, lists);
+const refreshControls = buildControls(settingsColumn, CONTROLS, () => { showTheme(); update(); }, lists);
 
 // The ranks' list, in its panel among the settings (see CONTROLS): one row
 // per rank present, each ending with the rank's taxa in the tree, as the
@@ -581,8 +580,8 @@ function selectAt(x, y) {
 function pointAt() {
   // (what is drawn for the taxon selected now, as the zoom opens bundles or
   // folds it into one)
-  if (selected?.hit) selected.hit = drawnHit(selected.x);
-  locate.disabled = !(selected?.hit || selected?.rank !== undefined);
+  if (selected?.x !== undefined) selected.hit = drawnHit(selected.x);
+  locate.disabled = selected === null;
   // what is under the pointer, looked for once, which a click acts on
   const under = pointer ? treeAt(pointer.x, pointer.y) : null;
   // what is pointed at, else what is selected, stands out; the field tells
@@ -601,18 +600,22 @@ function pointAt() {
   // bundle) or clicked, or pointed at, or for a run, its node (-1: none).
   const rank = now?.rank === undefined ? undefined : shownRank(now.rank);
   const t = structure, n = t.ring.length;
-  let x = rank || !now?.hit ? -1 : now.x;
+  let x = now?.x ?? -1;
   if (x >= n) x = parentNode(t, x);
   // its name in the field: what is selected held, what is pointed at greyed
-  const full = now !== null && now === selected, name = rank ? rank.name : x >= 0 ? field(x, 0) : "";
+  const full = selected !== null, name = rank ? rank.name : x >= 0 ? field(x, 0) : "";
   [held, hint] = full ? [name, ""] : ["", name];
   showField();
   // under it, all of what is selected (a rank's on the tree, its taxa on
-  // screen as they were drawn; a taxon's lineage as the tree has it); nothing
-  // while it is only pointed at. Again for another theme, its bars' colors.
+  // screen as they were drawn, that count kept up in place as the view
+  // changes; a taxon's lineage as the tree has it); nothing while it is only
+  // pointed at. Again for another theme, its bars' colors.
   const key = !full || (!rank && x < 0) ? null
-    : `${rank ? `${rank.name} ${screenCounts?.[rank.index]}` : x} ${structureOf} ${document.documentElement.dataset.theme}`;
-  if (key === shown) return;
+    : `${rank ? `${rank.name} ${screenCounts === null}` : x} ${structureOf} ${document.documentElement.dataset.theme}`;
+  if (key === shown) {
+    if (rank && screenCounts) setText(inspectorLines.querySelector(".on-screen"), num(screenCounts[rank.index]));
+    return;
+  }
   shown = key;
   inspector.hidden = key === null;
   // (the links pointed at go, without a pointerleave)
@@ -711,10 +714,6 @@ let results = [], active = -1;   // the rows listed, and the one Enter picks (-1
 // the name of what is selected and of what is pointed at, for the field ("":
 // none, see pointAt); whether the field holds what is typed in it instead
 let held = "", hint = "", typing = false;
-// (the field waits for the names, see `names`)
-function searchReady() {
-  searchInput.disabled = false;
-}
 // The field: what is typed in it, else the name held; empty, the name
 // pointed at, greyed, else what to type in it.
 function showField() {
@@ -873,7 +872,7 @@ function drawnIn(openAt, p, x) {
 }
 // (to the taxon picked, not the bundle drawn for it, or the rank)
 locate.addEventListener("click", () => {
-  if (selected?.hit || selected?.rank !== undefined) flyTo(selected);
+  if (selected !== null) flyTo(selected);
 });
 // Fly to what is selected: a taxon, its branch from the root out to it, or a
 // rank, all of its taxa. Over FLY_TIME, slow at both ends, the zoom goes in
@@ -896,7 +895,7 @@ let fly = null;
 // The frame flown into: the window between the columns of panels, less
 // FLY_MARGIN; its middle and size, in screen px.
 function flyFrame() {
-  const left = document.getElementById("settings").getBoundingClientRect().right;
+  const left = settingsColumn.getBoundingClientRect().right;
   const right = document.getElementById("lookup").getBoundingClientRect().left;
   const h = canvas.clientHeight, m = FLY_MARGIN * Math.min(right - left, h);
   return { fx: (left + right) / 2, fy: h / 2, fw: Math.max(1, right - left - 2 * m), fh: Math.max(1, h - 2 * m) };
@@ -1029,7 +1028,7 @@ function flyZoom() {
 // bundle's that holds it (see drawnHit), as the zoom opens them; the tree's
 // centre, for a rank.
 function flyPlace(layout, radii, R, cx, cy, e) {
-  const t = structure, n = t.ring.length, { x } = fly;
+  const t = structure, { x } = fly;
   layout.move = null;
   const a = x < 0 ? 0 : drawnAngleOf(x) + view.rot;
   const r = x < 0 ? 0 : view.k * radii[pointRing(t, x)] * R;
@@ -1089,7 +1088,6 @@ function treeAt(x, y) {
 // without the names yet (see `names`), only what the binary has.
 function taxonLines(h) {
   const t = structure, n = t.ring.length, { inf, level, n_synonyms, status, source } = data;
-  const date = (d) => (d ? new Date(d * 86400000).toISOString().slice(0, 10) : "");
   const lines = [];
   const id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
   lines.push(["rank", inf.ranks[level[h]], ""]);
@@ -1109,8 +1107,8 @@ function taxonLines(h) {
     else lines.push(["page", `${site}${pathname}${search}`, "", page]);
   } else lines.push(["POWO", "", ""]);
   lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
-  lines.push(["added", date(data.created[h]), ""]);
-  lines.push(["changed", date(data.modified[h]), ""]);
+  lines.push(["added", data.created[h] ? dayText(data.created[h]) : "", ""]);
+  lines.push(["changed", data.modified[h] ? dayText(data.modified[h]) : "", ""]);
   lines.push("Branch");
   // its branch, by rank: the shown taxa it is in,
   // from the centre out, then it, then going out, how many taxa its clade
@@ -1172,15 +1170,14 @@ function rankLines(rank) {
     rankStats.get(t).set(k, stats);
   }
   const { groups, median, mostKids, mostOf, largest, dates } = stats;
-  const day = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
   const lines = [];
   lines.push(["in the tree", num(taxa.length), ""]);
   lines.push(["in WFO", num(rank.count), ""]);
-  lines.push(["on screen", screenCounts ? num(screenCounts[k]) : "", ""]);
+  lines.push(["on screen", screenCounts ? num(screenCounts[k]) : "", "on-screen"]);
   lines.push(["children", mostKids ? [`median ${num(median)}`, [`most ${num(mostKids)}, ${field(mostOf, 0)}`, mostOf]] : [], ""]);
-  for (const [label, kind] of [["added", "added"], ["changed", "changed"]]) {
+  for (const kind of ["added", "changed"]) {
     const known = dates[kind];
-    lines.push([label, known.length ? [`${day(known[0])} – ${day(known[known.length - 1])}`, `median ${day(known[known.length >> 1])}`] : [], ""]);
+    lines.push([kind, known.length ? [`${dayText(known[0])} – ${dayText(known[known.length - 1])}`, `median ${dayText(known[known.length >> 1])}`] : [], ""]);
   }
   // (the groups as they color the tree, those under 1% folded into one note)
   lines.push("Groups");

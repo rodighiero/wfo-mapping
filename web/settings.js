@@ -20,7 +20,7 @@ export const settings = {
   showRoot: false,      // the first rank's (kingdom's) lines, from the centre to the first ring
   hiddenGroups: new Set(),  // major groups left out of the tree, subtrees and all
   colors: "none",       // what the lines' colors show: one of COLORINGS
-  majority: 0.5,        // the least share of a clade's species in one biome, or continent, that colors it (see treeStructure)
+  majority: 0.5,        // the least share of a clade's species in one biome, or continent, that colors it (see treeTraits)
   night: matchMedia("(prefers-color-scheme: dark)").matches,   // the night colors (see THEMES); until saved, as the system is
 };
 
@@ -32,7 +32,7 @@ const LAYOUTS = [
 ];
 
 // What the lines' colors can show, [value, label]: nothing (all black), each
-// major group, or each clade's biome or continent (see treeStructure).
+// major group, or each clade's biome or continent (see treeTraits).
 const COLORINGS = [
   ["none", "all black"],
   ["groups", "major groups"],
@@ -43,7 +43,7 @@ const COLORINGS = [
   ["published", "year published"],
 ];
 
-// What the lines' colors can show of the species (see treeStructure), by
+// What the lines' colors can show of the species (see treeTraits), by
 // COLORINGS value: the column with each species' (an infraspecific taxon's,
 // its species'), and the list of the data that names them: one per species,
 // its index in the list, or with `mask`, as many as it has, a bit each.
@@ -54,7 +54,7 @@ export const TRAITS = {
 // (whether the lines show one of TRAITS)
 export const traitShown = () => settings.colors in TRAITS;
 // What the lines' colors can show in time, by COLORINGS value: the column
-// with each taxon's date (see treeStructure for a run's), in days, WFO's
+// with each taxon's date (see treeDates for a run's), in days, WFO's
 // record's, or with `years`, in years, its name's publication, the scale
 // starting no earlier than `from`. Those with the same `scale` share their
 // colors, so that a record changed reads no older than when it was added.

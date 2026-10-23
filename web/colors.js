@@ -69,7 +69,7 @@ export const OTHER_GREY = "#7b7a78";
 // to amber, through olive, so the two scales are not read as one.
 const DATE_RAMP = [[0.53, 0.15, 256], [0.57, 0.186, 385]];
 const YEAR_RAMP = [[0.52, 0.12, 160], [0.62, 0.15, 60]];
-export const DATE_STEPS = 32;
+const DATE_STEPS = 32;
 const rampColors = (ramp) => Array.from({ length: DATE_STEPS }, (_, i) => {
   const e = i / (DATE_STEPS - 1), [L, C, H] = ramp[0].map((v, k) => v + (ramp[1][k] - v) * e);
   return hexOf(oklchRgb(L, C, H));

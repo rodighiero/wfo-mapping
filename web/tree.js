@@ -57,8 +57,8 @@ export function ladderOrder({ inf, parent, n_leaves }) {
 }
 
 // Ranks present in the data, coarse → fine, with how many taxa each holds,
-// whether it is a main rank (one of MAIN_RANKS), whether it is hidden, its
-// and its place among the ranks in the tree (`index`, undefined when it has
+// whether it is a main rank (one of MAIN_RANKS), whether it is hidden, and
+// its place among the ranks in the tree (`index`, undefined when it has
 // none; with the rank layout, its ring).
 // The first, the root's, is hidden unless settings.showRoot, but stays in the
 // tree, at the centre: its lines from the centre are then left out, the root

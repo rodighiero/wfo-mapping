@@ -7,6 +7,8 @@ export const TURN = 2 * Math.PI;   // a full turn, in radians
 export const turnFrom = (a, from) => (((a - from) % TURN) + TURN) % TURN;
 // Numbers as the page writes them, 382,386.
 export const num = new Intl.NumberFormat("en").format;
+// Day d, in days from 1970-01-01, as the page writes it, 2022-04-16.
+export const dayText = (d) => new Date(d * 86400000).toISOString().slice(0, 10);
 
 // Set `el`'s text, every word with a figure in it (a count, a date, an ID)
 // in mono, as the ranks' counts (see .num in index.html).

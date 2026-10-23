@@ -15,7 +15,7 @@
   </script>
   <style>
     /* the colors, by day (light) and by night (dark; see the night mode
-       setting, main.js) */
+       setting, settings.js, and THEMES, colors.js) */
     :root {
       color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9);
       --ink: #000; --ink-2: #555; --ink-3: #999; --ink-4: #bbb; --hover: #eee; --press: #ddd; --mixed-text: #a5a4a2;
@@ -41,13 +41,12 @@
     /* (the settings scroll when taller than the window) */
     #settings { left: 14px; width: 150px; overflow-y: auto; }
     #lookup { right: 14px; width: 300px; }
-    /* a panel: its title, then what it holds, on a white backing (main.js
+    /* a panel: its title, then what it holds, on a white backing (panels.js
        adds the titles) */
     .panel {
       flex: none; padding: 9px 12px 11px; background: var(--backing);
       font: 10px "IBM Plex Sans", system-ui, sans-serif; color: var(--ink);
     }
-    .panel[hidden] { display: none; }
     /* every title folds its panel to it, or unfolds it, by a click on it or
        the sign after it; what it holds slides shut, or open, its row in the
        panel's grid going from its height to none, the title's row kept to its
@@ -58,7 +57,7 @@
     .panel.folded { grid-template-rows: auto 0fr; }
     .panel > header + section { min-height: 0; overflow: hidden; transition: margin-top 0.2s ease, visibility 0.2s; }
     .panel.folded > header + section { margin-top: 0; visibility: hidden; }
-    /* (folded as another unfolds: at once; see main.js) */
+    /* (folded as another unfolds: at once; see panels.js) */
     .panel.snap, .panel.snap > section { transition: none; }
     @media (prefers-reduced-motion: reduce) {
       .panel, .panel > section { transition: none; }
@@ -117,7 +116,7 @@
       border: 0.75px solid var(--ink); border-radius: 0; background: var(--paper);
     }
     .panel output { font: 9px "IBM Plex Mono", ui-monospace, monospace; color: var(--ink-2); }
-    /* every figure in the text in 9 px mono (main.js wraps them), as the
+    /* every figure in the text in 9 px mono (setText, util.js, wraps them), as the
        ranks' counts */
     .num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
     /* a control that does nothing in the current layout: faded, not to be caught */
@@ -207,7 +206,6 @@
        single lines kept together */
     #inspector .line.multi { padding-block: 6px 4px; }
     /* (but not by a section's title, every title as far from its lines) */
-    #inspector .section + .multi { padding-top: 2px; }
     #inspector .multi:has(+ .section) { padding-bottom: 0; }
     #inspector .num { white-space: nowrap; }
     /* a list, one item per line, as far apart as the lines */
@@ -229,9 +227,7 @@
     #inspector .label.leader::after {
       content: ""; flex: 1; min-width: 4px; margin: 0 -8px 0 4px; border-bottom: 1px dotted var(--ink-4);
     }
-    #inspector .leader:not(.label)::before {
-      content: ""; display: inline-block; width: 0; margin-right: 4px; border-bottom: 1px dotted var(--ink-4);
-    }
+    #inspector .leader:not(.label) { padding-left: 4px; }
     /* (the taxon itself, in its branch, unlinked, underlined as selected) */
     #inspector .self { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
     /* a share as a bar, in its color over a faint track as long as the
@@ -271,9 +267,8 @@
     #ranks li + li.main { padding-top: 6px; }
     #ranks li.main { font-weight: 500; }
     #ranks li:not(.main) .name { padding-left: 5px; }
-    #ranks li.hidden { color: var(--ink-3); }
+    #ranks li.hidden { color: var(--ink-3); cursor: default; }
     #ranks:not(.locked) li:not(.hidden):hover .name, #ranks li.selected:not(.hidden) .name { text-decoration: underline; text-underline-offset: 2px; }
-    #ranks li.hidden { cursor: default; }
     /* (while something is just unselected, the ranks wait: see main.js) */
     #ranks.locked li { cursor: default; }
   </style>
@@ -282,8 +277,8 @@
   <canvas id="tree"></canvas>
   <div class="context" id="view-info"></div>
   <div class="context" id="wfo-info"></div>
-  <!-- the settings' panels (main.js builds them, moving the ranks' list into
-       its panel) -->
+  <!-- the settings' panels (panels.js builds them, main.js moving the ranks'
+       list into its panel) -->
   <div class="column" id="settings">
     <ol id="ranks"></ol>
   </div>
