@@ -195,23 +195,27 @@
        detail, its label in grey before it, every line wrapping within the
        panel. Scrolling when taller than the column */
     #inspector { flex: 0 1 auto; min-height: 0; margin-top: 8px; overflow-y: auto; }
-    #inspector-lines { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 2px 8px; color: var(--ink-2); }
     /* lines wrap between words (a word broken only when wider than the
        panel), never inside a figure: a date or an ID stays whole */
-    #inspector-lines > * { overflow-wrap: break-word; }
+    #inspector-lines { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 8px; color: var(--ink-2); overflow-wrap: break-word; }
+    /* each line a row across the grid, on its columns, apart from the one
+       before by padding, the rows touching, as the ranks' panel's, so that
+       moving down them leaves no gap unpointed at (see main.js) */
+    #inspector .line { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding-top: 2px; }
+    #inspector .line:first-child { padding-top: 0; }
     /* a line of more than one (a list) set apart from those around it,
        single lines kept together */
-    #inspector-lines > .multi { margin-block: 4px; }
+    #inspector .line.multi { padding-block: 6px 4px; }
     /* (but not by a section's title, every title as far from its lines) */
-    #inspector-lines > .section + .multi, #inspector-lines > .section + .multi + .multi { margin-top: 0; }
-    #inspector-lines > .multi:has(+ .section), #inspector-lines > .multi:has(+ .multi + .section) { margin-bottom: 0; }
+    #inspector .section + .multi { padding-top: 2px; }
+    #inspector .multi:has(+ .section) { padding-bottom: 0; }
     #inspector .num { white-space: nowrap; }
     /* a list, one item per line, as far apart as the lines */
     #inspector .items { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
     #inspector .items > * { max-width: 100%; }
     /* a section's title, across the panel, over a hairline */
     #inspector .section {
-      grid-column: 1 / -1; margin-top: 10px; padding-top: 6px; border-top: 0.75px solid var(--hover);
+      grid-column: 1 / -1; margin-top: 12px; padding-top: 6px; border-top: 0.75px solid var(--hover);
       font-weight: 600; color: var(--ink);
     }
     /* a line whose label is a rank (the branch's): the rank as in the ranks'
@@ -219,20 +223,13 @@
        from the end of the label to the text, across the gap between them,
        on the baseline */
     #inspector .label.leader { display: flex; align-items: baseline; }
-    /* (the lines touching, as the ranks' panel's rows, and the rank reaching
-       across to its text, so that moving down the branch leaves no gap
-       unpointed at: see main.js; the text, linked, as wide as its column) */
-    #inspector-lines > .leader { padding-block: 1px; margin-block: -1px; }
-    #inspector .label.leader { padding-right: 8px; margin-right: -8px; }
-    #inspector a.leader { justify-self: stretch; }
-    #inspector .label.leader:has(+ a.pick) { cursor: pointer; }
-    #inspector .label.leader:hover + a.pick { text-decoration: underline; text-underline-offset: 2px; }
+    #inspector .line[data-x] { cursor: pointer; }
     #inspector .label.leader.main { font-weight: 500; }
     #inspector .label.leader:not(.main) { padding-left: 5px; }
     #inspector .label.leader::after {
       content: ""; flex: 1; min-width: 4px; margin: 0 -8px 0 4px; border-bottom: 1px dotted var(--ink-4);
     }
-    #inspector-lines > .leader:not(.label)::before {
+    #inspector .leader:not(.label)::before {
       content: ""; display: inline-block; width: 0; margin-right: 4px; border-bottom: 1px dotted var(--ink-4);
     }
     /* (the taxon itself, in its branch, unlinked, underlined as selected) */
@@ -257,7 +254,7 @@
     /* those to a taxon, to select it, as the ranks: underlined only when
        pointed at */
     #inspector a.pick { text-decoration: none; }
-    #inspector a.pick:hover { text-decoration: underline; text-underline-offset: 2px; }
+    #inspector a.pick:hover, #inspector .line[data-x]:hover a.pick { text-decoration: underline; text-underline-offset: 2px; }
     /* the ranks, in their panel among the settings: one per line, in rank order
        from the top down (kingdom first), the main ranks
        flush and medium, the others indented under the one before, a little
@@ -278,7 +275,7 @@
     #ranks:not(.locked) li:not(.hidden):hover .name, #ranks li.selected:not(.hidden) .name { text-decoration: underline; text-underline-offset: 2px; }
     #ranks li.hidden { cursor: default; }
     /* (while something is just unselected, the ranks wait: see main.js) */
-    #ranks.locked li:not(.selected) { cursor: default; }
+    #ranks.locked li { cursor: default; }
   </style>
 </head>
 <body>

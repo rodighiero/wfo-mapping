@@ -432,8 +432,8 @@ const COLOR_WIDTH = 1.5;
 // start no further in than the ring `inner`. `drawn`, the tree as drawn
 // (see treeBranches): which items are open and where each one's line is.
 // What stands out (see pointAt) is stroked over the rest, hoverWidth wide:
-// the item `hovered` (null: none), its line and its own arc, over its
-// children's lines, and the lines of the items it is in and, on each one's
+// the item `hovered` (null: none), its line and its own arc (the one its
+// children's lines leave from, not those), and the lines of the items it is in and, on each one's
 // ring, the arc from that line to the next one out; nothing else it holds,
 // unless `clade` (a bundle selected, null:
 // none), all the lines and arcs drawn inside that item, as the zoom opens
@@ -550,13 +550,13 @@ export function lineagePath(t, drawn, d, inner) {
 // The rings of the taxa on the way to item h, 1 each: its own (a node's)
 // and those of the nodes it is in, and, h not open in the tree as drawn (see
 // treeBranches), a bundle, the deepest ring its line reaches; with
-// `clade` (see drawTree) and `lines` (the lines drawn, see treeBranches),
-// those of the lines drawn inside it too; none for null.
+// `clade` (see drawTree), of `lines` (the lines drawn, see treeBranches)
+// those drawn inside it too; none for null.
 export function ringsOf(t, h, { openAt, p }, lines, clade = null) {
   const on = new Uint8Array(t.rings), n = t.ring.length;
   for (let g = h ?? -1; g >= 0; g = t.outer[g]) if (g < n) on[t.ring[g]] = 1;
   if (h !== null && openAt[h] >= p) on[t.maxRing[h]] = 1;
-  if (h !== null && lines && clade !== null) {
+  if (h !== null && clade !== null && lines) {
     const inside = insideOf(t, clade);
     for (const [, , to, x] of lines) if (inside(x)) on[to] = 1;
   }

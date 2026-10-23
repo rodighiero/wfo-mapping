@@ -216,7 +216,7 @@ function draw(canvas, allRanks, radii, structure) {
   const k = focus?.rank === undefined ? null : shownRank(focus.rank)?.index ?? null;
   const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
   const clade = focus?.clade ? focus.x : null;
-  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, drawn, clade === null ? null : branches?.lines, clade);
+  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, drawn, branches?.lines, clade);
   // a ring's color, black at its opacity, marked or not (unmarked, RING_FADE
   // of it while the lines are colored, so they stand out); either, the
   // lines' width
@@ -510,6 +510,26 @@ let shown = null;     // what the inspector shows, as a key: kept while it does 
 // a taxon pointed at in the inspector, by its row: it stands out in place of
 // what is selected, which the field and the inspector still show (null: none)
 let previewed = null;
+// (the inspector's links to a taxon, and the branch's lines, carry its row
+// as data-x: pointing at one previews it, clicking it picks it, as in the
+// search, the view left where it is)
+const previewedOf = (e) => {
+  const x = e.target.closest?.("[data-x]")?.dataset.x;
+  return x === undefined ? null : Number(x);
+};
+function preview(x) {
+  if (x === previewed) return;
+  previewed = x;
+  pointAt();
+}
+inspectorLines.addEventListener("pointerover", (e) => preview(previewedOf(e)));
+inspectorLines.addEventListener("pointerleave", () => preview(null));
+inspectorLines.addEventListener("click", (e) => {
+  const x = previewedOf(e);
+  if (x === null) return;
+  e.preventDefault();
+  pick(x);
+});
 // where a click unselected, in screen px, or the rank row it was on: nothing
 // pointed at until the pointer is QUIET_REACH away, or on another row (null: none)
 let quiet = null;
@@ -602,8 +622,9 @@ function pointAt() {
 }
 
 // The inspector's cells, from what it says (see taxonLines and rankLines):
-// a section's title, across the panel, over a hairline; and each line its
-// label, then its text, two cells of the inspector's grid. A label is its
+// a section's title, across the panel, over a hairline; and each line a
+// row across it, on the inspector's grid's columns, its label, then its
+// text. A label is its
 // text, or [text, row] linked; a line's text is a string, or a list, one
 // item per line, each its text or [text, page or row] linked; null, nothing
 // (not even the placeholder); or { bar: [share, color] }, a bar that long
@@ -616,19 +637,12 @@ function inspectorCells(list) {
     if (className) e.className = className;
     return text === undefined ? e : setText(e, text);
   };
-  // (a link to a page, or to a taxon by its row: pointing at it makes it
-  // stand out, as its line in the tree, and clicking it picks it, as in the
-  // search, the view left where it is)
-  const pickable = (e, x) => {
-    const preview = (x) => { previewed = x; pointAt(); };
-    e.addEventListener("pointerenter", () => preview(x));
-    e.addEventListener("pointerleave", () => preview(null));
-    e.addEventListener("click", (event) => { event.preventDefault(); pick(x); });
-    return e;
-  };
+  // (a link to a page, or to a taxon by its row: see previewedOf)
   const link = (text, href) => {
     if (typeof href !== "number") return setText(Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" }), text);
-    return pickable(setText(Object.assign(document.createElement("a"), { href: "#", className: "pick" }), text), href);
+    const a = setText(Object.assign(document.createElement("a"), { href: "#", className: "pick" }), text);
+    a.dataset.x = href;
+    return a;
   };
   const bar = ([share, color]) => {
     const value = el("div", "bar"), track = el("div", "track"), fill = el("div");
@@ -659,17 +673,19 @@ function inspectorCells(list) {
     }
     const labelCell = Array.isArray(label) ? el("div", "label") : el("div", "label", label);
     if (Array.isArray(label)) labelCell.append(link(...label));
+    const row = el("div", "line");
+    row.append(labelCell, value);
     // (a rank, as in the ranks' panel, dots leading from it to the text: see
     // .leader; its taxon linked, the whole line, its rank too, points at it
     // and picks it, as a row of the ranks' panel)
     if (main !== undefined) {
       [labelCell, value].forEach((cell) => cell.classList.add("leader"));
       if (main) labelCell.classList.add("main");
-      if (typeof href === "number") pickable(labelCell, href);
+      if (typeof href === "number") row.dataset.x = href;
     }
     // (a list of more than one, set apart from the others: see .multi)
-    if (Array.isArray(text) && text.length > 1) [labelCell, value].forEach((cell) => cell.classList.add("multi"));
-    cells.push(labelCell, value);
+    if (Array.isArray(text) && text.length > 1) row.classList.add("multi");
+    cells.push(row);
   }
   return cells;
 }
