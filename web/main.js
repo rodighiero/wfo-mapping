@@ -20,9 +20,10 @@
 // Taxa and ranks alike, pointing at one makes it stand out and names it,
 // clicking it selects it, standing out until something else is pointed at,
 // and tells all of it (see pointAt): a line or arc, its taxon's (or
-// bundle's) lineage from the centre, and at an arc, the arc and its
-// children's lines leaving it; a rank in the ranks' panel, its taxa's lines;
-// either, the rings they are on.
+// bundle's) line and its own arc, whichever is pointed at, and its lineage
+// from the centre (the root, the whole tree, only selected from its branch,
+// with neither, standing out as nothing); a rank in the ranks' panel, its
+// taxa's lines and arcs; either, the rings they are on.
 // The search, the panel on the right, looks the taxa up by name or WFO ID,
 // and picking one selects it (see pick); its field holds the name of what is
 // selected, all of it told under the field, and the buttons beside it zoom
@@ -138,8 +139,8 @@ let screenCounts = null;
 // What is selected and what stands out (see pointAt), each a rank, { rank:
 // its name (each drawing has the ranks anew) }, or a taxon, { x: the item
 // clicked or the row picked, hit: what is drawn for it (see treeAt and
-// drawnHit), arc: whether by its arc } (null: none); and the rank pointed at
-// in the ranks' panel, by name (null: none).
+// drawnHit) } (null: none); and the rank pointed at in the ranks' panel, by
+// name (null: none).
 let selected = null, focus = null, hoveredRank = null;
 
 // allRanks: every rank present; radii: the tree's rings' (see ringRadii); the tree's `layout` (see
@@ -215,7 +216,7 @@ function draw(canvas, allRanks, radii, structure) {
   const k = focus?.rank === undefined ? null : shownRank(focus.rank)?.index ?? null;
   const near = k === null ? null : rankRings(structure, k), item = focus?.hit ?? null;
   const clade = focus?.clade ? focus.x : null;
-  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, drawn, focus?.arc || clade !== null ? branches?.lines : null, clade);
+  const marked = near?.on ?? ringsOf(structure, item?.h ?? null, drawn, clade === null ? null : branches?.lines, clade);
   // a ring's color, black at its opacity, marked or not (unmarked, RING_FADE
   // of it while the lines are colored, so they stand out); either, the
   // lines' width
@@ -252,7 +253,7 @@ function draw(canvas, allRanks, radii, structure) {
   // (the root's rank hidden, its lines from the centre are left out: the
   // others start at the first ring, leaving the middle empty)
   treeHits = settings.showTree
-    ? drawTree(ctx, structure, branches, drawn, R, radii, colorOf, win, innerRing(), item?.h ?? null, focus?.arc === true, near, clade)
+    ? drawTree(ctx, structure, branches, drawn, R, radii, colorOf, win, innerRing(), item?.h ?? null, near, clade)
     : null;
 
   // the taxa on screen, per ring (null: no tree drawn, none), for the line
@@ -331,7 +332,7 @@ const update = () => {
     // major group hidden)
     if (key !== structureOf) {
       [structure, structureOf, focus, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
-      if (selected?.hit) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.arc, selected.clade) : null;
+      if (selected?.hit) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.clade) : null;
     }
     const radii = ringRadii(allRanks, structure.rings);
     draw(canvas, allRanks, radii, structure);
@@ -497,11 +498,12 @@ canvas.addEventListener("click", (e) => {
 // What is pointed at stands out (see drawTree), and the search's field, while
 // empty, names it, greyed (see showField). Clicking it selects it: it stands
 // out, the field holds its name, and the inspector, under the field, tells
-// all of it, its IDs linked to their pages; until a click anywhere in the
-// tree or the ranks, a double-click, Escape or the cross beside the field.
-// While something is selected, nothing else is pointed at or selected: it
-// goes first, and is unselected before another is. A taxon picked in the
-// search, or by a link in the inspector, is selected in its place (see pick).
+// all of it, its IDs linked to their pages; until it is clicked again, or
+// nothing in the tree is, a double-click, Escape or the cross beside the
+// field. While something is selected, what else is pointed at stands out in
+// its place (the field and the inspector still telling what is selected),
+// and clicking it selects it instead, as does picking a taxon in the search
+// or by a link in the inspector (see pick).
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
 let shown = null;     // what the inspector shows, as a key: kept while it does not change (null: nothing)
@@ -524,18 +526,17 @@ canvas.addEventListener("pointerleave", () => {
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") select(null);
 });
-// Taxon x of the tree, by its arc or not, to select (see `selected`), with
-// its node, the taxon kept when the tree is built again (see update); with
-// `clade`, as a bundle was clicked, standing for all it holds, as the zoom
-// opens it (see drawTree). The root, at the centre, has no line of its own:
-// always by its arc, its children's lines standing out.
-function taxon(x, arc, clade = false) {
-  return { x, node: x < structure.ring.length ? x : parentNode(structure, x), hit: drawnHit(x), arc: arc || x === 0, clade };
+// Taxon x of the tree, by its line or its arc alike, to select (see
+// `selected`), with its node, the taxon kept when the tree is built again
+// (see update); with `clade`, as a bundle was clicked, standing for all it
+// holds, as the zoom opens it (see drawTree).
+function taxon(x, clade = false) {
+  return { x, node: x < structure.ring.length ? x : parentNode(structure, x), hit: drawnHit(x), clade };
 }
 // whether a and b, as `selected`, are the same (both null too): the same
-// rank, or the same item drawn, by its arc or not
+// rank, or the same item drawn
 const same = (a, b) => a === b || (a !== null && b !== null
-  && (a.rank !== undefined ? a.rank === b.rank : a.hit.h === b.hit?.h && a.arc === b.arc));
+  && (a.rank !== undefined ? a.rank === b.rank : a.hit.h === b.hit?.h));
 // (the field giving up what is typed for it: see showField)
 function select(thing) {
   selected = thing;
@@ -544,18 +545,18 @@ function select(thing) {
   pointAt();
   update();
 }
-// (while something is selected, any click unselects it, whatever is there,
-// and nothing is pointed at until the pointer moves on: see `quiet`)
+// (a click on what is selected, or on nothing, unselects it, and nothing is
+// pointed at until the pointer moves on: see `quiet`; on anything else, selects it)
 function toggle(thing) {
-  if (selected === null) return select(thing);
-  quiet = pointer ? { ...pointer } : { rank: hoveredRank };
+  if (thing !== null && !same(thing, selected)) return select(thing);
+  if (selected !== null) quiet = pointer ? { ...pointer } : { rank: hoveredRank };
   select(null);
 }
 // a click at (x, y): select the item there, by its line or its arc
 function selectAt(x, y) {
   const hit = treeAt(x, y);
   pointer = { x, y };
-  toggle(hit && taxon(hit.h, hit.arc === true, hit.bundle === true));
+  toggle(hit && taxon(hit.h, hit.bundle === true));
 }
 function pointAt() {
   // (what is drawn for the taxon selected now, as the zoom opens bundles or
@@ -564,14 +565,14 @@ function pointAt() {
   locate.disabled = !(selected?.hit || selected?.rank !== undefined);
   // what is under the pointer, looked for once, which a click acts on
   const under = pointer ? treeAt(pointer.x, pointer.y) : null;
-  // what stands out: what is selected, else what is pointed at
-  const pointed = quiet ? null : hoveredRank !== null ? { rank: hoveredRank } : under && { x: under.h, hit: under, arc: under.arc === true, clade: under.bundle === true };
+  // what is pointed at, else what is selected, stands out; the field tells
+  // what is selected, else what is pointed at
+  const pointed = quiet ? null : hoveredRank !== null ? { rank: hoveredRank } : under && { x: under.h, hit: under, clade: under.bundle === true };
   const now = selected ?? pointed;
-  // (a click selects what is pointed at while nothing is selected)
-  canvas.style.cursor = under && selected === null && !quiet ? "pointer" : "";
-  rankList.classList.toggle("locked", selected !== null || quiet !== null);
+  canvas.style.cursor = under && !quiet ? "pointer" : "";
+  rankList.classList.toggle("locked", quiet !== null);
   // (what is previewed stands out instead, for as long as it is pointed at)
-  const out = previewed !== null && structure.ring[previewed] >= 0 ? taxon(previewed, false) : now;
+  const out = previewed !== null && structure.ring[previewed] >= 0 ? taxon(previewed) : pointed ?? selected;
   const changed = !same(out, focus);
   // (a copy, as the taxon selected changes its hit with the zoom)
   focus = out && { ...out };
@@ -618,14 +619,16 @@ function inspectorCells(list) {
   // (a link to a page, or to a taxon by its row: pointing at it makes it
   // stand out, as its line in the tree, and clicking it picks it, as in the
   // search, the view left where it is)
+  const pickable = (e, x) => {
+    const preview = (x) => { previewed = x; pointAt(); };
+    e.addEventListener("pointerenter", () => preview(x));
+    e.addEventListener("pointerleave", () => preview(null));
+    e.addEventListener("click", (event) => { event.preventDefault(); pick(x); });
+    return e;
+  };
   const link = (text, href) => {
     if (typeof href !== "number") return setText(Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" }), text);
-    const a = setText(Object.assign(document.createElement("a"), { href: "#" }), text);
-    const preview = (x) => { previewed = x; pointAt(); };
-    a.addEventListener("pointerenter", () => preview(href));
-    a.addEventListener("pointerleave", () => preview(null));
-    a.addEventListener("click", (e) => { e.preventDefault(); pick(href); });
-    return a;
+    return pickable(setText(Object.assign(document.createElement("a"), { href: "#", className: "pick" }), text), href);
   };
   const bar = ([share, color]) => {
     const value = el("div", "bar"), track = el("div", "track"), fill = el("div");
@@ -656,10 +659,13 @@ function inspectorCells(list) {
     }
     const labelCell = Array.isArray(label) ? el("div", "label") : el("div", "label", label);
     if (Array.isArray(label)) labelCell.append(link(...label));
-    // (a rank, as in the ranks' panel, dots leading from it to the text: see .leader)
+    // (a rank, as in the ranks' panel, dots leading from it to the text: see
+    // .leader; its taxon linked, the whole line, its rank too, points at it
+    // and picks it, as a row of the ranks' panel)
     if (main !== undefined) {
       [labelCell, value].forEach((cell) => cell.classList.add("leader"));
       if (main) labelCell.classList.add("main");
+      if (typeof href === "number") pickable(labelCell, href);
     }
     // (a list of more than one, set apart from the others: see .multi)
     if (Array.isArray(text) && text.length > 1) [labelCell, value].forEach((cell) => cell.classList.add("multi"));
@@ -826,7 +832,7 @@ window.addEventListener("keydown", (e) => {
 // drawn for it then (see pointAt).
 function pick(x) {
   searchInput.blur();
-  if (structure.ring[x] >= 0) select(taxon(x, false));
+  if (structure.ring[x] >= 0) select(taxon(x));
 }
 // The item drawn for item x at the zoom the tree flows for, as a hit (see
 // treeAt): its own line, once the items it is in are open, or the bundle's
@@ -1026,8 +1032,8 @@ const drawnAngleOf = (x) => drawnAngle(kept, drawnHit(x).h);
 
 // The line or arc of the last drawing (see drawTree) nearest (x, y), in
 // screen px, if within HOVER_REACH of it or half a line gap, whichever is
-// further: the line gap keeps lines that far apart; or the root, when
-// shown, within HOVER_REACH or a line gap of the centre (null: none).
+// further: the line gap keeps lines that far apart (null: none; never the
+// root, which has neither).
 function treeAt(x, y) {
   if (!treeHits) return null;
   let best = null, least = Math.max(HOVER_REACH, settings.lineGap / 2);
@@ -1048,21 +1054,20 @@ function treeAt(x, y) {
     const d = Math.abs(r - hit.r);
     if (d < least && turnFrom(a, hit.a0) <= hit.a1 - hit.a0) [best, least] = [hit, d];
   }
-  // the root, shown, at the centre, by its arc (see taxon), over the lines
-  // that start there
-  if (structure.ring[0] >= 0 && r < Math.max(HOVER_REACH, settings.lineGap)) best = { h: 0, arc: true, bundle: false };
   return best;
 }
 
 // What the inspector says of taxon h (see inspectorCells), its name in the
-// search's field (see pointAt): its rank, its status only when not Valid,
-// as nearly all are; its authorship; where its name was published (its
-// basionym left out, so rarely known); who curates it, and when WFO added
-// and last changed it; the synonyms of its name; its pages, WFO's, IPNI's
-// and POWO's (or a checklist's), one line each. Under its own title, its
-// branch, a line per rank, indented as in the ranks' panel, then the
-// shown taxa it is in, from the centre out, each linked, then it, then its
-// clade's taxa at each shown rank going out. Its biomes, and its
+// search's field (see pointAt): its rank, its name's status, the synonyms
+// WFO gives it; then its name's citation, as WFO's pages give it: its
+// authorship, its IPNI ID, linked, and where it was published, the
+// longest, last (its basionym left out, so rarely known). Under its own title, WFO's record of
+// it: who curates it, and the page WFO refers to, the curator's own (Kew's
+// Plants of the World Online for Kew's checklist and most others, or a
+// checklist's site); its WFO ID, linked; when WFO added and last changed
+// it. Under its own title, its branch, a line per rank, indented as in the
+// ranks' panel, then the shown taxa it is in, from the centre out, each
+// linked, then it, then its clade's taxa at each shown rank going out. Its biomes, and its
 // continents, each under its own title, a line each (see traitLines). Every
 // line always, its text empty where there is nothing to say (see NONE);
 // without the names yet (see `names`), only what the binary has.
@@ -1070,27 +1075,26 @@ function taxonLines(h) {
   const t = structure, n = t.ring.length, { inf, level, n_synonyms, status, source } = data;
   const date = (d) => (d ? new Date(d * 86400000).toISOString().slice(0, 10) : "");
   const lines = [];
-  const named = inf.statuses[status[h]];
-  lines.push(["rank", [inf.ranks[level[h]], named !== "Valid" && named].filter(Boolean), ""]);
-  lines.push(["authorship", field(h, 2), ""]);
-  lines.push(["published", field(h, 3), "published"]);
-  lines.push(["curator", inf.sources[source[h]] ?? "", ""]);
-  lines.push(["added", date(data.created[h]), ""]);
-  lines.push(["changed", date(data.modified[h]), ""]);
-  lines.push(["synonyms", n_synonyms[h] ? num(n_synonyms[h]) : "", ""]);
-  // its pages, one line each, by site, the ID or address they go by: WFO's
-  // (by the WFO ID); IPNI's (by the IPNI ID); and the one WFO refers to,
-  // Kew's Plants of the World Online for most (by the IPNI ID too) or a
-  // checklist's site (its address)
   const id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
-  lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
+  lines.push(["rank", inf.ranks[level[h]], ""]);
+  lines.push(["status", inf.statuses[status[h]] ?? "", ""]);
+  lines.push(["synonyms", n_synonyms[h] ? num(n_synonyms[h]) : "", ""]);
+  lines.push(["authorship", field(h, 2), ""]);
   lines.push(["IPNI", ipni, "", `https://www.ipni.org/n/${ipni}`]);
+  lines.push(["published", field(h, 3), "published"]);
+  lines.push("Record");
+  lines.push(["curator", inf.sources[source[h]] ?? "", ""]);
+  // (its page by site, the ID or address it goes by: POWO's by the IPNI ID,
+  // a checklist's by its address)
   if (page === "*" && ipni) lines.push(["POWO", ipni, "", `https://powo.science.kew.org/taxon/urn:lsid:ipni.org:names:${ipni}`]);
   else if (/^https?:\/\//.test(page)) {
     const { hostname, pathname, search } = new URL(page), site = hostname.replace(/^www\./, "");
     if (site === "powo.science.kew.org") lines.push(["POWO", pathname.split(":").pop(), "", page]);
     else lines.push(["page", `${site}${pathname}${search}`, "", page]);
   } else lines.push(["POWO", "", ""]);
+  lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
+  lines.push(["added", date(data.created[h]), ""]);
+  lines.push(["changed", date(data.modified[h]), ""]);
   lines.push("Branch");
   // its branch, by rank: the shown taxa it is in,
   // from the centre out, then it, then going out, how many taxa its clade

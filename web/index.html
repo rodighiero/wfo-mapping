@@ -219,6 +219,14 @@
        from the end of the label to the text, across the gap between them,
        on the baseline */
     #inspector .label.leader { display: flex; align-items: baseline; }
+    /* (the lines touching, as the ranks' panel's rows, and the rank reaching
+       across to its text, so that moving down the branch leaves no gap
+       unpointed at: see main.js; the text, linked, as wide as its column) */
+    #inspector-lines > .leader { padding-block: 1px; margin-block: -1px; }
+    #inspector .label.leader { padding-right: 8px; margin-right: -8px; }
+    #inspector a.leader { justify-self: stretch; }
+    #inspector .label.leader:has(+ a.pick) { cursor: pointer; }
+    #inspector .label.leader:hover + a.pick { text-decoration: underline; text-underline-offset: 2px; }
     #inspector .label.leader.main { font-weight: 500; }
     #inspector .label.leader:not(.main) { padding-left: 5px; }
     #inspector .label.leader::after {
@@ -227,8 +235,8 @@
     #inspector-lines > .leader:not(.label)::before {
       content: ""; display: inline-block; width: 0; margin-right: 4px; border-bottom: 1px dotted var(--ink-4);
     }
-    /* (the taxon itself, in its branch, unlinked) */
-    #inspector .self { font-weight: 600; color: var(--ink); }
+    /* (the taxon itself, in its branch, unlinked, underlined as selected) */
+    #inspector .self { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
     /* a share as a bar, in its color over a faint track as long as the
        whole, the share after it, in a column as wide for every bar, so that
        their tracks are as long */
@@ -246,6 +254,10 @@
     /* its IDs are links, underlined, to follow, each on one line, cut short
        with an ellipsis */
     #inspector a { color: var(--ink); justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* those to a taxon, to select it, as the ranks: underlined only when
+       pointed at */
+    #inspector a.pick { text-decoration: none; }
+    #inspector a.pick:hover { text-decoration: underline; text-underline-offset: 2px; }
     /* the ranks, in their panel among the settings: one per line, in rank order
        from the top down (kingdom first), the main ranks
        flush and medium, the others indented under the one before, a little
@@ -265,7 +277,7 @@
     #ranks li.hidden { color: var(--ink-3); }
     #ranks:not(.locked) li:not(.hidden):hover .name, #ranks li.selected:not(.hidden) .name { text-decoration: underline; text-underline-offset: 2px; }
     #ranks li.hidden { cursor: default; }
-    /* (while something is selected, or just unselected, the other ranks wait: see main.js) */
+    /* (while something is just unselected, the ranks wait: see main.js) */
     #ranks.locked li:not(.selected) { cursor: default; }
   </style>
 </head>

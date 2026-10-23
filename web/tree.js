@@ -432,10 +432,10 @@ const COLOR_WIDTH = 1.5;
 // start no further in than the ring `inner`. `drawn`, the tree as drawn
 // (see treeBranches): which items are open and where each one's line is.
 // What stands out (see pointAt) is stroked over the rest, hoverWidth wide:
-// the item `hovered` (null: none), its line and those of the items it is in
-// and, on each one's ring, the arc from that line to the next one out; with
-// `arc` (by its arc), its own arc too and its children's lines, one level
-// out; nothing else it holds, unless `clade` (a bundle selected, null:
+// the item `hovered` (null: none), its line and its own arc, over its
+// children's lines, and the lines of the items it is in and, on each one's
+// ring, the arc from that line to the next one out; nothing else it holds,
+// unless `clade` (a bundle selected, null:
 // none), all the lines and arcs drawn inside that item, as the zoom opens
 // it (a run's, open, on its node's ring). Or the rank `near` (see rankRings; null: none), the
 // lines of its taxa, each from its parent's ring to its own (in a bundle,
@@ -445,7 +445,7 @@ const COLOR_WIDTH = 1.5;
 // X and Y; `lines`, each { h: its item, bundle: whether it stands for more
 // than h's own line, x0, y0, x1, y1 }, and `arcs`, each { h, r,
 // a0, a1 }, in screen px (the angles as on screen, the view's turn added).
-export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, arc, near, clade = null) {
+export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, near, clade = null) {
   const n = t.ring.length, paths = new Map(), highlights = new Map();
   const hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
   const open = (h) => drawn.openAt[h] < drawn.p, { line } = drawn.flow;
@@ -461,8 +461,8 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
   for (const [ring, from, to, h] of arcs) {
     const r = radii[ring] * R;
     const ofRank = near && t.rank[h] === near.k;
-    if (addArc(into((arc && h === hovered) || ofRank || inside(h) ? highlights : paths, colorFor(h)), win, r, from, to)) {
-      hits.arcs.push({ h, arc: true, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
+    if (addArc(into(h === hovered || ofRank || inside(h) ? highlights : paths, colorFor(h)), win, r, from, to)) {
+      hits.arcs.push({ h, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
     }
   }
   for (const [a, from, to, h] of lines) {
@@ -470,7 +470,7 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
     const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
     const color = colorFor(h);
-    const p = into(lineage.has(h) || (arc && parentNode(t, h) === hovered) || inside(h) ? highlights : paths, color);
+    const p = into(lineage.has(h) || inside(h) ? highlights : paths, color);
     win.moveTo(p, r0, a);
     win.lineTo(p, r1, a);
     if (near && near.to[h] !== RANK_NONE) {
@@ -549,17 +549,16 @@ export function lineagePath(t, drawn, d, inner) {
 
 // The rings of the taxa on the way to item h, 1 each: its own (a node's)
 // and those of the nodes it is in, and, h not open in the tree as drawn (see
-// treeBranches), a bundle, the deepest ring its line reaches;
-// with `lines` (its arc pointed at: the lines drawn, see treeBranches), the
-// rings its children's lines end on too, or with `clade` (see drawTree),
-// those of the lines drawn inside it; none for null.
+// treeBranches), a bundle, the deepest ring its line reaches; with
+// `clade` (see drawTree) and `lines` (the lines drawn, see treeBranches),
+// those of the lines drawn inside it too; none for null.
 export function ringsOf(t, h, { openAt, p }, lines, clade = null) {
   const on = new Uint8Array(t.rings), n = t.ring.length;
   for (let g = h ?? -1; g >= 0; g = t.outer[g]) if (g < n) on[t.ring[g]] = 1;
   if (h !== null && openAt[h] >= p) on[t.maxRing[h]] = 1;
-  if (h !== null && lines) {
-    const inside = clade === null ? null : insideOf(t, clade);
-    for (const [, , to, x] of lines) if (inside ? inside(x) : parentNode(t, x) === h) on[to] = 1;
+  if (h !== null && lines && clade !== null) {
+    const inside = insideOf(t, clade);
+    for (const [, , to, x] of lines) if (inside(x)) on[to] = 1;
   }
   return on;
 }
