@@ -475,7 +475,7 @@ canvas.addEventListener("click", (e) => {
 // while dragging; each drawing looks again, see update, as zooming moves the
 // tree under a pointer that stays put); in the ranks' panel, a rank shown;
 // in the inspector, a taxon linked (the whole line, in the branch), the view
-// left where it is. What is pointed at stands out (see drawTree), and the
+// left where it is; in the search's results, a taxon in the tree. What is pointed at stands out (see drawTree), and the
 // search's field, while empty, names it, greyed (see showField). Clicking
 // it selects it: it stands out, the field holds its name, and the
 // inspector, under the field, tells all of it, its IDs linked to their
@@ -494,8 +494,9 @@ let elsewhere = null, elsewhereIn = null;
 // is (null: none)
 let quiet = null;
 // Pointing at the rows of `list` and clicking them, as at the tree, each
-// standing for the thing thingOf(event) finds there (null: none).
-function pointable(list, thingOf) {
+// standing for the thing thingOf(event) finds there (null: none); a click,
+// or the event `on`, acts on it with `act`, as a click in the tree does.
+function pointable(list, thingOf, act = toggle, on = "click") {
   const point = (thing) => {
     if (same(thing, elsewhere)) return;
     [elsewhere, elsewhereIn] = [thing, thing && list];
@@ -503,12 +504,19 @@ function pointable(list, thingOf) {
   };
   list.addEventListener("pointerover", (e) => point(thingOf(e)));
   list.addEventListener("pointerleave", () => point(null));
-  list.addEventListener("click", (e) => {
+  list.addEventListener(on, (e) => {
     const thing = thingOf(e);
     if (thing === null) return;
     e.preventDefault();
-    toggle(thing);
+    act(thing);
   });
+}
+// (what was pointed at in `list` goes as it is emptied or hidden, without a
+// pointerleave)
+function forget(list) {
+  if (elsewhereIn !== list) return;
+  elsewhere = elsewhereIn = null;
+  pointAt();
 }
 // (a rank hidden is as no rank)
 pointable(rankList, (e) => {
@@ -607,11 +615,7 @@ function pointAt() {
   shown = key;
   inspector.hidden = key === null;
   inspectorLines.replaceChildren(...(key === null ? [] : inspectorCells(rank ? rankLines(rank) : taxonLines(x))));
-  // (what was pointed at in it goes, without a pointerleave)
-  if (elsewhereIn === inspectorLines) {
-    elsewhere = elsewhereIn = null;
-    pointAt();
-  }
+  forget(inspectorLines);
 }
 
 // The inspector's cells, from what it says (see taxonLines and rankLines):
@@ -757,8 +761,7 @@ function showResults() {
     li.title = out ? "left out of the tree: its rank or major group is hidden" : [field(x, 0), field(x, 2)].filter(Boolean).join(" ");
     li.append(Object.assign(document.createElement("span"), { className: "name", textContent: field(x, 0) }),
       Object.assign(document.createElement("span"), { className: "rank", textContent: data.inf.ranks[data.level[x]] }));
-    // (on press, before the field loses focus)
-    if (!out) li.addEventListener("pointerdown", (e) => { e.preventDefault(); pick(x); });
+    if (!out) li.dataset.x = x;
     return li;
   });
   if (!items.length && names && typing && searchInput.value.trim().length >= 2) {
@@ -766,7 +769,14 @@ function showResults() {
   }
   searchList.replaceChildren(...items);
   searchList.hidden = !items.length || document.activeElement !== searchInput;
+  forget(searchList);
 }
+// Pointing at a result in the tree makes it stand out, as an inspector's
+// link does; a press picks it (on press, before the field loses focus).
+pointable(searchList, (e) => {
+  const x = e.target.closest?.("li[data-x]")?.dataset.x;
+  return x === undefined ? null : taxon(Number(x));
+}, (thing) => pick(thing.x), "pointerdown");
 // the first of `results` in the tree, from `from` on in `step`s, wrapping round (-1: none)
 function nextResult(from, step) {
   for (let k = 0; k < results.length; k++) {
@@ -799,6 +809,7 @@ searchInput.addEventListener("focus", () => {
 });
 searchInput.addEventListener("blur", () => {
   searchList.hidden = true;
+  forget(searchList);
   if (typing && selected !== null) {
     typing = false;
     showField();

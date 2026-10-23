@@ -16,7 +16,8 @@
 // drawn, freezes the tree part-way through its moves (a clock of the
 // harness's), points at lines and clicks them, pans, zooms out, flies to a
 // taxon and to a rank, then points at and clicks a line of the inspector's
-// branch and the ranks in their panel. Screenshots that differ go to the
+// branch and the ranks in their panel, and points at a search's result and
+// picks it. Screenshots that differ go to the
 // output folder with a third image marking the pixels that do. Exits 1 if
 // any step differs. The browser: $CHROME, else the first of BROWSERS found.
 
@@ -232,6 +233,12 @@ async function play(port, settings) {
   await mouse("mouseMoved", gx, gy); await sleep(250); await snap("point-other-rank");
   await mouse("mouseMoved", fx, fy); await click(fx, fy); await sleep(400); await snap("unselect-rank");
   await mouse("mouseMoved", fx + 3, fy); await sleep(250); await snap("quiet-rank");
+  // a search's result pointed at, standing out in the tree, then picked
+  await ev(`document.getElementById("search-input").focus(), 1`);
+  await send("Input.insertText", { text: "Rosa" }); await sleep(500);
+  const [rx, ry] = await centre(`[...document.querySelectorAll("#search-results li")].find((l) => !l.classList.contains("out") && !l.classList.contains("empty"))`);
+  await mouse("mouseMoved", rx, ry); await sleep(250); await snap("point-result");
+  await click(rx, ry); await sleep(400); await snap("pick-result");
   close();
   return { steps, errors };
 }
