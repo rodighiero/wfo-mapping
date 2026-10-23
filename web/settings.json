@@ -8,12 +8,12 @@
   "gapShare": 0,
   "showTree": true,
   "showRanks": true,
-  "ringOpacity": 0.1,
+  "ringOpacity": 0.2,
   "markOpacity": 0.4,
   "hiddenRanks": [],
   "showRoot": true,
   "hiddenGroups": [],
-  "colors": "none",
+  "colors": "groups",
   "majority": 0.5,
   "night": false
 }

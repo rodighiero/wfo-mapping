@@ -14,10 +14,11 @@
 // the variant's colors and theme, served by the harness, and its saves are
 // swallowed: no settings file is written. The scenario zooms where lines are
 // drawn, freezes the tree part-way through its moves (a clock of the
-// harness's), points at lines and clicks them, pans, zooms out, and flies to
-// a taxon and to a rank. Screenshots that differ go to the output folder
-// with a third image marking the pixels that do. Exits 1 if any step
-// differs. The browser: $CHROME, else the first of BROWSERS found.
+// harness's), points at lines and clicks them, pans, zooms out, flies to a
+// taxon and to a rank, then points at and clicks a line of the inspector's
+// branch and the ranks in their panel. Screenshots that differ go to the
+// output folder with a third image marking the pixels that do. Exits 1 if
+// any step differs. The browser: $CHROME, else the first of BROWSERS found.
 
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -205,6 +206,29 @@ async function play(port, settings) {
   await ev(`document.getElementById("search-input").focus(), 1`);
   await send("Input.insertText", { text: "Sphagnum palustre" }); await sleep(500); await key("Enter"); await sleep(400);
   await ev(`document.getElementById("locate").click(), 1`); await sleep(2600); await snap("fly-to-moss");
+  // the panels, pointed at and clicked as the tree is: the moss's branch, a
+  // line of it pointed at and picked; then the ranks', a rank pointed at,
+  // selected, another pointed at, the first clicked again, unselecting, and
+  // the pointer moved along its row, which stays quiet
+  const centre = async (find) => {
+    const box = await ev(`(() => { const e = ${find}; if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + Math.min(20, b.width / 2), b.top + b.height / 2]; })()`);
+    if (!box) throw new Error(`nothing to point at: ${find}`);
+    return box;
+  };
+  const branchLine = (rank) => `[...document.querySelectorAll("#inspector .line[data-x]")].find((l) => l.querySelector(".label").textContent === "${rank}")?.querySelector(".label")`;
+  const [bx, by] = await centre(branchLine("genus"));
+  await mouse("mouseMoved", bx, by); await sleep(250); await snap("point-branch");
+  await click(bx, by); await sleep(400); await snap("pick-from-branch");
+  await key("Escape"); await sleep(200);
+  await ev(`(() => { const panel = document.getElementById("ranks").closest(".panel"); if (panel.classList.contains("folded")) panel.querySelector("header").click(); return 1; })()`);
+  await sleep(600);
+  const rankRow = (rank) => `document.querySelector('#ranks li[data-rank="${rank}"] .name')`;
+  const [fx, fy] = await centre(rankRow("family")), [gx, gy] = await centre(rankRow("genus"));
+  await mouse("mouseMoved", fx, fy); await sleep(250); await snap("point-rank");
+  await click(fx, fy); await sleep(400); await snap("select-rank");
+  await mouse("mouseMoved", gx, gy); await sleep(250); await snap("point-other-rank");
+  await mouse("mouseMoved", fx, fy); await click(fx, fy); await sleep(400); await snap("unselect-rank");
+  await mouse("mouseMoved", fx + 3, fy); await sleep(250); await snap("quiet-rank");
   close();
   return { steps, errors };
 }
