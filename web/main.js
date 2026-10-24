@@ -11,9 +11,10 @@
 // gap of room at its end: clades without the room for lines of their own
 // share one, in bundles that zooming in splits, the largest first, each
 // opening narrowing the rest, so that no clade keeps room it does not draw
-// in (see treeOrder and treeFlow); zooming magnifies the tree, and once it
-// stops for a moment the tree flows again for the new zoom, the taxon under
-// the pointer kept in place (see zoomAt). Gaps keep the major groups apart (see
+// in (see treeOrder and treeFlow); zooming in magnifies the tree, and once
+// it stops for a moment the tree flows again for the new zoom, while zooming
+// out it flows again at once, the taxon under the pointer kept in place
+// either way (see zoomAt). Gaps keep the major groups apart (see
 // treeLayout). Most parameters in `settings`
 // can be changed from the settings' panels on the left (which ranks are
 // hidden, only in web/settings.json); each change redraws the page.
@@ -401,10 +402,14 @@ window.addEventListener("resize", update);
 // pointing at it names what is there (see pointAt). Chrome and Firefox report a pinch as a wheel event with
 // ctrlKey set; Safari sends its own gesture events, so while one is under way
 // its wheel events are ignored to keep from zooming twice.
-// Zooming magnifies the tree as it flows; once the zoom has stayed put for
-// FLOW_DELAY, the tree flows again for it, moving there over MOVE_TIME (see
-// treeMove), the taxon under the pointer where the zoom ended kept in place,
-// or, all the way out, turning back upright. All the way out, it flows for 1× at once.
+// Zooming in magnifies the tree as it flows; once the zoom has stayed put
+// for FLOW_DELAY, the tree flows again for it, moving there over MOVE_TIME
+// (see treeMove), the taxon under the pointer where the zoom ended kept in
+// place. Zooming out, the tree flows again at once, at every step, for the
+// zoom it is at, its lines merging into bundles, the taxon under the pointer
+// kept in place: a flow kept from deeper would draw far more lines than the
+// window shows (each drawn, the window holding all of the tree). All the
+// way out, once the zoom has stayed put, it turns back upright.
 const FLOW_DELAY = 400;   // ms
 let flowTimer;
 // The deepest zoom: twice the one where the last taxon gets a line of its
@@ -420,6 +425,8 @@ function zoomAt(px, py, factor) {
   view.y = py - (py - view.y) * (k / view.k);
   view.k = k;
   if (k === 1) view.x = view.y = 0;
+  // (out from the zoom the tree flows for: at once, as the tree is drawn now)
+  if (k < flowZoom) [anchor, flowZoom] = [anchorAt(px, py), k];
   clearTimeout(flowTimer);
   flowTimer = setTimeout(() => {
     // (all the way out, the tree turns back upright, as it was at first)
