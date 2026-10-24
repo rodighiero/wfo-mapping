@@ -245,6 +245,35 @@ async function play(port, settings) {
   const [rx, ry] = await centre(`[...document.querySelectorAll("#search-results li")].find((l) => !l.classList.contains("out") && !l.classList.contains("empty"))`);
   await hover(rx, ry, "point-result");
   await press(rx, ry, "pick-result");
+  // a taxon picked in the search, drawn in a bundle: a click on the bundle
+  // unselects it. Where the bundle is: among the pixels the taxon, selected,
+  // makes stand out (turning opaque), the one where pointing names the
+  // deepest of its branch.
+  await key("Escape"); await mouse("mouseMoved", 60, 40); await sleep(300);
+  await ev(`(() => { const c = document.getElementById("tree"); window.__before = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; return 1; })()`);
+  await search("Sphagnum palustre"); await key("Enter"); await sleep(600);
+  const branch = await ev(`[...document.querySelectorAll("#inspector .line")].map((l) => l.lastElementChild.textContent)`);
+  const marked = await ev(`(() => {
+    const c = document.getElementById("tree"), d = devicePixelRatio, now = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, all = [];
+    for (let i = 0; i < now.length; i += 4) {
+      // (the lines standing out drawn opaque, the rings marked faint)
+      if (now[i + 3] < 200 || __before[i + 3] >= 200) continue;
+      const x = (i / 4) % c.width / d, y = Math.floor(i / 4 / c.width) / d;
+      if (x > 190 && x < 1080) all.push([x, y]);
+    }
+    return all.filter((_, k) => k % Math.max(1, Math.floor(all.length / 60)) === 0);
+  })()`);
+  await key("Escape"); await sleep(300);
+  let line = null, deepest = -1;
+  for (const [x, y] of marked) {
+    await mouse("mouseMoved", x, y); await sleep(30);
+    const at = branch.indexOf(await ev(`document.getElementById("search-input").placeholder`));
+    if (at > deepest) [line, deepest] = [[x, y], at];
+  }
+  if (!line) throw new Error(`no line of Sphagnum palustre's branch among ${marked.length} points`);
+  await mouse("mouseMoved", 60, 40);
+  await search("Sphagnum palustre"); await key("Enter"); await sleep(600);
+  await mouse("mouseMoved", ...line); await press(...line, "unselect-in-tree");
   close();
   return { steps, errors };
 }
