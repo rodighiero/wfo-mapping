@@ -40,7 +40,7 @@ import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "./data.js";
 import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
-import { MAIN_RANKS, MOVE_TIME, innerRing, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
+import { MAIN_RANKS, MOVE_TIME, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
 import { buildControls } from "./panels.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
@@ -952,7 +952,10 @@ function flyTo(thing) {
 // A box, in R at 1×, round points of the tree added to it (see boxAdd).
 const newBox = () => ({ x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
 function boxAdd(b, X, Y) {
-  [b.x0, b.y0, b.x1, b.y1] = [Math.min(b.x0, X), Math.min(b.y0, Y), Math.max(b.x1, X), Math.max(b.y1, Y)];
+  if (X < b.x0) b.x0 = X;
+  if (X > b.x1) b.x1 = X;
+  if (Y < b.y0) b.y0 = Y;
+  if (Y > b.y1) b.y1 = Y;
 }
 // (and the arc at radius r from angle a to b, its furthest out up, right,
 // down or left, those it takes in)
@@ -1004,8 +1007,11 @@ function pathBox(layout, x, A, radii, clade = false) {
 // shown) with the first p items open (see treeFlow), from the tree's centre:
 // the line drawn for each, its own or its bundle's (see drawnIn), from the
 // ring it starts from (no further in than the inner one, see innerRing) to
-// its own, and over its children the arc of one open. Each flow worked out
-// once (see flowAt).
+// its own, and over its children the arc of one open. The taxa drawn as one
+// line, in a row, taken in at once: on a line, the box goes round its ends,
+// the furthest in and out (those inside an item closed all drawn as it, the
+// items in one closed being closed too: see treeOrder). Each flow worked
+// out once (see flowAt).
 function rankBox(layout, r, radii) {
   const t = structure, { openAt } = layout, inner = innerRing();
   const boxes = new Map();
@@ -1013,16 +1019,32 @@ function rankBox(layout, r, radii) {
     if (boxes.has(p)) return boxes.get(p);
     const flow = flowAt(layout, p);
     const drawn = { openAt, p, flow }, b = newBox(), turn = view.rot;
+    // the line drawn for the taxa in a row (-1: none yet), its angle,
+    // whether a taxon is inside it if closed (null: open), and how far in and
+    // out they reach
+    let h = -1, a = 0, inside = null, r0 = Infinity, r1 = -Infinity;
+    const line = () => {
+      if (h < 0) return;
+      boxAdd(b, r0 * Math.sin(a), -r0 * Math.cos(a));
+      boxAdd(b, r1 * Math.sin(a), -r1 * Math.cos(a));
+    };
     for (const i of t.atRank[r]) {
-      const h = drawnIn(openAt, p, i), a = drawnAngle(drawn, h) + turn, r1 = radii[t.ring[i]], r0 = radii[Math.max(t.from[i], inner)];
-      for (const rr of [r0, r1]) boxAdd(b, rr * Math.sin(a), -rr * Math.cos(a));
+      const g = inside?.(i) ? h : drawnIn(openAt, p, i);
+      if (g !== h) {
+        line();
+        [h, a, r0, r1] = [g, drawnAngle(drawn, g) + turn, Infinity, -Infinity];
+        inside = openAt[g] >= p ? insideOf(t, g) : null;
+      }
+      r0 = Math.min(r0, radii[Math.max(t.from[i], inner)]);
+      r1 = Math.max(r1, radii[t.ring[i]]);
       // (a node's own edges are its line: its halves' first and last, see treeFlow)
-      if (h === i && openAt[i] < p) {
+      if (g === i && openAt[i] < p) {
         const lo = t.lo[i], hi = t.hi[i] >= 0 ? t.hi[i] : lo;
         const first = openAt[lo] < p ? flow.edge0[lo] : flow.mid[lo], last = openAt[hi] < p ? flow.edge1[hi] : flow.mid[hi];
-        boxArc(b, r1, first + turn, last + turn, 0, 0);
+        boxArc(b, radii[t.ring[i]], first + turn, last + turn, 0, 0);
       }
     }
+    line();
     boxes.set(p, b);
     return b;
   };
@@ -1060,27 +1082,35 @@ const drawnAngleOf = (x) => drawnAngle(kept, drawnHit(x).h);
 
 // The line or arc of the last drawing (see drawTree) nearest (x, y), in
 // screen px, if within HOVER_REACH of it or half a line gap, whichever is
-// further: the line gap keeps lines that far apart (null: none; never the
-// root, which has neither).
+// further: the line gap keeps lines that far apart; as a hit, { h: its
+// item, bundle: whether a bundle's line } (as drawnHit's; null: none; never
+// the root, which has neither).
 function treeAt(x, y) {
   if (!treeHits) return null;
+  const { lines, arcs } = treeHits;
   let best = null, least = Math.max(HOVER_REACH, settings.lineGap / 2);
   // (the lines' distances compared squared)
   let least2 = least * least;
-  for (const hit of treeHits.lines) {
-    const dx = hit.x1 - hit.x0, dy = hit.y1 - hit.y0, length2 = dx * dx + dy * dy;
+  for (let j = 0; j < lines.length; j += 6) {
+    const x0 = lines[j + 2], y0 = lines[j + 3], dx = lines[j + 4] - x0, dy = lines[j + 5] - y0, length2 = dx * dx + dy * dy;
     // the nearest point of the line, f of the way along it
-    const f = length2 > 0 ? Math.max(0, Math.min(1, ((x - hit.x0) * dx + (y - hit.y0) * dy) / length2)) : 0;
-    const ex = x - hit.x0 - f * dx, ey = y - hit.y0 - f * dy, d2 = ex * ex + ey * ey;
-    if (d2 < least2) [best, least2] = [hit, d2];
+    const f = length2 > 0 ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / length2)) : 0;
+    const ex = x - x0 - f * dx, ey = y - y0 - f * dy, d2 = ex * ex + ey * ey;
+    if (d2 < least2) {
+      best = { h: lines[j], bundle: lines[j + 1] === 1 };
+      least2 = d2;
+    }
   }
   least = Math.min(least, Math.sqrt(least2));
   // an arc only beside it, at its angles: from the centre, the angle as the
   // layout's (clockwise from the top)
   const ax = x - treeHits.X, ay = y - treeHits.Y, r = Math.hypot(ax, ay), a = Math.atan2(ax, -ay);
-  for (const hit of treeHits.arcs) {
-    const d = Math.abs(r - hit.r);
-    if (d < least && turnFrom(a, hit.a0) <= hit.a1 - hit.a0) [best, least] = [hit, d];
+  for (let j = 0; j < arcs.length; j += 4) {
+    const d = Math.abs(r - arcs[j + 1]);
+    if (d < least && turnFrom(a, arcs[j + 2]) <= arcs[j + 3] - arcs[j + 2]) {
+      best = { h: arcs[j], bundle: false };
+      least = d;
+    }
   }
   return best;
 }

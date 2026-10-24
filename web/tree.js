@@ -383,8 +383,10 @@ function treeLayout(t, share, tips) {
 // grouping, gives way to its halves. Only items that `seen(from ring, to
 // ring, start, end)` says may show are walked into, so a deep zoom walks
 // little more than what is on screen.
-// lines: [angle, from ring, to ring, item]; arcs: [ring, from angle, to
-// angle, item].
+// lines: each line's angle, from ring, to ring and item, one line's four
+// after another's; arcs: each arc's ring, from angle, to angle and item,
+// likewise (in one array each, not one per line, as a zoomed-out tree draws
+// hundreds of thousands every frame).
 export function treeBranches(t, { openAt, p, flow: { a0, a1, mid, line, ready } }, seen) {
   const n = t.ring.length, lines = [], arcs = [];
   // the arc's extent, [first, last], over a line at angle a too
@@ -402,20 +404,20 @@ export function treeBranches(t, { openAt, p, flow: { a0, a1, mid, line, ready } 
     ready?.(h);
     const from = t.from[h], to = t.maxRing[h];
     if (openAt[h] >= p) {
-      lines.push([mid[h], from, to, h]);
+      lines.push(mid[h], from, to, h);
       reach(ext, mid[h]);
     } else if (h >= n) {
       // off screen, the run's middle stands in for its halves' lines in the arc
       if (seen(from, to, a0[h], a1[h])) halves(h, ext);
       else reach(ext, mid[h]);
     } else {
-      lines.push([line[h], from, t.ring[h], h]);
+      lines.push(line[h], from, t.ring[h], h);
       reach(ext, line[h]);
       if (!seen(t.ring[h], to, a0[h], a1[h])) return;
       const own = [line[h], line[h]];
       halves(h, own);
       // (none over a single line: one shorter than rounding, 1e-12 rad, is)
-      if (own[1] - own[0] > 1e-12) arcs.push([t.ring[h], own[0], own[1], h]);
+      if (own[1] - own[0] > 1e-12) arcs.push(t.ring[h], own[0], own[1], h);
     }
   };
   // the root, always open, has no line, and its arc, at the centre, is none
@@ -442,9 +444,10 @@ const COLOR_WIDTH = 1.5;
 // that stretch of the bundle's line, for the first one in it), and their
 // arcs.
 // Returns what it drew, for pointing at (see treeAt): the centre on screen,
-// X and Y; `lines`, each { h: its item, bundle: whether it stands for more
-// than h's own line, x0, y0, x1, y1 }, and `arcs`, each { h, r,
-// a0, a1 }, in screen px (the angles as on screen, the view's turn added).
+// X and Y; `lines`, each line's item, whether it is a bundle, standing for
+// more than its item's own line (1, else 0), and its ends x0, y0, x1, y1,
+// one line's six after another's; and `arcs`, each arc's item, r, a0 and a1,
+// likewise; in screen px (the angles as on screen, the view's turn added).
 export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win, inner, hovered, near, clade = null) {
   const n = t.ring.length, paths = new Map(), highlights = new Map();
   const hits = { X: win.X, Y: win.Y, lines: [], arcs: [] };
@@ -454,36 +457,32 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
   const inside = clade === null ? () => false : insideOf(t, clade);
   const colorFor = (h) => (colorOf ? colorOf(h) : theme.ink);
   const into = (stroke, color) => {
-    if (!stroke.has(color)) stroke.set(color, new Path2D());
-    return stroke.get(color);
+    let path = stroke.get(color);
+    if (!path) stroke.set(color, (path = new Path2D()));
+    return path;
   };
   // (the root's, at the centre, is none)
-  for (const [ring, from, to, h] of arcs) {
-    const r = radii[ring] * R;
+  for (let j = 0; j < arcs.length; j += 4) {
+    const ring = arcs[j], from = arcs[j + 1], to = arcs[j + 2], h = arcs[j + 3], r = radii[ring] * R;
     const ofRank = near && t.rank[h] === near.k;
     if (addArc(into(h === hovered || ofRank || inside(h) ? highlights : paths, colorFor(h)), win, r, from, to)) {
-      hits.arcs.push({ h, r: win.k * r, a0: from + win.rot, a1: to + win.rot });
+      hits.arcs.push(h, win.k * r, from + win.rot, to + win.rot);
     }
   }
-  for (const [a, from, to, h] of lines) {
+  for (let j = 0; j < lines.length; j += 4) {
+    const a = lines[j], from = lines[j + 1], to = lines[j + 2], h = lines[j + 3];
     if (to <= inner || !win.spans(a, a)) continue;
     const r0 = Math.max(radii[Math.max(from, inner)] * R, win.rMin), r1 = Math.min(radii[to] * R, win.rMax);
     if (r0 > r1) continue;
-    const color = colorFor(h);
-    const p = into(lineage.has(h) || inside(h) ? highlights : paths, color);
-    win.moveTo(p, r0, a);
-    win.lineTo(p, r1, a);
+    const color = colorFor(h), s = Math.sin(a + win.rot), c = Math.cos(a + win.rot);
+    win.radial(into(lineage.has(h) || inside(h) ? highlights : paths, color), r0, r1, s, c);
     if (near && near.to[h] !== RANK_NONE) {
       const s0 = Math.max(r0, radii[near.from[h]] * R), s1 = Math.min(r1, radii[near.to[h]] * R);
-      if (s0 < s1) {
-        const q = into(highlights, color);
-        win.moveTo(q, s0, a);
-        win.lineTo(q, s1, a);
-      }
+      if (s0 < s1) win.radial(into(highlights, color), s0, s1, s, c);
     }
-    const sa = win.k * Math.sin(a + win.rot), ca = win.k * Math.cos(a + win.rot);
+    const sa = win.k * s, ca = win.k * c;
     const bundle = !open(h) && bundled(t, h);
-    hits.lines.push({ h, bundle, x0: win.X + r0 * sa, y0: win.Y - r0 * ca, x1: win.X + r1 * sa, y1: win.Y - r1 * ca });
+    hits.lines.push(h, bundle ? 1 : 0, win.X + r0 * sa, win.Y - r0 * ca, win.X + r1 * sa, win.Y - r1 * ca);
   }
   // the lineage's arcs (see lineagePath), each node's on its ring from its line
   // to the next one out, from the hovered line in: from the flow rather
@@ -558,7 +557,7 @@ export function ringsOf(t, h, { openAt, p }, lines, clade = null) {
   if (h !== null && openAt[h] >= p) on[t.maxRing[h]] = 1;
   if (h !== null && clade !== null && lines) {
     const inside = insideOf(t, clade);
-    for (const [, , to, x] of lines) if (inside(x)) on[to] = 1;
+    for (let j = 0; j < lines.length; j += 4) if (inside(lines[j + 3])) on[lines[j + 2]] = 1;
   }
   return on;
 }
@@ -566,7 +565,7 @@ export function ringsOf(t, h, { openAt, p }, lines, clade = null) {
 // (each item, then its halves' items), at s's place or after it, before the
 // first place past the items s holds. The order worked out once per tree,
 // kept on it: `first`, each item's place; `end`, the place past its items.
-function insideOf(t, s) {
+export function insideOf(t, s) {
   if (!t.depthFirst) {
     const items = t.lo.length, first = new Int32Array(items), end = new Int32Array(items), order = new Int32Array(items);
     const stack = [0];
@@ -789,7 +788,11 @@ export function treeFlow(t, { order, openAt, forced, room: { weight } }, p, into
 // innerRing) it counts where they meet, the centre, is in the window. ringR: each ring's radius on
 // screen, in px.
 export function onScreen(t, hits, w, h, inner, ringR) {
-  const counts = new Uint32Array(t.atRank.length), n = t.ring.length, seen = new Set();
+  const counts = new Uint32Array(t.atRank.length), n = t.ring.length;
+  // (each taxon counted once: marked with this count's stamp, the marks
+  // kept on the tree for the next)
+  t.counted ??= { stamp: 0, at: new Uint32Array(n) };
+  const stamp = ++t.counted.stamp, counted = t.counted.at;
   const inside = (x, y) => x >= 0 && x <= w && y >= 0 && y <= h;
   // a line: clipped to the window, f from 0 to 1 along it, by each side's
   // bounds in turn (Liang–Barsky)
@@ -801,20 +804,23 @@ export function onScreen(t, hits, w, h, inner, ringR) {
     if (p < 0) f0 = Math.max(f0, f); else f1 = Math.min(f1, f);
     return true;
   };
-  const lineIn = ({ x0, y0, x1, y1 }) => {
+  // (line j of hits.lines, arc j of hits.arcs: their first numbers' places)
+  const { X, Y, lines, arcs } = hits;
+  const lineIn = (j) => {
+    const x0 = lines[j + 2], y0 = lines[j + 3], x1 = lines[j + 4], y1 = lines[j + 5];
     f0 = 0;
     f1 = 1;
     return bound(x0 - x1, x0) && bound(x1 - x0, w - x0) && bound(y0 - y1, y0) && bound(y1 - y0, h - y0) && f0 <= f1;
   };
   // an arc: an end in the window, or a crossing of a side at its angles
-  const { X, Y } = hits;
   const on = (a, a0, a1) => turnFrom(a, a0) <= a1 - a0;
   // sides x = c (the angle's sine (c - X) / r) and y = c (its cosine (Y - c) / r)
   const sides = [[0, true], [w, true], [0, false], [h, false]];
   // whether the arc's point at angle a, on the side, is at its angles and in the window
   const crosses = (r, a, a0, a1, c, vertical) =>
     on(a, a0, a1) && (vertical ? inside(c, Y - r * Math.cos(a)) : inside(X + r * Math.sin(a), c));
-  const arcIn = ({ r, a0, a1 }) => {
+  const arcIn = (j) => {
+    const r = arcs[j + 1], a0 = arcs[j + 2], a1 = arcs[j + 3];
     if (inside(X + r * Math.sin(a0), Y - r * Math.cos(a0))) return true;
     if (inside(X + r * Math.sin(a1), Y - r * Math.cos(a1))) return true;
     for (const [c, vertical] of sides) {
@@ -825,10 +831,10 @@ export function onScreen(t, hits, w, h, inner, ringR) {
     }
     return false;
   };
-  const add = (hit, isIn) => {
-    if (hit.h < n && !seen.has(hit.h) && isIn(hit)) {
-      seen.add(hit.h);
-      counts[t.rank[hit.h]]++;
+  const add = (x, isIn, j) => {
+    if (x < n && counted[x] !== stamp && isIn(j)) {
+      counted[x] = stamp;
+      counts[t.rank[x]]++;
     }
   };
   // the taxa bundle x holds: a node's clade, or a run's children's,
@@ -846,10 +852,9 @@ export function onScreen(t, hits, w, h, inner, ringR) {
   // (theirs starting no further in than it, out from the ring it starts from
   // or the first, and ending no further out than its deepest ring), tallied
   // per rank once per tree
-  const holds = (hit) => {
-    if (!lineIn(hit)) return;
-    const { h: x, x0, y0, x1, y1 } = hit;
-    const r0 = Math.hypot(x0 - X, y0 - Y), r1 = Math.hypot(x1 - X, y1 - Y);
+  const holds = (j) => {
+    if (!lineIn(j)) return;
+    const x = lines[j], r0 = Math.hypot(lines[j + 2] - X, lines[j + 3] - Y), r1 = Math.hypot(lines[j + 4] - X, lines[j + 5] - Y);
     // (a hair of slack for rounding, a ring on the window's edge counted)
     const ra = r0 + f0 * (r1 - r0) - 1e-6, rb = r0 + f1 * (r1 - r0) + 1e-6;
     if (ra <= ringR[Math.max(t.from[x], inner)] && rb >= ringR[t.maxRing[x]]) {
@@ -867,11 +872,11 @@ export function onScreen(t, hits, w, h, inner, ringR) {
       });
     }
   };
-  for (const hit of hits.lines) {
-    if (hit.bundle) holds(hit);
-    else add(hit, lineIn);
+  for (let j = 0; j < lines.length; j += 6) {
+    if (lines[j + 1]) holds(j);
+    else add(lines[j], lineIn, j);
   }
-  for (const hit of hits.arcs) add(hit, arcIn);
+  for (let j = 0; j < arcs.length; j += 4) add(arcs[j], arcIn, j);
   if (inner === 0 && inside(X, Y)) counts[t.rank[0]]++;
   return counts;
 }
@@ -947,8 +952,10 @@ export const view = { k: 1, x: 0, y: 0, rot: 0 };
 // centre, at those angles, meets the window. `moveTo(path, r, a)` and
 // `lineTo(path, r, a)`: to where r from the centre at angle a is on screen,
 // in screen px: X + k r sin(a + rot), Y - k r cos(a + rot), (X, Y) the
-// centre on screen, k the zoom and rot the view's turn. Angles are the
-// tree's, the turn left out. The tree is drawn from these points, worked out in double
+// centre on screen, k the zoom and rot the view's turn; `radial(path, r0,
+// r1, s, c)`: the line from r0 to r1 out, s and c the sine and cosine of
+// a + rot, worked out once for both ends. Angles are the tree's, the turn
+// left out. The tree is drawn from these points, worked out in double
 // precision and all near the screen, so it stays exact at any zoom: world px
 // scaled by the canvas would lose precision deep in a zoom in browsers that
 // draw in single precision.
@@ -972,6 +979,8 @@ export function viewWindow(w, h, cx, cy) {
   }
   const fromMin = (a) => turnFrom(a, aMin);
   const spans = (start, end) => {
+    // (the whole turn in the window: every angle)
+    if (aSpan >= TURN) return true;
     const s = fromMin(start);
     return s <= aSpan || s + (end - start) >= TURN;
   };
@@ -986,7 +995,11 @@ export function viewWindow(w, h, cx, cy) {
   const k = view.k, X = k * cx + view.x, Y = k * cy + view.y, rot = view.rot;
   const moveTo = (path, r, a) => path.moveTo(X + k * r * Math.sin(a + rot), Y - k * r * Math.cos(a + rot));
   const lineTo = (path, r, a) => path.lineTo(X + k * r * Math.sin(a + rot), Y - k * r * Math.cos(a + rot));
-  return { rMin, rMax, spans, clip, meets, moveTo, lineTo, k, X, Y, rot };
+  const radial = (path, r0, r1, s, c) => {
+    path.moveTo(X + k * r0 * s, Y - k * r0 * c);
+    path.lineTo(X + k * r1 * s, Y - k * r1 * c);
+  };
+  return { rMin, rMax, spans, clip, meets, moveTo, lineTo, radial, k, X, Y, rot };
 }
 // The angle in the tree of drawn item h in `layout` (see layoutOf; or as
 // drawn while the tree moves, see treeMove): of its line, a taxon open, or
