@@ -188,7 +188,7 @@
     #search li { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
     #search li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #search li .rank { flex: none; color: var(--ink-3); }
-    #search li.active .name, #search li:not(.out, .empty):hover .name { text-decoration: underline; text-underline-offset: 2px; }
+    #search li.active .name, #search li.pointed .name { text-decoration: underline; text-underline-offset: 2px; }
     #search li.out, #search li.empty { color: var(--ink-3); cursor: default; }
     /* what is selected, under the field (main.js fills it), one line per
        detail, its label in grey before it, every line wrapping within the
@@ -221,7 +221,6 @@
        from the end of the label to the text, across the gap between them,
        on the baseline */
     #inspector .label.leader { display: flex; align-items: baseline; }
-    #inspector .line[data-x] { cursor: pointer; }
     #inspector .label.leader.main { font-weight: 500; }
     #inspector .label.leader:not(.main) { padding-left: 5px; }
     #inspector .label.leader::after {
@@ -250,7 +249,8 @@
     /* those to a taxon, to select it, as the ranks: underlined only when
        pointed at */
     #inspector a.pick { text-decoration: none; }
-    #inspector a.pick:hover, #inspector .line[data-x]:hover a.pick { text-decoration: underline; text-underline-offset: 2px; }
+    #inspector a.pick.pointed, #inspector .line.pointed a.pick { text-decoration: underline; text-underline-offset: 2px; }
+    #inspector .line[data-x] { cursor: pointer; }
     /* the ranks, in their panel among the settings: one per line, in rank order
        from the top down (kingdom first), the main ranks
        flush and medium, the others indented under the one before, a little

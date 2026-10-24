@@ -474,61 +474,61 @@ canvas.addEventListener("click", (e) => {
 // the line or arc nearest the pointer (see treeAt) stands for its item (not
 // while dragging; each drawing looks again, see update, as zooming moves the
 // tree under a pointer that stays put); in the ranks' panel, a rank shown;
-// in the inspector, a taxon linked (the whole line, in the branch), the view
-// left where it is; in the search's results, a taxon in the tree. What is pointed at stands out (see drawTree), and the
-// search's field, while empty, names it, greyed (see showField). Clicking
-// it selects it: it stands out, the field holds its name, and the
-// inspector, under the field, tells all of it, its IDs linked to their
-// pages; until it is clicked again, or nothing in the tree is, a
-// double-click, Escape or the cross beside the field. While something is
-// selected, what else is pointed at stands out in its place (the field and
-// the inspector still telling what is selected), and clicking it selects
-// it instead, as does picking a taxon in the search (see pick).
+// in the inspector, a taxon linked (the whole line, for one linked to a
+// single taxon), the view left where it is; in the search's results, a
+// taxon in the tree. What is pointed at stands out (see drawTree), its row
+// underlined in its list, and the search's field, while empty, names it,
+// greyed (see showField). Clicking it selects it: it stands out, the field
+// holds its name, and the inspector, under the field, tells all of it, its
+// IDs linked to their pages; until it is clicked again (in the tree, what
+// is drawn for it), or nothing in the tree is, a double-click, Escape or
+// the cross beside the field. While something is selected, what else is
+// pointed at stands out in its place (the field and the inspector still
+// telling what is selected), and clicking it selects it instead; a search's
+// result, picked, is selected, never unselected (see pick).
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
 let pointer = null;   // where the pointer is over the canvas, in screen px (null: off it, or dragging)
 let shown = null;     // what the inspector shows, as a key: kept while it does not change (null: nothing)
-// what is pointed at in a list, the ranks' panel or the inspector, as
-// `selected`, and that list (null: none)
-let elsewhere = null, elsewhereIn = null;
+// what is pointed at in a list (the ranks' panel, the inspector, the
+// search's results), as `selected`, and its row there (null: none), which
+// goes once its row has (emptied, rebuilt or hidden: see pointAt); and the
+// row marked as pointed at (null: none)
+let elsewhere = null, elsewhereRow = null, marked = null;
 // what a click just unselected: nothing is pointed at until something else
 // is (null: none)
 let quiet = null;
-// Pointing at the rows of `list` and clicking them, as at the tree, each
-// standing for the thing thingOf(event) finds there (null: none); a click,
-// or the event `on`, acts on it with `act`, as a click in the tree does.
-function pointable(list, thingOf, act = toggle, on = "click") {
-  const point = (thing) => {
-    if (same(thing, elsewhere)) return;
-    [elsewhere, elsewhereIn] = [thing, thing && list];
-    pointAt();
+// Pointing at the rows of `list` (those matching `rows`) and clicking them,
+// as at the tree, each standing for the thing thingOf(row) makes of it
+// (null: none); a click acts on it with `act`, as a click in the tree does.
+function pointable(list, rows, thingOf, act = toggle) {
+  const thingAt = (e) => {
+    const row = e.target.closest?.(rows);
+    return [row ? thingOf(row) : null, row];
   };
-  list.addEventListener("pointerover", (e) => point(thingOf(e)));
-  list.addEventListener("pointerleave", () => point(null));
-  list.addEventListener(on, (e) => {
-    const thing = thingOf(e);
+  list.addEventListener("pointerover", (e) => {
+    const [thing, row] = thingAt(e);
+    if (same(thing, elsewhere)) return;
+    [elsewhere, elsewhereRow] = [thing, thing && row];
+    pointAt();
+  });
+  list.addEventListener("pointerleave", () => {
+    if (elsewhere === null) return;
+    elsewhere = elsewhereRow = null;
+    pointAt();
+  });
+  list.addEventListener("click", (e) => {
+    const [thing] = thingAt(e);
     if (thing === null) return;
     e.preventDefault();
     act(thing);
   });
 }
-// (what was pointed at in `list` goes as it is emptied or hidden, without a
-// pointerleave)
-function forget(list) {
-  if (elsewhereIn !== list) return;
-  elsewhere = elsewhereIn = null;
-  pointAt();
-}
 // (a rank hidden is as no rank)
-pointable(rankList, (e) => {
-  const row = e.target.closest?.("li[data-rank]");
-  return row && !row.classList.contains("hidden") ? { rank: row.dataset.rank } : null;
-});
-// (the inspector's links to a taxon, and the branch's lines, carry its row
-// as data-x)
-pointable(inspectorLines, (e) => {
-  const x = e.target.closest?.("[data-x]")?.dataset.x;
-  return x === undefined ? null : taxon(Number(x));
-});
+pointable(rankList, "li[data-rank]", (row) => (row.classList.contains("hidden") ? null : { rank: row.dataset.rank }));
+// (the inspector's links to a taxon, its lines linked to one, and the
+// search's results in the tree carry its row as data-x)
+const taxonOf = (row) => taxon(Number(row.dataset.x));
+pointable(inspectorLines, "[data-x]", taxonOf);
 canvas.addEventListener("pointermove", (e) => {
   pointer = e.buttons ? null : { x: e.clientX, y: e.clientY };
   pointAt();
@@ -548,10 +548,13 @@ function taxon(x, clade = false) {
   return { x, node: x < structure.ring.length ? x : parentNode(structure, x), hit: drawnHit(x), clade };
 }
 // whether a and b, as `selected`, are the same (both null too): the same
-// rank, or the same taxon drawn as the same item (two taxa in one bundle
-// are not the same)
+// rank, or the same taxon (two in one bundle are not)
 const same = (a, b) => a === b || (a !== null && b !== null
-  && (a.rank !== undefined ? a.rank === b.rank : a.x === b.x && a.hit.h === b.hit?.h));
+  && (a.rank !== undefined ? a.rank === b.rank : a.x === b.x));
+// whether a and b are drawn alike (both null too): the same rank, or taxa
+// drawn as the same item (two in one bundle are)
+const drawnAlike = (a, b) => a === b || (a !== null && b !== null
+  && (a.rank !== undefined ? a.rank === b.rank : a.hit.h === b.hit?.h));
 // (the field giving up what is typed for it: see showField)
 function select(thing) {
   selected = thing;
@@ -566,13 +569,15 @@ function toggle(thing) {
   quiet = selected;
   select(null);
 }
-// a click at (x, y): select the item there, by its line or its arc
+// a click at (x, y): select the item there, by its line or its arc; on
+// what is drawn for the taxon selected, that taxon
 function selectAt(x, y) {
   const hit = treeAt(x, y);
   pointer = { x, y };
-  toggle(hit && taxon(hit.h, hit.bundle === true));
+  toggle(hit && selected?.hit?.h === hit.h ? selected : hit && taxon(hit.h, hit.bundle === true));
 }
 function pointAt() {
+  if (elsewhereRow && !(elsewhereRow.isConnected && elsewhereRow.checkVisibility())) elsewhere = elsewhereRow = null;
   // (what is drawn for the taxon selected now, as the zoom opens bundles or
   // folds it into one)
   for (const thing of [selected, elsewhere]) if (thing?.x !== undefined) thing.hit = drawnHit(thing.x);
@@ -583,12 +588,17 @@ function pointAt() {
   // click just unselected), else what is selected, stands out; the field
   // tells what is selected, else what is pointed at
   let pointed = elsewhere ?? (under && { x: under.h, hit: under, clade: under.bundle === true });
-  if (quiet && !same(pointed, quiet)) quiet = null;
+  if (quiet && !drawnAlike(pointed, quiet)) quiet = null;
   if (quiet) pointed = null;
   const now = selected ?? pointed, out = pointed ?? selected;
   canvas.style.cursor = under && !quiet ? "pointer" : "";
-  for (const [name, { row }] of rankRows) row.classList.toggle("pointed", name === pointed?.rank);
-  const changed = !same(out, focus);
+  const row = pointed !== null && pointed === elsewhere ? elsewhereRow : null;
+  if (row !== marked) {
+    marked?.classList.remove("pointed");
+    row?.classList.add("pointed");
+    marked = row;
+  }
+  const changed = !drawnAlike(out, focus) || out?.clade !== focus?.clade;
   // (a copy, as the taxon selected changes its hit with the zoom)
   focus = out && { ...out };
   if (changed) update();
@@ -615,7 +625,6 @@ function pointAt() {
   shown = key;
   inspector.hidden = key === null;
   inspectorLines.replaceChildren(...(key === null ? [] : inspectorCells(rank ? rankLines(rank) : taxonLines(x))));
-  forget(inspectorLines);
 }
 
 // The inspector's cells, from what it says (see taxonLines and rankLines):
@@ -769,14 +778,13 @@ function showResults() {
   }
   searchList.replaceChildren(...items);
   searchList.hidden = !items.length || document.activeElement !== searchInput;
-  forget(searchList);
+  pointAt();
 }
 // Pointing at a result in the tree makes it stand out, as an inspector's
-// link does; a press picks it (on press, before the field loses focus).
-pointable(searchList, (e) => {
-  const x = e.target.closest?.("li[data-x]")?.dataset.x;
-  return x === undefined ? null : taxon(Number(x));
-}, (thing) => pick(thing.x), "pointerdown");
+// link does; a click picks it (a press keeping the field's focus, and so
+// the list).
+pointable(searchList, "li[data-x]", taxonOf, pick);
+searchList.addEventListener("mousedown", (e) => e.preventDefault());
 // the first of `results` in the tree, from `from` on in `step`s, wrapping round (-1: none)
 function nextResult(from, step) {
   for (let k = 0; k < results.length; k++) {
@@ -809,7 +817,7 @@ searchInput.addEventListener("focus", () => {
 });
 searchInput.addEventListener("blur", () => {
   searchList.hidden = true;
-  forget(searchList);
+  pointAt();
   if (typing && selected !== null) {
     typing = false;
     showField();
@@ -822,7 +830,7 @@ searchInput.addEventListener("keydown", (e) => {
     const step = e.key === "ArrowDown" ? 1 : -1;
     active = nextResult(active < 0 ? 0 : active + step, step);
     showResults();
-  } else if (e.key === "Enter" && active >= 0) pick(results[active]);
+  } else if (e.key === "Enter" && active >= 0) pick(taxon(results[active]));
   else if (e.key === "Escape") {
     // (not to unselect as well, as Escape does elsewhere, nor to empty the
     // field, as it does in a search field)
@@ -846,12 +854,13 @@ window.addEventListener("keydown", (e) => {
     searchInput.focus();
   }
 });
-// Pick row x in the search, if in the tree: select it, standing out as what is drawn for
+// Pick a taxon in the search (only those in the tree are offered: see
+// showResults and nextResult): select it, standing out as what is drawn for
 // it (see drawnHit), wherever the view is; as the zoom changes, what is
 // drawn for it then (see pointAt).
-function pick(x) {
+function pick(thing) {
   searchInput.blur();
-  if (structure.ring[x] >= 0) select(taxon(x));
+  select(thing);
 }
 // The item drawn for item x at the zoom the tree flows for, as a hit (see
 // treeAt): its own line, once the items it is in are open, or the bundle's
@@ -1137,7 +1146,7 @@ function taxonLines(h) {
 // last known, and the median. Then under their own titles, a line each,
 // their major groups, most first, each with a bar of its share in its
 // color, those under 1% only counted; and the largest, by species, the
-// first RANK_LARGEST, each a link that selects it (see pick), with its
+// first RANK_LARGEST, each a line that selects it (see pointable), with its
 // species.
 // Worked out once per rank and tree, but the taxa on screen.
 const RANK_LARGEST = 5;

@@ -173,17 +173,32 @@ async function play(port, settings) {
     await ev(`window.__freeze = ${T} + 700 / 3`); await sleep(150); await snap(`${name}-moving-more`);
     await ev("window.__freeze = null"); await sleep(800); await snap(name);
   };
+  // the pointer moved to (x, y), or pressed and let go there, and what that shows
+  const hover = async (x, y, name) => { await mouse("mouseMoved", x, y); await sleep(250); await snap(name); };
+  const press = async (x, y, name) => { await click(x, y); await sleep(400); await snap(name); };
   const point = async (x, y, name) => {
     const [px, py] = await drawnNear(x, y);
-    await mouse("mouseMoved", px, py); await sleep(250); await snap(`${name}`);
+    await hover(px, py, name);
     return [px, py];
+  };
+  // where to point at what `find` (an expression) finds on the page; none, an error
+  const centre = async (find) => {
+    const box = await ev(`(() => { const e = ${find}; if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + Math.min(20, b.width / 2), b.top + b.height / 2]; })()`);
+    if (!box) throw new Error(`nothing to point at: ${find}`);
+    return box;
+  };
+  const rankRow = (rank) => `document.querySelector('#ranks li[data-rank="${rank}"] .name')`;
+  // text typed into the search's field
+  const search = async (text) => {
+    await ev(`document.getElementById("search-input").focus(), 1`);
+    await send("Input.insertText", { text }); await sleep(500);
   };
 
   await snap("start");
   for (const [x, y] of [[700, 200], [940, 330], [960, 560], [450, 560]]) await point(x, y, `point-${x}-${y}`);
   await zoom(700, 160, 10, "zoom");
   const [sx, sy] = await point(640, 420, "point");
-  await click(sx, sy); await sleep(400); await snap("select");
+  await press(sx, sy, "select");
   await zoom(760, 380, 8, "zoom-deeper");
   await zoom(620, 460, 8, "zoom-deepest");
   await mouse("mouseMoved", 600, 450); await mouse("mousePressed", 600, 450, 1);
@@ -192,11 +207,10 @@ async function play(port, settings) {
   await key("Escape"); await sleep(200);
   for (let k = 0; k < 40; k++) { await wheel(700, 450, 150); await sleep(25); }
   await sleep(2000); await snap("zoom-out");
-  await ev(`document.getElementById("search-input").focus(), 1`);
-  await send("Input.insertText", { text: "Rosa canina" }); await sleep(500); await key("Enter"); await sleep(400);
+  await search("Rosa canina"); await key("Enter"); await sleep(400);
   await ev(`document.getElementById("locate").click(), 1`); await sleep(2600); await snap("fly-to-taxon");
   await key("Escape"); await sleep(200);
-  await ev(`[...document.querySelectorAll("#ranks li")].find((l) => l.dataset.rank === "genus").click(), 1`); await sleep(300);
+  await ev(`${rankRow("genus")}.click(), 1`); await sleep(300);
   await ev(`document.getElementById("locate").click(), 1`); await sleep(2600); await snap("fly-to-rank");
   // from 1× (a double-click), to a moss: a branch from the root not by a subkingdom's ring
   await key("Escape"); await sleep(200);
@@ -204,41 +218,33 @@ async function play(port, settings) {
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x: 700, y: 450, button: "left", clickCount: 2 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 700, y: 450, button: "left", clickCount: 2 });
   await sleep(1500);
-  await ev(`document.getElementById("search-input").focus(), 1`);
-  await send("Input.insertText", { text: "Sphagnum palustre" }); await sleep(500); await key("Enter"); await sleep(400);
+  await search("Sphagnum palustre"); await key("Enter"); await sleep(400);
   await ev(`document.getElementById("locate").click(), 1`); await sleep(2600); await snap("fly-to-moss");
   // the panels, pointed at and clicked as the tree is: the moss's branch, a
   // line of it pointed at and picked; then the ranks', a rank pointed at,
   // selected, its smallest largest pointed at by its species, another rank
   // pointed at, the first clicked again, unselecting, and the pointer moved
   // along its row, which stays quiet
-  const centre = async (find) => {
-    const box = await ev(`(() => { const e = ${find}; if (!e) return null; const b = e.getBoundingClientRect(); return [b.left + Math.min(20, b.width / 2), b.top + b.height / 2]; })()`);
-    if (!box) throw new Error(`nothing to point at: ${find}`);
-    return box;
-  };
   const branchLine = (rank) => `[...document.querySelectorAll("#inspector .line[data-x]")].find((l) => l.querySelector(".label").textContent === "${rank}")?.querySelector(".label")`;
   const [bx, by] = await centre(branchLine("genus"));
-  await mouse("mouseMoved", bx, by); await sleep(250); await snap("point-branch");
-  await click(bx, by); await sleep(400); await snap("pick-from-branch");
+  await hover(bx, by, "point-branch");
+  await press(bx, by, "pick-from-branch");
   await key("Escape"); await sleep(200);
   await ev(`(() => { const panel = document.getElementById("ranks").closest(".panel"); if (panel.classList.contains("folded")) panel.querySelector("header").click(); return 1; })()`);
   await sleep(600);
-  const rankRow = (rank) => `document.querySelector('#ranks li[data-rank="${rank}"] .name')`;
   const [fx, fy] = await centre(rankRow("family")), [gx, gy] = await centre(rankRow("genus"));
-  await mouse("mouseMoved", fx, fy); await sleep(250); await snap("point-rank");
-  await click(fx, fy); await sleep(400); await snap("select-rank");
+  await hover(fx, fy, "point-rank");
+  await press(fx, fy, "select-rank");
   const [lx, ly] = await centre(`[...document.querySelectorAll("#inspector .line")].at(-1)?.lastElementChild`);
-  await mouse("mouseMoved", lx, ly); await sleep(250); await snap("point-largest");
-  await mouse("mouseMoved", gx, gy); await sleep(250); await snap("point-other-rank");
-  await mouse("mouseMoved", fx, fy); await click(fx, fy); await sleep(400); await snap("unselect-rank");
-  await mouse("mouseMoved", fx + 3, fy); await sleep(250); await snap("quiet-rank");
+  await hover(lx, ly, "point-largest");
+  await hover(gx, gy, "point-other-rank");
+  await mouse("mouseMoved", fx, fy); await press(fx, fy, "unselect-rank");
+  await hover(fx + 3, fy, "quiet-rank");
   // a search's result pointed at, standing out in the tree, then picked
-  await ev(`document.getElementById("search-input").focus(), 1`);
-  await send("Input.insertText", { text: "Rosa" }); await sleep(500);
+  await search("Rosa");
   const [rx, ry] = await centre(`[...document.querySelectorAll("#search-results li")].find((l) => !l.classList.contains("out") && !l.classList.contains("empty"))`);
-  await mouse("mouseMoved", rx, ry); await sleep(250); await snap("point-result");
-  await click(rx, ry); await sleep(400); await snap("pick-result");
+  await hover(rx, ry, "point-result");
+  await press(rx, ry, "pick-result");
   close();
   return { steps, errors };
 }
