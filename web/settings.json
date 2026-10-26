@@ -1,7 +1,7 @@
 {
   "layout": "ranks",
   "lineWidth": 0.6,
-  "hoverWidth": 1.2,
+  "hoverWidth": 1.8,
   "mainGap": 3.5,
   "innerRadius": 0.2,
   "lineGap": 5,
