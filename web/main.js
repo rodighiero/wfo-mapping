@@ -235,8 +235,7 @@ function draw(canvas, allRanks, radii, structure) {
 
   // each item's color: its major group's (grey above the groups or in none),
   // or its biome's or continent's when that holds settings.majority of its
-  // species (light grey: none does; grey: no species of known biome or
-  // range), or its date added or changed, or year published, on its ramp by
+  // species (grey: none does, or no species of known biome or range), or its date added or changed, or year published, on its ramp by
   // its step among the taxa's (see dateScale; grey: unknown)
   let colorOf = null;
   if (settings.colors === "groups") {
@@ -244,7 +243,7 @@ function draw(canvas, allRanks, radii, structure) {
   } else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
     const { top, share } = treeTraits(structure, kind);
-    colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : theme.mixed);
+    colorOf = (h) => (top[h] >= colors.length ? OTHER_GREY : share[h] >= settings.majority ? colors[top[h]] : OTHER_GREY);
   } else if (dateShown()) {
     const day = treeDates(structure, settings.colors), { step, colors } = dateScale(settings.colors);
     colorOf = (h) => (day[h] ? colors[step[day[h]]] : OTHER_GREY);
@@ -361,10 +360,10 @@ if (doi) wfoInfo.append(setText(Object.assign(document.createElement("a"),
 // The settings' panels; a change ticks their checkboxes again (coloring by
 // major group colors their names, and a control can depend on a setting in
 // another panel), then redraws.
-// (the biomes' and continents' legends: each, then light grey and grey for
-// the clades without one)
+// (the biomes' and continents' legends: each, then grey for the clades
+// without one)
 const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_COLORS[kind][name] ?? OTHER_GREY]),
-  ["mixed", "var(--mixed-text)"], [unknown, OTHER_GREY]];
+  ["mixed", OTHER_GREY], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
   biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => [kind, dateScale(kind)])) };
 showTheme();

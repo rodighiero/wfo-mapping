@@ -456,9 +456,7 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
   const inside = clade === null ? () => false : insideOf(t, clade);
   const colorFor = (h) => (colorOf ? colorOf(h) : theme.ink);
-  // (standing out, mixed ones grey, as those of none known)
   const into = (stroke, color) => {
-    if (stroke === highlights && color === theme.mixed) color = OTHER_GREY;
     let path = stroke.get(color);
     if (!path) stroke.set(color, (path = new Path2D()));
     return path;

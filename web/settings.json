@@ -13,7 +13,7 @@
   "hiddenRanks": [],
   "showRoot": true,
   "hiddenGroups": [],
-  "colors": "none",
+  "colors": "biomes",
   "majority": 0.5,
   "night": false
 }

@@ -36,18 +36,17 @@ export function dateScale(kind) {
 }
 
 // The colors a day (light) or night (dark) page needs of its own: the
-// tree's, where it has no other (`ink`); the rings' (`ring`, as r, g, b); a
-// clade's with no biome or continent of its own (`mixed`), and the lines' of
-// none known (`other`, for OTHER_GREY), both near the page, so the colored
-// lines stand out; how the colors below are shown on it (see shown): their
+// tree's, where it has no other (`ink`); the rings' (`ring`, as r, g, b);
+// the lines' of none in particular (`other`, for OTHER_GREY), near the page,
+// so the colored lines stand out; how the colors below are shown on it (see shown): their
 // OKLCH lightness moved by `lift` and their chroma times `vivid`, darker by
 // day and lighter at night, each further from the page; and how the colored
 // lines are laid over each other (`blend`), so that where they gather they
 // darken by day and brighten at night. The page's own, in index.html, which
 // sets which is in use (see showTheme).
 const THEMES = {
-  light: { ink: "#000", ring: "0, 0, 0", mixed: "#dcdad5", other: "#a9a8a5", lift: -0.05, vivid: 1, blend: "multiply", shown: new Map() },
-  dark: { ink: "#eee", ring: "238, 238, 238", mixed: "#353431", other: "#5e5d5a", lift: 0.2, vivid: 1.15, blend: "screen", shown: new Map() },
+  light: { ink: "#000", ring: "0, 0, 0", other: "#a9a8a5", lift: -0.05, vivid: 1, blend: "multiply", shown: new Map() },
+  dark: { ink: "#eee", ring: "238, 238, 238", other: "#5e5d5a", lift: 0.2, vivid: 1.15, blend: "screen", shown: new Map() },
 };
 export let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.light;
 // The major groups' colors, when shown: nine hues 40° apart in OKLCH, all at
@@ -98,9 +97,9 @@ export function shown(color) {
   theme.shown.set(color, out);
   return out;
 }
-// (whether a color stands for nothing in particular: the tree's ink, mixed,
-// none known; see THEMES)
-export const isNeutral = (color) => color === theme.ink || color === theme.mixed || color === OTHER_GREY;
+// (whether a color stands for nothing in particular: the tree's ink, none
+// known; see THEMES)
+export const isNeutral = (color) => color === theme.ink || color === OTHER_GREY;
 // An OKLCH color (H in degrees) in sRGB, [r, g, b] from 0 to 255, clipped to
 // what sRGB holds.
 function oklchRgb(L, C, H) {
@@ -134,8 +133,8 @@ function oklchOf(hex) {
 // The biomes' colors, from the same hues: the tropics green to cyan, the dry
 // tropics ochre, the subtropics green, deserts brown, the temperate zone blue
 // and the cold violet. A clade with no biome holding settings.majority of its
-// species is light grey (theme.mixed); one with no species of known biome
-// (mosses and liverworts, all of them) grey.
+// species is grey, as is one with no species of known biome (mosses and
+// liverworts, all of them).
 const BIOME_COLORS = {
   "wet tropical": "#01856f", "montane tropical": "#026071", "seasonally dry tropical": "#867003",
   "subtropical": "#438502", "desert or dry shrubland": "#ac5800", "temperate": "#2171cc",
@@ -145,8 +144,8 @@ const BIOME_COLORS = {
 // hues again: Europe blue, Africa ochre, temperate Asia red, tropical Asia
 // green-blue, Australasia brown, the Pacific cyan, North America violet,
 // South America green and the Antarctic magenta. A clade with no continent
-// holding settings.majority of its species, or two holding as many, light grey;
-// one with no species of known range, grey.
+// holding settings.majority of its species, or two holding as many, is grey,
+// as is one with no species of known range.
 const CONTINENT_COLORS = {
   "Europe": "#2171cc", "Africa": "#867003", "Asia-Temperate": "#bc3f53", "Asia-Tropical": "#01856f",
   "Australasia": "#ac5800", "Pacific": "#026071", "Northern America": "#7a59c3", "Southern America": "#438502",
