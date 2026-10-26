@@ -405,12 +405,15 @@ window.addEventListener("resize", update);
 // Zooming in magnifies the tree as it flows; once the zoom has stayed put
 // for FLOW_DELAY, the tree flows again for it, moving there over MOVE_TIME
 // (see treeMove), the taxon under the pointer where the zoom ended kept in
-// place. Zooming out, the tree flows again at once, at every step, for the
-// zoom it is at, its lines merging into bundles, the taxon under the pointer
-// kept in place: a flow kept from deeper would draw far more lines than the
-// window shows (each drawn, the window holding all of the tree). All the
-// way out, once the zoom has stayed put, it turns back upright.
+// place. Zooming out, the tree flows again at once, at every FLOW_STEP out
+// and all the way out, for the zoom it is at, its lines merging into
+// bundles, the taxon under the pointer kept in place: a flow kept from
+// deeper would draw far more lines than the window shows (each drawn, the
+// window holding all of the tree); once the zoom has stayed put, it flows
+// for it as zooming in. All the way out, once the zoom has stayed put, it
+// turns back upright.
 const FLOW_DELAY = 400;   // ms
+const FLOW_STEP = 1.1;    // a step out, each flowing the whole tree again
 let flowTimer;
 // The deepest zoom: twice the one where the last taxon gets a line of its
 // own, so that every taxon has one with room round it (`deepest`, from the
@@ -425,18 +428,15 @@ function zoomAt(px, py, factor) {
   view.y = py - (py - view.y) * (k / view.k);
   view.k = k;
   if (k === 1) view.x = view.y = 0;
-  // (out from the zoom the tree flows for: at once, as the tree is drawn now)
-  if (k < flowZoom) [anchor, flowZoom] = [anchorAt(px, py), k];
+  // (a step out from the zoom the tree flows for: at once, as the tree is drawn now)
+  if (k < flowZoom / FLOW_STEP || k === 1 && flowZoom > 1) [anchor, flowZoom] = [anchorAt(px, py), k];
   clearTimeout(flowTimer);
   flowTimer = setTimeout(() => {
     // (all the way out, the tree turns back upright, as it was at first)
-    if (view.k === 1) {
-      if (flowZoom === 1 && view.rot === 0) return;
-      upright = true;
-    } else if (flowZoom === view.k) return;
+    if (view.k === 1 ? view.rot === 0 : flowZoom === view.k) return;
+    if (view.k === 1) upright = true;
     else anchor = anchorAt(px, py);
-    flowZoom = view.k;
-    moveNext = true;
+    [flowZoom, moveNext] = [view.k, true];
     update();
   }, FLOW_DELAY);
   update();

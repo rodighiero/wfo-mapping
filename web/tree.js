@@ -862,7 +862,13 @@ export function onScreen(t, hits, w, h, inner, ringR) {
       let tally = t.tallies.get(x);
       if (!tally) {
         tally = new Uint32Array(counts.length);
-        rows(x, (i) => tally[t.rank[i]]++);
+        // (its halves' added up, and a node's own taxon, when both are
+        // tallied, as zooming out merges them; else its taxa walked)
+        const a = t.tallies.get(t.lo[x]), b = t.tallies.get(t.hi[x]);
+        if ((a || t.lo[x] < 0) && (b || t.hi[x] < 0)) {
+          for (let r = 0; r < tally.length; r++) tally[r] = (a?.[r] ?? 0) + (b?.[r] ?? 0);
+          if (x < n && t.ring[x] >= 0) tally[t.rank[x]]++;
+        } else rows(x, (i) => tally[t.rank[i]]++);
         t.tallies.set(x, tally);
       }
       for (let r = 0; r < counts.length; r++) counts[r] += tally[r];
