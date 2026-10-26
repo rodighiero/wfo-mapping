@@ -456,7 +456,9 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
   for (let g = hovered ?? -1; g >= 0; g = t.outer[g]) lineage.add(g);
   const inside = clade === null ? () => false : insideOf(t, clade);
   const colorFor = (h) => (colorOf ? colorOf(h) : theme.ink);
+  // (standing out, mixed ones grey, as those of none known)
   const into = (stroke, color) => {
+    if (stroke === highlights && color === theme.mixed) color = OTHER_GREY;
     let path = stroke.get(color);
     if (!path) stroke.set(color, (path = new Path2D()));
     return path;
@@ -502,8 +504,7 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
   }
   // the colors as the theme shows them (see shown); the lines not standing
   // out, the neutral ones first, faint and thin, then the colored ones,
-  // COLOR_WIDTH wider and laid over each other as the theme blends them;
-  // those standing out, mixed ones grey, as those of none known
+  // COLOR_WIDTH wider and laid over each other as the theme blends them
   ctx.save();
   for (const [stroke, width] of [[paths, settings.lineWidth], [highlights, settings.hoverWidth]]) {
     const colors = [...stroke.keys()];
@@ -512,7 +513,7 @@ export function drawTree(ctx, t, { lines, arcs }, drawn, R, radii, colorOf, win,
       const plain = stroke !== paths || isNeutral(color);
       ctx.lineWidth = plain ? width : width * COLOR_WIDTH;
       ctx.globalCompositeOperation = plain ? "source-over" : theme.blend;
-      ctx.strokeStyle = stroke === paths ? (color === OTHER_GREY ? theme.other : shown(color)) : shown(color === theme.mixed ? OTHER_GREY : color);
+      ctx.strokeStyle = color === OTHER_GREY && stroke === paths ? theme.other : shown(color);
       ctx.stroke(stroke.get(color));
     }
   }
