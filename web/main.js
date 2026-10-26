@@ -40,7 +40,7 @@ import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "./data.js";
 import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
-import { MAIN_RANKS, innerRing, moveAt, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
+import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow } from "./tree.js";
 import { buildControls } from "./panels.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
@@ -75,8 +75,7 @@ function layoutOf(structure, radii, R) {
   const room = screenRoom(R);
   const p = openCount(kept, room, flowZoom);
   const again = p !== kept.p || kept.share !== settings.gapShare;
-  // (moving, lines a px from their bundle's as good as folded)
-  if (moveNext && kept.p >= 0 && kept.share === settings.gapShare && (again || upright)) newMove(structure, kept, p, again, 1 / (view.k * R));
+  if (moveNext && kept.p >= 0 && kept.share === settings.gapShare && (again || upright)) newMove(structure, kept, p, again);
   else if (again) kept.move = null;
   if (again) {
     treeFlow(structure, kept, p, kept.flow);
@@ -390,7 +389,7 @@ window.addEventListener("resize", update);
 // its wheel events are ignored to keep from zooming twice.
 // Zooming, or flying (see flyTo), the tree flows again at every FLOW_STEP in
 // or out, and all the way out, for the zoom it is at, once its last move
-// has gone MOVE_ON of the way, moving there (see treeMove), its bundles
+// draws it as it goes (see switched), moving there (see treeMove), its bundles
 // splitting into lines or its lines merging into bundles, the taxon under
 // the pointer, or flown to, kept in place (a flow kept from deeper, zooming
 // out, would draw far more lines than the window shows, each drawn, the
@@ -399,7 +398,6 @@ window.addEventListener("resize", update);
 // back upright.
 const FLOW_DELAY = 400;   // ms
 const FLOW_STEP = 1.1;    // a step in or out, each flowing the whole tree again
-const MOVE_ON = 0.5;      // of the last move, eased, before the next (see moveAt)
 let flowTimer;
 // what the zoom keeps in place: the screen point zoomed at, { px, py }, or
 // the taxon flown to, { x } (-1: a rank); null: none yet
@@ -407,7 +405,7 @@ let zoomedAt = null;
 const anchorOf = ({ px, py, x }) => (x === undefined ? anchorAt(px, py) : keptAt(x));
 // (whether zoom k is a step in or out from the zoom the tree flows for, or
 // all the way out, and the last move far enough along)
-const stepped = (k) => (Math.max(k / flowZoom, flowZoom / k) > FLOW_STEP || k === 1 && flowZoom > 1) && moveAt(kept.move) >= MOVE_ON;
+const stepped = (k) => (Math.max(k / flowZoom, flowZoom / k) > FLOW_STEP || k === 1 && flowZoom > 1) && switched(kept.move);
 // FLOW_DELAY from now, the tree flows for the zoom it is at, unless it does
 // already (all the way out from a zoom, turning back upright, as it was at
 // first, unless it is)
