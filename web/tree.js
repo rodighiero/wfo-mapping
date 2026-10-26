@@ -905,33 +905,52 @@ export function flowAt(layout, p) {
   return treeFlow(layout.structure, layout, p, (layout.spare ??= newFlow(layout.structure)));
 }
 // The tree part of the way, `e` (0 to 1), from how it flowed (`prev`, with
-// pOld items open, its angles turned by `shift` into the view's turn now)
-// to how it flows now (pNew open): drawn with the items open in either, each
+// pOld items open, its angles turned by `shift` into the view's turn now;
+// those, moving from the tree as drawn, of `oldAt`, its items' places in the
+// order, those left out NEVER, see haltMove) to how it flows now (pNew
+// open): drawn with the items open in either (`openAt`, likewise), each
 // line moving from where it was to where it goes, those in one only growing
-// out of, or folding into, the bundle that holds them in the other. Into
-// `blend`'s arrays, as treeFlow's (see treeBranches), the sectors taking in
-// both; each item worked out once it is asked for (`ready`, its parents
-// first), so that a frame works out only what it draws, not all that is
-// open. Returns them as drawn, as `kept` is: { openAt, p, flow }, p how many
-// are open.
-export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } }, e, blend) {
-  const n = t.ring.length, P = Math.max(pOld, pNew), { from, to, a0, a1, mid, line, done } = blend;
+// out of the bundle that holds them in the other, or folding into it: closing
+// in on its line as it moves, all the way by FOLD, the bundle drawn for
+// them from there, so that the lines of a deeper zoom are drawn only for the
+// first part of the move. Into `blend`'s arrays, as treeFlow's (see
+// treeBranches), the sectors part of the way too, which hold what is in
+// them as it moves, and no more, for a move going on from this one (see
+// haltMove); each item worked out once it is asked for (`ready`, its
+// parents first), so that a frame works out only what it draws, not all
+// that is open. Returns them as drawn, as `kept` is: { openAt, p, flow }, p
+// how many are open.
+const FOLD = 0.5;
+export function treeMove(t, { openAt, flow, prev, move }, e, blend) {
+  const { pOld, pNew, shift, oldAt: was = openAt, openAt: shown = openAt } = move;
+  const n = t.ring.length, P = Math.max(pOld, pNew), { from, a0, a1, mid, line, done } = blend;
   // (what this frame has worked out: its number in `done`; the root, always
   // open, needs nothing)
   const frame = ++blend.frame;
   done[0] = frame;
+  // (how far what folds is from closing in on its bundle's line)
+  const k = Math.max(0, 1 - e / FOLD);
   // half c of h, open in P: where it was (or where h's bundle was) and goes
   const half = (h, c) => {
-    const inOld = openAt[h] < pOld, inNew = openAt[h] < pNew;
-    const o = inOld ? prev.mid[c] + shift : from[h], m = inNew ? flow.mid[c] : to[h];
+    const inOld = was[h] < pOld, inNew = openAt[h] < pNew;
+    const o = inOld ? prev.mid[c] + shift : from[h];
     from[c] = o;
-    to[c] = m;
-    mid[c] = o + (m - o) * e;
-    a0[c] = Math.min(inOld ? prev.a0[c] + shift : o, inNew ? flow.a0[c] : m);
-    a1[c] = Math.max(inOld ? prev.a1[c] + shift : o, inNew ? flow.a1[c] : m);
-    if (c < n && openAt[c] < P) {
-      const lo = openAt[c] < pOld ? prev.line[c] + shift : o, ln = openAt[c] < pNew ? flow.line[c] : m;
-      line[c] = lo + (ln - lo) * e;
+    const o0 = inOld ? prev.a0[c] + shift : o, o1 = inOld ? prev.a1[c] + shift : o;
+    // (folding into h's bundle: as far from h's line as it was, by k)
+    if (!inNew) {
+      mid[c] = mid[h] + (o - from[h]) * k;
+      a0[c] = mid[h] + (o0 - from[h]) * k;
+      a1[c] = mid[h] + (o1 - from[h]) * k;
+    } else {
+      mid[c] = o + (flow.mid[c] - o) * e;
+      a0[c] = o0 + (flow.a0[c] - o0) * e;
+      a1[c] = o1 + (flow.a1[c] - o1) * e;
+    }
+    if (c < n && shown[c] < P) {
+      const lo = was[c] < pOld ? prev.line[c] + shift : o;
+      // (folding into its own bundle, likewise)
+      if (openAt[c] >= pNew) line[c] = mid[c] + (lo - o) * k;
+      else line[c] = lo + (flow.line[c] - lo) * e;
     }
     done[c] = frame;
   };
@@ -940,13 +959,13 @@ export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } },
     blend.ready(t.outer[c]);
     half(t.outer[c], c);
   };
-  return { openAt, p: P, flow: blend };
+  return k > 0 ? { openAt: shown, p: P, flow: blend } : { openAt, p: pNew, flow: blend };
 }
 const MOVE_TIME = 350;   // ms, of the tree moving to how it flows again
 // The arrays of the flow a move goes from (`prev`, see treeMove), and what
-// it works out into (`blend`): theirs, and where each item was and goes.
-export const MOVE_KEYS = ["a0", "a1", "mid", "line"];
-export const newBlend = (t) => ({ ...newFlow(t, ["from", "to", ...MOVE_KEYS]), done: new Uint32Array(t.lo.length), frame: 0 });
+// it works out into (`blend`): theirs, and where each item was.
+const MOVE_KEYS = ["a0", "a1", "mid", "line"];
+const newBlend = (t) => ({ ...newFlow(t, ["from", ...MOVE_KEYS]), done: new Uint32Array(t.lo.length), frame: 0 });
 // How far `move` has gone now, 0 to 1 (1 once there, or with none): eased
 // in and out, or, going on from another move (`out`), only out, so as not
 // to stop between them.
@@ -961,29 +980,64 @@ export function moving(t, layout) {
   if (e >= 1) return (layout.move = null);
   return treeMove(t, layout, e, layout.blend);
 }
+// A move of `layout` to how it flows now, with p items open (see treeMove):
+// from the flow it had, its arrays swapped with prev's when it flows again
+// (`again`), which writes all it reads; as many open, only the view's turn
+// moves it, copied. Or, moving still, from the tree as drawn, as good as
+// folded lines left out, within `tol` (see haltMove), and drawn with the
+// items open in that or where it goes.
+export function newMove(t, layout, p, again, tol) {
+  layout.prev ??= newFlow(t, MOVE_KEYS);
+  layout.blend ??= newBlend(t);
+  const drawn = moving(t, layout);
+  let pOld = layout.p, oldAt, openAt;
+  if (drawn) {
+    pOld = haltMove(t, layout, drawn, tol);
+    oldAt = layout.oldAt;
+    openAt = (layout.shownAt ??= new Int32Array(t.lo.length));
+    openAt.set(oldAt);
+    for (let i = 0; i < p; i++) openAt[layout.order[i]] = i;
+  } else {
+    for (const key of MOVE_KEYS) {
+      if (again) [layout.prev[key], layout.flow[key]] = [layout.flow[key], layout.prev[key]];
+      else layout.prev[key].set(layout.flow[key]);
+    }
+  }
+  layout.move = { pOld, pNew: p, shift: 0, start: performance.now(), out: drawn !== null, oldAt, openAt };
+}
 // The tree `drawn` as it moves (see moving), every item open in it worked
 // out (the halves of each, down the order, parents first) and swapped into
-// `layout.prev`, for the next move to go on from it. Left out, from the
-// last, the items folding into their bundles (open in it, not where it
-// goes) whose lines are all within `tol` (radians) of their bundle's, as
-// good as folded: else, moves going on from each other while zooming out,
-// each keeping all its last one drew, would draw the lines of the deepest
-// zoom all the way out. (An item's own items open after it, already left
-// out, are within tol of its halves.) Returns how many are open.
-export function haltMove(t, layout, { p: P, flow }, tol) {
+// `layout.prev`, for the next move to go on from it, which items are open
+// in it into `layout.oldAt` (see treeMove). Left out, NEVER there, the
+// items folding into their bundles (open in it, not where it goes) whose
+// lines, their own and all drawn in them, are within `tol` (radians) of
+// their bundle's, as good as folded, and so all those open in them: else,
+// moves going on from each other while zooming out, each keeping all its
+// last one drew, would draw the lines of the deepest zoom all the way out.
+// How far they are at most (`spread`): from each half's line, and as far
+// again as the half's spread, its halves first (they open after it).
+// Returns how many of the order it takes in, the last open.
+function haltMove(t, layout, { openAt, p: P, flow }, tol) {
   const { order, move: { pNew } } = layout, { lo, hi } = t, { mid, line } = flow;
   for (let i = 0; i < P; i++) {
     const h = order[i];
+    if (openAt[h] >= P) continue;
     flow.ready(lo[h]);
     if (hi[h] >= 0) flow.ready(hi[h]);
   }
-  const apart = (h, a) => Math.abs(a - mid[h]) > tol;
-  let p = P;
-  for (; p > pNew; p--) {
-    const h = order[p - 1];
-    if (apart(h, mid[lo[h]]) || (hi[h] >= 0 && apart(h, mid[hi[h]])) || (h < t.ring.length && apart(h, line[h]))) break;
+  const oldAt = (layout.oldAt ??= new Int32Array(t.lo.length));
+  const spread = (layout.spread ??= new Float64Array(t.lo.length));
+  oldAt.set(openAt);
+  const off = (h, c) => Math.abs(mid[c] - mid[h]) + (openAt[c] < P ? spread[c] : 0);
+  for (let i = P - 1; i >= pNew; i--) {
+    const h = order[i];
+    if (openAt[h] >= P) continue;
+    spread[h] = Math.max(off(h, lo[h]), hi[h] >= 0 ? off(h, hi[h]) : 0, h < t.ring.length ? Math.abs(line[h] - mid[h]) : 0);
+    if (spread[h] <= tol) oldAt[h] = NEVER;
   }
   for (const key of MOVE_KEYS) [layout.prev[key], flow[key]] = [flow[key], layout.prev[key]];
+  let p = P;
+  while (p > pNew && oldAt[order[p - 1]] >= P) p--;
   return p;
 }
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
