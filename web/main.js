@@ -61,10 +61,12 @@ const circleRadius = (w, h) => {
 // those whose lines need no more room than the circle has on screen at the
 // zoom the tree flows for (`flowZoom`, see zoomAt), and where they go (see
 // treeFlow), worked out again only when that many change or the gaps do;
-// for the tree to move there (`moveNext`, see stepped), with the flow it had
-// kept (`prev`) for it to move from (`move`, see treeMove), or, moving
-// still, the tree as drawn (see haltMove). Returns them, with `deepest`,
-// twice the zoom where every item is open.
+// for the tree to move there (`moveNext`, see stepped), when it flows again
+// or turns back upright, with the flow it had kept (`prev`) for it to move
+// from (`move`, see treeMove), or, moving still, the tree as drawn (see
+// haltMove); else a move under way goes on, the view's turn added to it
+// (see draw). Returns them, with `deepest`, twice the zoom where every item
+// is open.
 let kept = {};
 function layoutOf(structure, radii, R) {
   if (kept.structure !== structure) kept = { structure, ...treeOrder(structure), p: -1, flow: newFlow(structure) };
@@ -73,26 +75,23 @@ function layoutOf(structure, radii, R) {
   const room = screenRoom(R);
   const p = openCount(kept, room, flowZoom);
   const again = p !== kept.p || kept.share !== settings.gapShare;
-  if (moveNext && kept.p >= 0 && kept.share === settings.gapShare) {
+  if (moveNext && kept.p >= 0 && kept.share === settings.gapShare && (again || upright)) {
     kept.prev ??= newFlow(structure, MOVE_KEYS);
     kept.blend ??= newBlend(structure);
-    // (moving, as many open: the move kept, the view's turn added to it, see draw)
     const drawn = moving(structure, kept);
-    if (!drawn || again) {
-      let pOld = kept.p;
-      // (moving: from the tree as drawn, lines a px from their bundle's folded)
-      if (drawn) pOld = haltMove(structure, kept, drawn, 1 / (view.k * R));
-      // (else from the flow it had: its arrays swapped with prev's when it
-      // flows again, which writes all it reads; as many open, only the
-      // view's turn moves it, copied)
-      else {
-        for (const key of MOVE_KEYS) {
-          if (again) [kept.prev[key], kept.flow[key]] = [kept.flow[key], kept.prev[key]];
-          else kept.prev[key].set(kept.flow[key]);
-        }
+    let pOld = kept.p;
+    // (moving: from the tree as drawn, lines a px from their bundle's folded)
+    if (drawn) pOld = haltMove(structure, kept, drawn, 1 / (view.k * R));
+    // (else from the flow it had: its arrays swapped with prev's when it
+    // flows again, which writes all it reads; as many open, only the view's
+    // turn moves it, copied)
+    else {
+      for (const key of MOVE_KEYS) {
+        if (again) [kept.prev[key], kept.flow[key]] = [kept.flow[key], kept.prev[key]];
+        else kept.prev[key].set(kept.flow[key]);
       }
-      kept.move = { pOld, pNew: p, shift: 0, start: performance.now(), out: drawn !== null };
     }
+    kept.move = { pOld, pNew: p, shift: 0, start: performance.now(), out: drawn !== null };
   } else if (again) kept.move = null;
   if (again) {
     treeFlow(structure, kept, p, kept.flow);
@@ -325,6 +324,7 @@ const update = () => {
     // the taxon selected kept, as its node, unless left out, its rank or
     // major group hidden; the taxon flown to, the zoom keeping none in place)
     if (key !== structureOf) {
+      if (fly) settleLater();
       [structure, structureOf, focus, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
       if (zoomedAt?.x >= 0) zoomedAt = { x: -1 };
       if (selected?.x !== undefined) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.clade) : null;
@@ -466,6 +466,8 @@ canvas.addEventListener("gestureend", (e) => { e.preventDefault(); gesture = nul
 let dragged = false;   // the last press panned, so it is no click
 canvas.addEventListener("pointerdown", (e) => {
   dragged = false;
+  // (a flight cut short: the tree flows for the zoom it stopped at)
+  if (fly) settleLater();
   fly = null;
   if (view.k === 1) return;
   canvas.setPointerCapture(e.pointerId);
@@ -1065,10 +1067,11 @@ function rankBox(layout, r, radii) {
     return b;
   };
 }
-// The flight's progress at this frame, 0 to 1, its zoom set for it.
+// The flight's progress at this frame, 0 to 1, its zoom set for it (the
+// last, exactly, as rounding could leave 1× a hair off).
 function flyZoom() {
   const e = Math.min(1, (performance.now() - fly.start) / FLY_TIME);
-  view.k = fly.k0 * (fly.k1 / fly.k0) ** ease(e);
+  view.k = e === 1 ? fly.k1 : fly.k0 * (fly.k1 / fly.k0) ** ease(e);
   return e;
 }
 // Once the tree has flowed for the frame (see layoutOf), pan the view to
