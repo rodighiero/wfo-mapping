@@ -233,14 +233,15 @@ function draw(canvas, allRanks, radii, structure) {
     }
   }
 
-  // each item's color: its major group's (black above the groups), or its
+  // each item's color: its major group's (grey above the groups or in none,
+  // as for the unknown below), or its
   // biome's or continent's when that holds settings.majority of its species
   // (light grey: none does; grey: no species of known biome or range), or its
   // date added or changed, or year published, on its ramp by its step among
   // the taxa's (see dateScale; grey: unknown)
   let colorOf = null;
   if (settings.colors === "groups") {
-    colorOf = (h) => groupColors[structure.group[h]] ?? theme.ink;
+    colorOf = (h) => groupColors[structure.group[h]] ?? OTHER_GREY;
   } else if (traitShown()) {
     const kind = settings.colors, colors = data.inf[kind].map((name) => TRAIT_COLORS[kind][name] ?? OTHER_GREY);
     const { top, share } = treeTraits(structure, kind);
