@@ -1,7 +1,7 @@
 {
   "layout": "ranks",
-  "lineWidth": 0.6,
-  "hoverWidth": 1.3,
+  "lineWidth": 0.5,
+  "hoverWidth": 1,
   "mainGap": 3.5,
   "innerRadius": 0.2,
   "lineGap": 5,
@@ -13,7 +13,7 @@
   "hiddenRanks": [],
   "showRoot": true,
   "hiddenGroups": [],
-  "colors": "biomes",
+  "colors": "none",
   "majority": 0.5,
   "night": false
 }

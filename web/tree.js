@@ -5,7 +5,7 @@
 // (treeBranches, drawTree); the view and the part of it in the window
 // (viewWindow), and the taxa on screen (onScreen).
 
-import { TURN, below, turnFrom } from "./util.js";
+import { TURN, below, ease, easeOut, turnFrom } from "./util.js";
 import { DATES, TRAITS, settings } from "./settings.js";
 import { data } from "./data.js";
 import { OTHER_GREY, isNeutral, shown, theme } from "./colors.js";
@@ -942,7 +942,50 @@ export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } },
   };
   return { openAt, p: P, flow: blend };
 }
-export const MOVE_TIME = 350;   // ms, of the tree moving to how it flows again
+const MOVE_TIME = 350;   // ms, of the tree moving to how it flows again
+// The arrays of the flow a move goes from (`prev`, see treeMove), and what
+// it works out into (`blend`): theirs, and where each item was and goes.
+export const MOVE_KEYS = ["a0", "a1", "mid", "line"];
+export const newBlend = (t) => ({ ...newFlow(t, ["from", "to", ...MOVE_KEYS]), done: new Uint32Array(t.lo.length), frame: 0 });
+// How far `move` has gone now, 0 to 1 (1 once there, or with none): eased
+// in and out, or, going on from another move (`out`), only out, so as not
+// to stop between them.
+export function moveAt(move) {
+  const e = move ? (performance.now() - move.start) / MOVE_TIME : 1;
+  return e >= 1 ? 1 : move.out ? easeOut(e) : ease(e);
+}
+// The tree as `layout` moves now (see treeMove), or null once there, its
+// move cleared.
+export function moving(t, layout) {
+  const e = moveAt(layout.move);
+  if (e >= 1) return (layout.move = null);
+  return treeMove(t, layout, e, layout.blend);
+}
+// The tree `drawn` as it moves (see moving), every item open in it worked
+// out (the halves of each, down the order, parents first) and swapped into
+// `layout.prev`, for the next move to go on from it. Left out, from the
+// last, the items folding into their bundles (open in it, not where it
+// goes) whose lines are all within `tol` (radians) of their bundle's, as
+// good as folded: else, moves going on from each other while zooming out,
+// each keeping all its last one drew, would draw the lines of the deepest
+// zoom all the way out. (An item's own items open after it, already left
+// out, are within tol of its halves.) Returns how many are open.
+export function haltMove(t, layout, { p: P, flow }, tol) {
+  const { order, move: { pNew } } = layout, { lo, hi } = t, { mid, line } = flow;
+  for (let i = 0; i < P; i++) {
+    const h = order[i];
+    flow.ready(lo[h]);
+    if (hi[h] >= 0) flow.ready(hi[h]);
+  }
+  const apart = (h, a) => Math.abs(a - mid[h]) > tol;
+  let p = P;
+  for (; p > pNew; p--) {
+    const h = order[p - 1];
+    if (apart(h, mid[lo[h]]) || (hi[h] >= 0 && apart(h, mid[hi[h]])) || (h < t.ring.length && apart(h, line[h]))) break;
+  }
+  for (const key of MOVE_KEYS) [layout.prev[key], flow[key]] = [flow[key], layout.prev[key]];
+  return p;
+}
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
 // at any zoom, so zooming in separates them instead of thickening them, and
 // so does the line gap, so zooming in splits bundles into finer branches.

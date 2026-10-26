@@ -31,3 +31,5 @@ export function below(list, v, lo = 0, hi = list.length) {
 
 // (slow at both ends)
 export const ease = (e) => (e < 0.5 ? 4 * e * e * e : 1 - (2 - 2 * e) ** 3 / 2);
+// (slow at the end only)
+export const easeOut = (e) => 1 - (1 - e) ** 3;

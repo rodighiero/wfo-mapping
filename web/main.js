@@ -11,10 +11,9 @@
 // gap of room at its end: clades without the room for lines of their own
 // share one, in bundles that zooming in splits, the largest first, each
 // opening narrowing the rest, so that no clade keeps room it does not draw
-// in (see treeOrder and treeFlow); zooming in magnifies the tree, and once
-// it stops for a moment the tree flows again for the new zoom, while zooming
-// out it flows again at once, the taxon under the pointer kept in place
-// either way (see zoomAt). Gaps keep the major groups apart (see
+// in (see treeOrder and treeFlow); zooming, the tree flows again for the
+// new zoom at every step in or out, moving there, the taxon under the
+// pointer kept in place (see stepped). Gaps keep the major groups apart (see
 // treeLayout). Most parameters in `settings`
 // can be changed from the settings' panels on the left (which ranks are
 // hidden, only in web/settings.json); each change redraws the page.
@@ -41,7 +40,7 @@ import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "./data.js";
 import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
-import { MAIN_RANKS, MOVE_TIME, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeMove, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
+import { MAIN_RANKS, MOVE_KEYS, haltMove, innerRing, moveAt, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, moving, newBlend, newFlow, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeOrder, treeRoom, treeStructure, treeTraits, view, viewWindow } from "./tree.js";
 import { buildControls } from "./panels.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
@@ -62,9 +61,10 @@ const circleRadius = (w, h) => {
 // those whose lines need no more room than the circle has on screen at the
 // zoom the tree flows for (`flowZoom`, see zoomAt), and where they go (see
 // treeFlow), worked out again only when that many change or the gaps do;
-// when the zoom has stayed put (`moveNext`, see zoomAt), with the flow it
-// had kept (`prev`) for the tree to move from it (`move`, see treeMove). Returns them, with `deepest`, twice the zoom where every
-// item is open.
+// for the tree to move there (`moveNext`, see stepped), with the flow it had
+// kept (`prev`) for it to move from (`move`, see treeMove), or, moving
+// still, the tree as drawn (see haltMove). Returns them, with `deepest`,
+// twice the zoom where every item is open.
 let kept = {};
 function layoutOf(structure, radii, R) {
   if (kept.structure !== structure) kept = { structure, ...treeOrder(structure), p: -1, flow: newFlow(structure) };
@@ -74,15 +74,25 @@ function layoutOf(structure, radii, R) {
   const p = openCount(kept, room, flowZoom);
   const again = p !== kept.p || kept.share !== settings.gapShare;
   if (moveNext && kept.p >= 0 && kept.share === settings.gapShare) {
-    // (the flow it had: its arrays swapped with prev's when it flows again,
-    // which writes all it reads; as many open, only the view's turn moves
-    // it, copied)
-    kept.prev ??= newFlow(structure, ["a0", "a1", "mid", "line"]);
-    for (const key of ["a0", "a1", "mid", "line"]) {
-      if (again) [kept.prev[key], kept.flow[key]] = [kept.flow[key], kept.prev[key]];
-      else kept.prev[key].set(kept.flow[key]);
+    kept.prev ??= newFlow(structure, MOVE_KEYS);
+    kept.blend ??= newBlend(structure);
+    // (moving, as many open: the move kept, the view's turn added to it, see draw)
+    const drawn = moving(structure, kept);
+    if (!drawn || again) {
+      let pOld = kept.p;
+      // (moving: from the tree as drawn, lines a px from their bundle's folded)
+      if (drawn) pOld = haltMove(structure, kept, drawn, 1 / (view.k * R));
+      // (else from the flow it had: its arrays swapped with prev's when it
+      // flows again, which writes all it reads; as many open, only the
+      // view's turn moves it, copied)
+      else {
+        for (const key of MOVE_KEYS) {
+          if (again) [kept.prev[key], kept.flow[key]] = [kept.flow[key], kept.prev[key]];
+          else kept.prev[key].set(kept.flow[key]);
+        }
+      }
+      kept.move = { pOld, pNew: p, shift: 0, start: performance.now(), out: drawn !== null };
     }
-    kept.move = { pOld: kept.p, pNew: p, shift: 0, start: performance.now() };
   } else if (again) kept.move = null;
   if (again) {
     treeFlow(structure, kept, p, kept.flow);
@@ -162,47 +172,33 @@ function draw(canvas, allRanks, radii, structure) {
   // side.
   const R = circleRadius(w, h);
   const cx = w / 2, cy = h / 2;
-  // the tree at this zoom (see layoutOf), turned to keep what was under the
-  // pointer there (see zoomAt), or panned to put what it flies to on its way
-  // (see flyTo), drawn again next frame until there
+  // the tree at this zoom (see layoutOf), flowing again a step from the
+  // last (see stepped), turned to keep what was under the pointer there or
+  // what it flies to (see zoomedAt), and panned to put that on its way (see
+  // flyTo), drawn again next frame until there
   const flying = fly ? flyZoom() : null;
+  if (zoomedAt && stepped(view.k)) [anchor, flowZoom, moveNext] = [anchorOf(zoomedAt), view.k, true];
   const layout = layoutOf(structure, radii, R);
-  if (flying !== null) {
-    flyPlace(layout, radii, R, cx, cy, flying);
-    if (flying < 1) update();
-  }
   if (anchor || upright) {
     const turn = anchor ? anchorTurn(anchor) : -(turnFrom(view.rot + Math.PI, 0) - Math.PI);
     view.rot = upright ? 0 : view.rot + turn;
-    if (layout.move) layout.move.shift = -turn;
+    if (layout.move) layout.move.shift -= turn;
   }
   [anchor, upright] = [null, false];
+  if (flying !== null) {
+    flyPlace(radii, R, cx, cy, flying);
+    if (flying < 1) update();
+  }
   // landed: FLOW_DELAY later, as after a zoom, the tree flows for the
-  // flight's zoom, moving there, the item flown to kept in place (see flyTo)
+  // flight's zoom (see settleLater)
   if (flying >= 1) {
-    const { x } = fly;
     fly = null;
-    clearTimeout(flowTimer);
-    flowTimer = setTimeout(() => {
-      // (a rank's taxa round the centre, the tree turning none)
-      anchor = x < 0 ? null : { x, a: drawnAngleOf(x) };
-      [flowZoom, moveNext] = [view.k, true];
-      update();
-    }, FLOW_DELAY);
+    settleLater();
   }
   // the tree as drawn: as it flows, or part of the way there while it moves
   // (see treeMove), drawn again next frame
-  let drawn = layout;
-  if (layout.move) {
-    const e = (performance.now() - layout.move.start) / MOVE_TIME;
-    if (e >= 1) layout.move = null;
-    else {
-      layout.blend ??= { ...newFlow(structure, ["from", "to", "a0", "a1", "mid", "line"]),
-        done: new Uint32Array(structure.lo.length), frame: 0 };
-      drawn = treeMove(structure, layout, ease(e), layout.blend);
-      update();
-    }
-  }
+  const drawn = moving(structure, layout) ?? layout;
+  if (drawn !== layout) update();
   deepest = layout.deepest;
   const win = viewWindow(w, h, cx, cy);
   // the branches at this zoom, walked only where some of them may show
@@ -327,9 +323,10 @@ const update = () => {
     const key = `${ranks.map((rank) => rank.level).join()}|${[...settings.hiddenGroups].sort().join()}|${depth}`;
     // (what stands out is another tree's: none, until drawing looks again;
     // the taxon selected kept, as its node, unless left out, its rank or
-    // major group hidden)
+    // major group hidden; the taxon flown to, the zoom keeping none in place)
     if (key !== structureOf) {
       [structure, structureOf, focus, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
+      if (zoomedAt?.x >= 0) zoomedAt = { x: -1 };
       if (selected?.x !== undefined) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.clade) : null;
     }
     const radii = ringRadii(allRanks, structure.rings);
@@ -401,19 +398,40 @@ window.addEventListener("resize", update);
 // pointing at it names what is there (see pointAt). Chrome and Firefox report a pinch as a wheel event with
 // ctrlKey set; Safari sends its own gesture events, so while one is under way
 // its wheel events are ignored to keep from zooming twice.
-// Zooming in magnifies the tree as it flows; once the zoom has stayed put
-// for FLOW_DELAY, the tree flows again for it, moving there over MOVE_TIME
-// (see treeMove), the taxon under the pointer where the zoom ended kept in
-// place. Zooming out, the tree flows again at once, at every FLOW_STEP out
-// and all the way out, for the zoom it is at, its lines merging into
-// bundles, the taxon under the pointer kept in place: a flow kept from
-// deeper would draw far more lines than the window shows (each drawn, the
-// window holding all of the tree); once the zoom has stayed put, it flows
-// for it as zooming in. All the way out, once the zoom has stayed put, it
-// turns back upright.
+// Zooming, or flying (see flyTo), the tree flows again at every FLOW_STEP in
+// or out, and all the way out, for the zoom it is at, once its last move
+// has gone MOVE_ON of the way, moving there (see treeMove), its bundles
+// splitting into lines or its lines merging into bundles, the taxon under
+// the pointer, or flown to, kept in place (a flow kept from deeper, zooming
+// out, would draw far more lines than the window shows, each drawn, the
+// window holding all of the tree). Once the zoom has stayed put for
+// FLOW_DELAY, it flows for that zoom; all the way out from a zoom, it turns
+// back upright.
 const FLOW_DELAY = 400;   // ms
-const FLOW_STEP = 1.1;    // a step out, each flowing the whole tree again
+const FLOW_STEP = 1.1;    // a step in or out, each flowing the whole tree again
+const MOVE_ON = 0.5;      // of the last move, eased, before the next (see moveAt)
 let flowTimer;
+// what the zoom keeps in place: the screen point zoomed at, { px, py }, or
+// the taxon flown to, { x } (-1: a rank); null: none yet
+let zoomedAt = null;
+const anchorOf = ({ px, py, x }) => (x === undefined ? anchorAt(px, py) : keptAt(x));
+// (whether zoom k is a step in or out from the zoom the tree flows for, or
+// all the way out, and the last move far enough along)
+const stepped = (k) => (Math.max(k / flowZoom, flowZoom / k) > FLOW_STEP || k === 1 && flowZoom > 1) && moveAt(kept.move) >= MOVE_ON;
+// FLOW_DELAY from now, the tree flows for the zoom it is at, unless it does
+// already (all the way out from a zoom, turning back upright, as it was at
+// first, unless it is)
+function settleLater() {
+  clearTimeout(flowTimer);
+  flowTimer = setTimeout(() => {
+    const up = view.k === 1 && zoomedAt.x === undefined;
+    if (flowZoom === view.k && (!up || view.rot === 0)) return;
+    if (up) upright = true;
+    else anchor = anchorOf(zoomedAt);
+    [flowZoom, moveNext] = [view.k, true];
+    update();
+  }, FLOW_DELAY);
+}
 // The deepest zoom: twice the one where the last taxon gets a line of its
 // own, so that every taxon has one with room round it (`deepest`, from the
 // last drawing); at least 200×, for a tree small enough to show every tip
@@ -427,17 +445,8 @@ function zoomAt(px, py, factor) {
   view.y = py - (py - view.y) * (k / view.k);
   view.k = k;
   if (k === 1) view.x = view.y = 0;
-  // (a step out from the zoom the tree flows for: at once, as the tree is drawn now)
-  if (k < flowZoom / FLOW_STEP || k === 1 && flowZoom > 1) [anchor, flowZoom] = [anchorAt(px, py), k];
-  clearTimeout(flowTimer);
-  flowTimer = setTimeout(() => {
-    // (all the way out, the tree turns back upright, as it was at first)
-    if (view.k === 1 ? view.rot === 0 : flowZoom === view.k) return;
-    if (view.k === 1) upright = true;
-    else anchor = anchorAt(px, py);
-    [flowZoom, moveNext] = [view.k, true];
-    update();
-  }, FLOW_DELAY);
+  zoomedAt = { px, py };
+  settleLater();
   update();
 }
 let gesture = null;
@@ -901,9 +910,10 @@ locate.addEventListener("click", () => {
 // middle of the frame (all the way out, the tree stays in the middle of the
 // window; see flyPlace): x's point, on its line or the bundle's that holds
 // it as the zoom opens them, or the tree's centre, for a rank. The tree
-// keeps its flow while flying; FLOW_DELAY after it lands, it flows for the
-// new zoom, moving there as after a zoom (see treeMove), x turned to stay
-// where it landed. Zooming, panning or a double-click stops it.
+// flows again as it flies, as zooming (see stepped), and FLOW_DELAY after it
+// lands, for the zoom it landed at, moving there each time (see treeMove),
+// x turned to stay where it is (see keptAt). Zooming, panning or a
+// double-click stops it.
 const FLY_TIME = 900;     // ms
 const FLY_MARGIN = 0.12;  // × the frame's smaller side, left round what is flown to on every side
 // the flight under way, { x (-1: a rank), k0: the zoom it starts from, k1:
@@ -950,7 +960,7 @@ function flyTo(thing) {
   }
   const b = boxOf(k1);
   clearTimeout(flowTimer);
-  [anchor, upright, moveNext] = [null, false, false];
+  [anchor, upright, moveNext, zoomedAt] = [null, false, false, { x }];
   fly = { x, k0: view.k, k1, start: performance.now(), s0: null,
     off: [fx - w / 2 - ((b.x0 + b.x1) / 2) * k1 * R, fy - h / 2 - ((b.y0 + b.y1) / 2) * k1 * R] };
   update();
@@ -1055,22 +1065,20 @@ function rankBox(layout, r, radii) {
     return b;
   };
 }
-// The flight's progress at this frame, 0 to 1, its zoom set for it (the
-// tree's flow kept until it lands, see draw).
+// The flight's progress at this frame, 0 to 1, its zoom set for it.
 function flyZoom() {
   const e = Math.min(1, (performance.now() - fly.start) / FLY_TIME);
   view.k = fly.k0 * (fly.k1 / fly.k0) ** ease(e);
   return e;
 }
-// Once the tree has flowed for the frame (`layout`, see layoutOf), pan the
-// view to put the flight's item where it is on its way at progress e, for
+// Once the tree has flowed for the frame (see layoutOf), pan the view to
+// put the flight's item where it is on its way at progress e, for
 // what is flown to to land in the middle of the frame (see flyTo): its point
 // on its ring (a run's, where its line starts), on its line or on the
 // bundle's that holds it (see drawnHit), as the zoom opens them; the tree's
 // centre, for a rank.
-function flyPlace(layout, radii, R, cx, cy, e) {
+function flyPlace(radii, R, cx, cy, e) {
   const t = structure, { x } = fly;
-  layout.move = null;
   const a = x < 0 ? 0 : drawnAngleOf(x) + view.rot;
   const r = x < 0 ? 0 : view.k * radii[pointRing(t, x)] * R;
   // its screen point, the pan aside
@@ -1085,6 +1093,9 @@ function flyPlace(layout, radii, R, cx, cy, e) {
 const NONE = "–";   // the inspector's text where there is nothing to say
 // (of the line drawn for taxon x, as the tree flows: see drawnHit)
 const drawnAngleOf = (x) => drawnAngle(kept, drawnHit(x).h);
+// (what keeps taxon x where it is as the tree flows again, see anchorTurn;
+// none for a rank, -1, its taxa round the centre, the tree turning none)
+const keptAt = (x) => (x < 0 ? null : { x, a: drawnAngleOf(x) });
 
 // The line or arc of the last drawing (see drawTree) nearest (x, y), in
 // screen px, if within HOVER_REACH of it or half a line gap, whichever is
