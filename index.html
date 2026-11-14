@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WFO Visualization</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap">
+  <style>
+    :root { color-scheme: light dark; --paper: #fff; --ink: #000; --ink-2: #555; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #121212; --ink: #eee; --ink-2: #aaa; }
+    }
+    html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); }
+    body { display: grid; place-content: center; gap: 8px; font: 16px/1.4 "IBM Plex Sans", system-ui, sans-serif; }
+    a { color: inherit; }
+  </style>
+</head>
+<body>
+  <!-- the visualizations, each in its folder -->
+  <a href="dendrogram/">Dendrogram</a>
+  <a href="landscape/">Landscape</a>
+</body>
+</html>

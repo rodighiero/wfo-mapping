@@ -20,6 +20,9 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
                                          wcvp_continents.csv       from Kew's WCVP, ignored)
           tree_      tree_build.py     → tree_dataset.parquet
           web_       web_export.py     → web_inf.json, web_int.bin, web_txt.txt.gz
+          landscape_ landscape_umap.py → web_landscape.bin        (the species on a sphere, by UMAP)
+dendrogram/   the radial tree, reading data/'s web_ files
+landscape/    the species mapped by their taxonomy, after Sewall Wright's landscapes
 ```
 
 - **`wfo_`**: the source. The WFO Plant List, June 2026 release (Zenodo record
@@ -47,7 +50,7 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
 ## Running
 
 The environment is managed with [uv](https://docs.astral.sh/uv/): `pyproject.toml` lists
-the dependencies (pandas, pyarrow, requests, tqdm) and `uv.lock` pins their versions. The
+the dependencies (pandas, pyarrow, requests, tqdm, umap-learn) and `uv.lock` pins their versions. The
 first `uv run` creates `.venv/` with Python 3.12+ and installs them; no manual setup.
 
 Run the steps in this order; each reads the previous one's output:
@@ -57,19 +60,21 @@ uv run data/wfo_download.py                   # fetch the WFO backbone (Zenodo, 
 uv run data/wcvp_download.py                  # fetch the biomes and continents (Kew's WCVP, ~88 MB)
 uv run data/tree_build.py                     # → tree_dataset.parquet
 uv run data/web_export.py                     # → web_inf.json, web_int.bin, web_txt.txt.gz
+uv run data/landscape_umap.py                 # → web_landscape.bin (~10 min, one core)
 ```
 
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the
 scripts find their data files next to themselves.
 
 To view the page, install [Vite](https://vite.dev/) once with [Node](https://nodejs.org/)
-and start its dev server, then open http://localhost:8000/; the page reloads itself
-whenever a file in `web/` changes, and each change in the settings' panels is saved to
-`web/settings.json`:
+and start its dev server, then open http://localhost:8000/ (the dendrogram at
+/dendrogram/, the landscape at /landscape/); a page reloads itself
+whenever one of its files changes, and each change in the settings' panels is saved to
+`dendrogram/settings.json`:
 
 ```
 npm install                                   # once: Vite, into node_modules/
-npm run dev                                   # (or npm start) serves web/ and the data
+npm run dev                                   # (or npm start) serves the pages and the data
 ```
 
 To check that a change to the page draws what it did, compare it with a commit (`HEAD`

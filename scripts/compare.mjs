@@ -10,7 +10,7 @@
 //
 // The commit is checked out in a temporary git worktree; each side is served
 // by its own Vite dev server, on ports of its own, so a server already
-// running is left alone. The page's settings come from web/settings.json with
+// running is left alone. The page's settings come from dendrogram/settings.json with
 // the variant's colors and theme, served by the harness, and its saves are
 // swallowed: no settings file is written. The scenario zooms where lines are
 // drawn, freezes the tree part-way through its moves (a clock of the
@@ -34,7 +34,7 @@ const BROWSERS = [
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/brave-browser",
 ];
-// the settings each run is drawn with, over web/settings.json's
+// the settings each run is drawn with, over dendrogram/settings.json's
 const VARIANTS = {
   none: { colors: "none" },
   ranks: { colors: "none", layout: "ranks" },
@@ -42,6 +42,9 @@ const VARIANTS = {
   published: { colors: "published", night: true },
 };
 const PORTS = { base: 8101, work: 8102, devtools: 9339 };
+// where each side serves the dendrogram: at the root before the visualizations
+// had folders of their own (web/), at /dendrogram/ since
+const pageOf = (cwd) => (existsSync(join(cwd, "dendrogram")) ? "/dendrogram/" : "/");
 const SIZE = { width: 1400, height: 900 };
 
 const args = process.argv.slice(2);
@@ -59,6 +62,7 @@ mkdirSync(out);
 const worktree = join(tmp, "base");
 execFileSync("git", ["worktree", "add", "--quiet", "--detach", worktree, ref], { cwd: ROOT });
 symlinkSync(join(ROOT, "node_modules"), join(worktree, "node_modules"));
+const PAGE = { [PORTS.base]: pageOf(worktree), [PORTS.work]: pageOf(ROOT) };
 const children = [];
 // (the servers and the browser stopped, the worktree removed; the output
 // kept when it holds something)
@@ -125,7 +129,7 @@ async function play(port, settings) {
     source: "{ const real = performance.now.bind(performance); window.__freeze = null; performance.now = () => window.__freeze ?? real(); }",
   });
   await send("Emulation.setDeviceMetricsOverride", { ...SIZE, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: `http://localhost:${port}/` });
+  await send("Page.navigate", { url: `http://localhost:${port}${PAGE[port]}` });
   await sleep(1500);
   const loaded = `location.port === "${port}" && document.getElementById("search-input") && !document.getElementById("search-input").disabled`;
   for (let t = 0; !(await ev(loaded)); t++) {
@@ -314,7 +318,7 @@ try {
   const vite = (cwd, port) => start(join(cwd, "node_modules/.bin/vite"), ["--port", String(port), "--strictPort"], cwd, /Local:/);
   await Promise.all([vite(worktree, PORTS.base), vite(ROOT, PORTS.work),
     start(browser, ["--headless=new", `--user-data-dir=${join(tmp, "browser")}`, `--remote-debugging-port=${PORTS.devtools}`, "about:blank"], tmp, /DevTools listening/)]);
-  const own = JSON.parse(readFileSync(join(ROOT, "web/settings.json"), "utf8"));
+  const own = JSON.parse(readFileSync(join(ROOT, "dendrogram/settings.json"), "utf8"));
   console.log(`comparing ${ref} with the working copy: ${variants.join(", ")}`);
   const tab = await openTab();
   for (const variant of variants) {

@@ -1,5 +1,7 @@
-// Vite: serves web/ while developing (npm run dev, reloading the page whenever
-// web/ changes) and builds it into dist/ for a static host (npm run build).
+// Vite: serves the visualizations while developing (npm run dev, reloading a
+// page whenever its files change) and builds them into dist/ for a static host
+// (npm run build). Each is a page in its own folder, served at its name
+// (/dendrogram/, /landscape/), with index.html at the root linking to them.
 //
 // The page finds its data with new URL("../data/…", import.meta.url): in
 // development the server below serves the web_ files from data/ at /data/, and
@@ -8,7 +10,7 @@
 // relative, so dist/ works at any path, such as GitHub Pages' /wfo-visualization/.
 //
 // While developing, POST /settings saves the page's settings as
-// web/settings.json, which the page loads at startup as its defaults. Saving it
+// dendrogram/settings.json, which the page loads at startup as its defaults. Saving it
 // does not reload the page. Only a JSON object sent as JSON from the page's own
 // origin is saved, and the server listens on this computer only, so no other
 // site or machine can overwrite it. A built page has no such endpoint, and
@@ -20,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 const DATA = fileURLToPath(new URL("data/", import.meta.url));
-const SETTINGS = fileURLToPath(new URL("web/settings.json", import.meta.url));
+const SETTINGS = fileURLToPath(new URL("dendrogram/settings.json", import.meta.url));
 const MAX_SETTINGS = 1 << 20; // bytes
 
 function fail(res, status, message) {
@@ -88,14 +90,22 @@ const devServer = {
 };
 
 export default defineConfig({
-  root: "web",
+  root: ".",
   base: "./",
   plugins: [devServer],
   // settings.json unwatched: saving it would reload the page (main.js names
   // it, so Vite counts it among the page's files)
-  server: { port: 8000, strictPort: true, watch: { ignored: [SETTINGS] } },
+  // (nor the data, the Python environment or the build: nothing to reload)
+  server: { port: 8000, strictPort: true, watch: { ignored: [SETTINGS, "**/data/**", "**/.venv/**", "**/dist/**"] } },
   build: {
-    outDir: "../dist",
+    outDir: "dist",
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL("index.html", import.meta.url)),
+        dendrogram: fileURLToPath(new URL("dendrogram/index.html", import.meta.url)),
+        landscape: fileURLToPath(new URL("landscape/index.html", import.meta.url)),
+      },
+    },
     emptyOutDir: true,
     // the data stay files, however small, fetched like the rest
     assetsInlineLimit: 0,
