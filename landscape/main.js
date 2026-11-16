@@ -1,16 +1,16 @@
-// The landscape: the species alone, one point each, where
+// The landscape: the species alone, one white point each, where
 // data/landscape_umap.py put them with UMAP from the taxonomy alone, on a
 // sphere, drawn as a globe or as a map in Mercator's projection (see
-// PROJECTIONS, where others can join). Zoom with the wheel, turn the sphere by dragging inside the
-// frame, double-click to see it as it was.
-// Colored and named by the taxa of Li & Abe's MDL tree cut of the species in
-// view (see mdlCut), recut as the view settles: each taxon named where most
-// of its species are (see clusters), the larger first, as many as fit
-// without overlapping.
+// PROJECTIONS, where others can join), with elevation lines where the
+// species are dense (see dem and drawContours). Zoom with the wheel, turn the
+// sphere by dragging inside the frame, double-click to see it as it was.
+// Named by the taxa of Li & Abe's MDL tree cut of the species in view (see
+// mdlCut), recut as the view settles: each taxon named where most of its
+// species are (see clusters), the larger first, as many as fit without
+// overlapping.
 
 import { data, names, loadData, loadNames } from "../dendrogram/data.js";
 import { ladderOrder } from "../dendrogram/tree.js";
-import { OTHER_GREY, shown } from "../dendrogram/colors.js";
 
 await loadData();
 const { inf, parent, level } = data;
@@ -62,33 +62,13 @@ function mdlCut() {
     cutOf[i] = up >= 0 ? up : keep[i] ? i : -1;
   }
 }
-// each row's place in the dendrogram's order, for hues that stay as the cut
-// changes
-const ladderPlace = new Uint32Array(inf.count);
-ladderOrder(data).forEach((x, k) => { ladderPlace[x] = k; });
-const rgbOf = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
-
-// Each species' color, as [r, g, b, 255] at 4 × its place in umapRows: its
-// class's hue, by the class's place in the dendrogram's order (the golden
-// angle apart, so neighbours differ), grey until the first cut; each class's
-// worked out once.
+// Each species' color, as [r, g, b, 255] at 4 × its place in umapRows: all
+// pure white (black by day, on white paper).
 function speciesColors() {
-  const out = new Uint8Array(umapRows.length * 4), grey = rgbOf(shown(OTHER_GREY)), hue = new Map();
-  const dark = document.documentElement.dataset.theme === "dark";
-  for (let k = 0; k < umapRows.length; k++) {
-    const c = cutOf[umapRows[k]];
-    let rgb = hue.get(c);
-    if (!rgb) hue.set(c, rgb = c < 0 ? grey : hslRgb((ladderPlace[c] * 137.508) % 360, 0.55, dark ? 0.6 : 0.5));
-    out[4 * k] = rgb[0]; out[4 * k + 1] = rgb[1]; out[4 * k + 2] = rgb[2]; out[4 * k + 3] = 255;
-  }
+  const v = document.documentElement.dataset.theme === "dark" ? 255 : 0;
+  const out = new Uint8Array(umapRows.length * 4).fill(v);
+  for (let k = 0; k < umapRows.length; k++) out[4 * k + 3] = 255;
   return out;
-}
-function hslRgb(h, s, l) {
-  const f = (n) => {
-    const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
-    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
-  };
-  return [f(0), f(8), f(4)];
 }
 
 let colors, labels;
@@ -102,12 +82,77 @@ for (let k = 0; k < n; k++) {
   const lon = umapXY[2 * k], lat = umapXY[2 * k + 1];
   ux[k] = Math.cos(lat) * Math.cos(lon); uy[k] = Math.cos(lat) * Math.sin(lon); uz[k] = Math.sin(lat);
 }
+
+// The elevation: the species' density on the sphere, as Sewall Wright's
+// landscapes rise where the forms are many: each species a Gaussian bump of
+// DEM_SIGMA (an angle) about it, summed on a grid of DEM_CELL (longitude by
+// latitude). Separable: first along each parallel, the bump as wide in
+// longitude as the parallel is short (round the antimeridian; near the poles
+// the whole parallel), then along the meridians (none past the poles). No
+// share of a cell's area enters, so the small cells near the poles make no
+// false peaks. Its lines (LEVELS) rise geometrically from LOWEST × the
+// median elevation, by area, to the highest, every INDEX-th an index line.
+const DEM_CELL = Math.PI / 360, DEM_SIGMA = 2 * Math.PI / 180, LEVELS = 16, INDEX = 5;
+// the lowest line, as a share of the median elevation (lower, wider hills
+// that run into each other)
+const LOWEST = 0.5;
+const DEM_LON = 720, DEM_LAT = 360;
+const cosLat = (j) => Math.cos((j + 0.5) * DEM_CELL - Math.PI / 2);
+const dem = (() => {
+  const count = new Float64Array(DEM_LON * DEM_LAT);
+  for (let k = 0; k < n; k++) {
+    const i = Math.min(DEM_LON - 1, Math.floor((Math.atan2(uy[k], ux[k]) + Math.PI) / DEM_CELL));
+    const j = Math.min(DEM_LAT - 1, Math.floor((Math.asin(Math.max(-1, Math.min(1, uz[k]))) + Math.PI / 2) / DEM_CELL));
+    count[j * DEM_LON + i]++;
+  }
+  // (a Gaussian of `sigma` cells, its peak 1, at most `max` cells either side)
+  const bump = (sigma, max) => {
+    const r = Math.min(max, Math.ceil(3 * sigma));
+    return Float64Array.from({ length: 2 * r + 1 }, (_, t) => Math.exp(-0.5 * ((t - r) / sigma) ** 2));
+  };
+  const along = new Float64Array(DEM_LON * DEM_LAT);
+  for (let j = 0; j < DEM_LAT; j++) {
+    const w = bump(DEM_SIGMA / DEM_CELL / Math.max(1e-3, cosLat(j)), (DEM_LON - 1) / 2 | 0), r = (w.length - 1) / 2;
+    const row = j * DEM_LON;
+    for (let i = 0; i < DEM_LON; i++) {
+      const c = count[row + i];
+      if (!c) continue;
+      for (let t = -r; t <= r; t++) along[row + ((i + t) % DEM_LON + DEM_LON) % DEM_LON] += c * w[t + r];
+    }
+  }
+  const out = new Float32Array(DEM_LON * DEM_LAT), w = bump(DEM_SIGMA / DEM_CELL, DEM_LAT), r = (w.length - 1) / 2;
+  for (let j = 0; j < DEM_LAT; j++) for (let t = -r; t <= r; t++) {
+    const jj = j + t;
+    if (jj < 0 || jj >= DEM_LAT) continue;
+    const wt = w[t + r];
+    for (let i = 0; i < DEM_LON; i++) out[j * DEM_LON + i] += wt * along[jj * DEM_LON + i];
+  }
+  return out;
+})();
+const levels = (() => {
+  const order = Array.from(dem.keys()).sort((a, b) => dem[a] - dem[b]);
+  const area = (c) => cosLat(Math.floor(c / DEM_LON));
+  let total = 0, half = 0, median = 0;
+  for (const c of order) total += area(c);
+  for (const c of order) if ((half += area(c)) >= total / 2) { median = dem[c]; break; }
+  const top = dem[order[order.length - 1]], low = Math.max(LOWEST * median, top * 1e-3);
+  return Array.from({ length: LEVELS }, (_, t) => low * (top / low) ** (t / LEVELS));
+})();
+// (the elevation at a point of the sphere, bilinear between the cells' centres)
+function elevation(px, py, pz) {
+  const x = (Math.atan2(py, px) + Math.PI) / DEM_CELL - 0.5;
+  const y = Math.max(0, Math.min(DEM_LAT - 1.001, (Math.asin(Math.max(-1, Math.min(1, pz))) + Math.PI / 2) / DEM_CELL - 0.5));
+  const i0 = Math.floor(x), j0 = Math.floor(y), fx = x - i0, fy = y - j0;
+  const a = (i0 % DEM_LON + DEM_LON) % DEM_LON, b = (a + 1) % DEM_LON, r0 = j0 * DEM_LON, r1 = r0 + DEM_LON;
+  return (dem[r0 + a] * (1 - fx) + dem[r0 + b] * fx) * (1 - fy) + (dem[r1 + a] * (1 - fx) + dem[r1 + b] * fx) * fy;
+}
 // The projections, each defined once, for the species, their labels, the
 // frame and the pointer alike (a new one needs only an entry here):
 // `point(x, y, z, out)` takes a point of the sphere already turned (see
 // turn: x towards the viewer, y to the right, z up) to out = [x, y, shade]
 // on a projection of radius 1, y downwards, or returns false where the
-// projection does not show it; `scale(side)` the radius that fits it in a
+// projection does not show it; `invert(X, Y, out)` the other way, a point of
+// the projection back to out = [x, y, z] on the sphere, or false off it; `scale(side)` the radius that fits it in a
 // frame `side` across; `within(dx, dy, f)` whether a point that far from the
 // centre is inside the frame, `f` its half side; `outline(ctx, cx, cy, f)` the
 // frame's path. Globe: orthographic, the near side only, darker towards the
@@ -131,6 +176,12 @@ const PROJECTIONS = {
       out[0] = y; out[1] = -z; out[2] = 0.35 + 0.65 * x;
       return true;
     },
+    invert(X, Y, out) {
+      const d = X * X + Y * Y;
+      if (d > 1) return false;
+      out[0] = Math.sqrt(1 - d); out[1] = X; out[2] = -Y;
+      return true;
+    },
   },
   mercator: {
     ...square,
@@ -139,6 +190,12 @@ const PROJECTIONS = {
       const lat = Math.asin(Math.max(-1, Math.min(1, z)));
       if (Math.abs(lat) > MAX_LAT) return false;
       out[0] = Math.atan2(y, x); out[1] = -Math.log(Math.tan(Math.PI / 4 + lat / 2)); out[2] = 1;
+      return true;
+    },
+    invert(X, Y, out) {
+      const lat = 2 * Math.atan(Math.exp(-Y)) - Math.PI / 2;
+      if (Math.abs(X) > Math.PI || Math.abs(lat) > MAX_LAT) return false;
+      out[0] = Math.cos(lat) * Math.cos(X); out[1] = Math.cos(lat) * Math.sin(X); out[2] = Math.sin(lat);
       return true;
     },
   },
@@ -151,6 +208,12 @@ function turn({ lon, lat }, px, py, pz, out) {
   const cl = Math.cos(lon), sl = Math.sin(lon), cp = Math.cos(lat), sp = Math.sin(lat);
   const a = px * cl + py * sl;
   out[0] = a * cp + pz * sp; out[1] = -px * sl + py * cl; out[2] = -a * sp + pz * cp;
+}
+// (turn undone: a point in the viewer's axes back to the sphere's)
+function unturn({ lon, lat }, x, y, z, out) {
+  const cl = Math.cos(lon), sl = Math.sin(lon), cp = Math.cos(lat), sp = Math.sin(lat);
+  const a = x * cp - z * sp;
+  out[0] = a * cl - y * sl; out[1] = a * sl + y * cl; out[2] = x * sp + z * cp;
 }
 // The species as the chosen projection draws them, `put(k, x, y, shade)` in
 // the view's units, drawn at radius `r` about (`cx`, `cy`) and only within the
@@ -244,7 +307,7 @@ function drawLabels(f) {
 // under the pointer, in both projections.
 // Two canvases, one over the other: the species, drawn by WebGL as points
 // (the projection worked out here, each species' place uploaded each frame,
-// its color only when the cut changes), and over them, in 2D, the frame and
+// its color once), and over them, in 2D, the frame and
 // the labels, which also takes the pointer.
 const glCanvas = document.getElementById("points"), canvas = document.getElementById("labels");
 const ctx = canvas.getContext("2d"), gl = glCanvas.getContext("webgl2", { antialias: false });
@@ -308,7 +371,7 @@ const points = (() => {
       gl.uniform1f(size, pointSize);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.drawArrays(gl.POINTS, 0, n);
+      if (showDots.checked) gl.drawArrays(gl.POINTS, 0, n);
     },
   };
 })();
@@ -320,6 +383,64 @@ function frame() {
   const w = innerWidth, h = innerHeight, side = Math.min(w, h) - 80;
   const r = PROJECTIONS[projection.value].scale(side) * view.zoom;
   return { lon: view.lon, lat: view.lat, r, cx: w / 2, cy: h / 2, frame: side / 2 };
+}
+// The elevation lines in view: the elevation sampled on a grid over the
+// frame, every few pixels (at most CONTOUR_GRID a side), each node taken back
+// to the sphere through the projection's invert (none off the map), then
+// marching squares at each level, the lines interpolated along the cells'
+// sides, a saddle settled by the cell's mean; one path per level, clipped to
+// the frame, fainter the lower, every INDEX-th a little heavier.
+const CONTOUR_GRID = 160;
+function drawContours(f) {
+  const p = PROJECTIONS[projection.value], step = Math.max(3, (2 * f.frame) / CONTOUR_GRID);
+  const nx = Math.ceil((2 * f.frame) / step) + 1, x0 = f.cx - f.frame, y0 = f.cy - f.frame;
+  const v = new Float32Array(nx * nx), s = [0, 0, 0], t = [0, 0, 0];
+  for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) {
+    const X = (x0 + i * step - f.cx) / f.r, Y = (y0 + j * step - f.cy) / f.r;
+    if (!p.invert(X, Y, s)) { v[j * nx + i] = NaN; continue; }
+    unturn(f, s[0], s[1], s[2], t);
+    v[j * nx + i] = elevation(t[0], t[1], t[2]);
+  }
+  const paths = levels.map(() => new Path2D());
+  for (let l = 0; l < levels.length; l++) {
+    const lev = levels[l], path = paths[l];
+    for (let j = 0; j < nx - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const tl = v[j * nx + i], tr = v[j * nx + i + 1], bl = v[(j + 1) * nx + i], br = v[(j + 1) * nx + i + 1];
+      const c = (tl >= lev ? 8 : 0) | (tr >= lev ? 4 : 0) | (br >= lev ? 2 : 0) | (bl >= lev ? 1 : 0);
+      if (c === 0 || c === 15 || Number.isNaN(tl + tr + bl + br)) continue;
+      const x = x0 + i * step, y = y0 + j * step;
+      // the crossings on each side: top, right, bottom, left
+      const top = () => [x + step * (lev - tl) / (tr - tl), y];
+      const right = () => [x + step, y + step * (lev - tr) / (br - tr)];
+      const bottom = () => [x + step * (lev - bl) / (br - bl), y + step];
+      const left = () => [x, y + step * (lev - tl) / (bl - tl)];
+      const seg = (a, b) => { const [ax, ay] = a(), [bx, by] = b(); path.moveTo(ax, ay); path.lineTo(bx, by); };
+      const high = (tl + tr + bl + br) / 4 >= lev;
+      switch (c) {
+        case 1: case 14: seg(left, bottom); break;
+        case 2: case 13: seg(bottom, right); break;
+        case 3: case 12: seg(left, right); break;
+        case 4: case 11: seg(top, right); break;
+        case 6: case 9: seg(top, bottom); break;
+        case 7: case 8: seg(left, top); break;
+        case 5: if (high) { seg(left, top); seg(bottom, right); } else { seg(left, bottom); seg(top, right); } break;
+        case 10: if (high) { seg(top, right); seg(left, bottom); } else { seg(left, top); seg(bottom, right); } break;
+      }
+    }
+  }
+  ctx.save();
+  ctx.beginPath();
+  p.outline(ctx, f.cx, f.cy, f.frame);
+  ctx.clip();
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--ink");
+  // fainter low, stronger high: the valleys whisper, the summits speak
+  paths.forEach((path, l) => {
+    const index = (l + 1) % INDEX === 0, height = l / (levels.length - 1);
+    ctx.globalAlpha = Math.min(1, 0.15 + 0.6 * height + (index ? 0.15 : 0));
+    ctx.lineWidth = index ? 1.1 : 0.6;
+    ctx.stroke(path);
+  });
+  ctx.restore();
 }
 function draw() {
   const dpr = devicePixelRatio, w = innerWidth, h = innerHeight;
@@ -349,11 +470,12 @@ function draw() {
   ctx.beginPath();
   PROJECTIONS[projection.value].outline(ctx, f.cx, f.cy, f.frame);
   ctx.stroke();
-  drawLabels(f);
+  if (showElevation.checked) drawContours(f);
+  if (showLabels.checked) drawLabels(f);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   recut();
 }
-// The cut, its colors and labels made again once the view has stood still a
+// The cut and its labels made again once the view has stood still a
 // moment (from the species in view as last drawn), unless the view is as it
 // was at the last cut.
 let cutTimer = 0, cutView = "";
@@ -369,7 +491,6 @@ function recut() {
 }
 function cutNow() {
   mdlCut();
-  colors = speciesColors();
   labels = clusters();
   draw();
 }
@@ -407,6 +528,31 @@ canvas.addEventListener("pointerup", () => { drag = null; });
 canvas.addEventListener("dblclick", () => { Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); });
 addEventListener("resize", redraw);
 projectionField.addEventListener("change", redraw);
+// the species, the labels and the elevation lines, each shown or hidden by
+// its checkbox (the
+// species in view still cut, and labeled, when hidden)
+const showDots = document.getElementById("show-dots"), showLabels = document.getElementById("show-labels");
+const showElevation = document.getElementById("show-elevation");
+document.getElementById("show").addEventListener("change", redraw);
+// The projection and the checkboxes kept in this browser (localStorage,
+// "landscape:settings") and set again on the next visit; left as they are
+// where the browser keeps nothing.
+const SETTINGS = "landscape:settings", boxes = { dots: showDots, labels: showLabels, elevation: showElevation };
+try {
+  const kept = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}");
+  const radio = projectionField.querySelector(`input[value="${kept.projection}"]`);
+  if (radio) radio.checked = true;
+  for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
+} catch { /* nothing kept, or no storage */ }
+const keepSettings = () => {
+  try {
+    const kept = { projection: projection.value };
+    for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
+    localStorage.setItem(SETTINGS, JSON.stringify(kept));
+  } catch { /* no storage */ }
+};
+projectionField.addEventListener("change", keepSettings);
+document.getElementById("show").addEventListener("change", keepSettings);
 document.getElementById("count").textContent = `${new Intl.NumberFormat("en").format(species.length)} species`;
 // a first drawing (grey) to see what is in view, then the first cut at once
 colors = speciesColors();

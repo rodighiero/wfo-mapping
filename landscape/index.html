@@ -27,7 +27,7 @@
     fieldset { margin: 0; padding: 0; border: 0; display: flex; gap: 10px; align-items: center; }
     legend { float: left; padding: 0; }
     fieldset label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
-    input[type="radio"] { margin: 0; accent-color: var(--ink); }
+    input[type="radio"], input[type="checkbox"] { margin: 0; accent-color: var(--ink); }
   </style>
 </head>
 <body>
@@ -40,6 +40,12 @@
       <legend>projected as</legend>
       <label><input type="radio" name="projection" value="globe" checked> globe</label>
       <label><input type="radio" name="projection" value="mercator"> Mercator</label>
+    </fieldset>
+    <fieldset id="show">
+      <legend>showing</legend>
+      <label><input type="checkbox" id="show-dots" checked> species</label>
+      <label><input type="checkbox" id="show-labels" checked> labels</label>
+      <label><input type="checkbox" id="show-elevation" checked> elevation</label>
     </fieldset>
   </header>
   <script type="module" src="main.js"></script>
