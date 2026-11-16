@@ -10,7 +10,7 @@
 //
 // The commit is checked out in a temporary git worktree; each side is served
 // by its own Vite dev server, on ports of its own, so a server already
-// running is left alone. The page's settings come from dendrogram/settings.json with
+// running is left alone. The page's settings come from web/dendrogram/settings.json with
 // the variant's colors and theme, served by the harness, and its saves are
 // swallowed: no settings file is written. The scenario zooms where lines are
 // drawn, freezes the tree part-way through its moves (a clock of the
@@ -34,7 +34,7 @@ const BROWSERS = [
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/brave-browser",
 ];
-// the settings each run is drawn with, over dendrogram/settings.json's
+// the settings each run is drawn with, over web/dendrogram/settings.json's
 const VARIANTS = {
   none: { colors: "none" },
   ranks: { colors: "none", layout: "ranks" },
@@ -44,7 +44,8 @@ const VARIANTS = {
 const PORTS = { base: 8101, work: 8102, devtools: 9339 };
 // where each side serves the dendrogram: at the root before the visualizations
 // had folders of their own (web/), at /dendrogram/ since
-const pageOf = (cwd) => (existsSync(join(cwd, "dendrogram")) ? "/dendrogram/" : "/");
+// (web/dendrogram/ since the landscape became the main page, served at the root)
+const pageOf = (cwd) => (existsSync(join(cwd, "dendrogram")) || existsSync(join(cwd, "web/dendrogram")) ? "/dendrogram/" : "/");
 const SIZE = { width: 1400, height: 900 };
 
 const args = process.argv.slice(2);
@@ -318,7 +319,7 @@ try {
   const vite = (cwd, port) => start(join(cwd, "node_modules/.bin/vite"), ["--port", String(port), "--strictPort"], cwd, /Local:/);
   await Promise.all([vite(worktree, PORTS.base), vite(ROOT, PORTS.work),
     start(browser, ["--headless=new", `--user-data-dir=${join(tmp, "browser")}`, `--remote-debugging-port=${PORTS.devtools}`, "about:blank"], tmp, /DevTools listening/)]);
-  const own = JSON.parse(readFileSync(join(ROOT, "dendrogram/settings.json"), "utf8"));
+  const own = JSON.parse(readFileSync(join(ROOT, "web/dendrogram/settings.json"), "utf8"));
   console.log(`comparing ${ref} with the working copy: ${variants.join(", ")}`);
   const tab = await openTab();
   for (const variant of variants) {

@@ -1,0 +1,18 @@
+/* The menu between the visualizations, shared by their pages: in the
+   window's bottom right corner, 14 px from its edges as the pages' panels,
+   its links turned to read upwards, one over the other, the home page's
+   (web/index.html: the two to choose from) an icon between them, so that
+   it takes a narrow strip, on the pages' backing, the page shown underlined (the
+   landscape's labels keep off it, see its main.js). */
+nav.views {
+  position: fixed; right: 14px; bottom: 14px; z-index: 10;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 3px; background: var(--backing);
+  font: 600 9px "IBM Plex Sans", system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
+}
+nav.views a {
+  padding: 9px 4px; color: var(--ink-2); text-decoration: none;
+  writing-mode: vertical-rl; transform: rotate(180deg);
+}
+nav.views a.home { writing-mode: horizontal-tb; transform: none; padding: 4px; line-height: 0; }
+nav.views a:hover { color: var(--ink); }
+nav.views a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }

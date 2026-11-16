@@ -4,7 +4,7 @@
 
 import { below } from "./util.js";
 import { DATES, settings } from "./settings.js";
-import { data } from "./data.js";
+import { data } from "../data.js";
 
 // The scale of each of DATES, worked out once per scale, over the known dates
 // of its kinds, in its unit, each no earlier than `from`: `step`, each date's

@@ -7,7 +7,7 @@
 
 import { TURN, below, ease, easeOut, turnFrom } from "./util.js";
 import { DATES, TRAITS, settings } from "./settings.js";
-import { data } from "./data.js";
+import { data } from "../data.js";
 import { OTHER_GREY, isNeutral, shown, theme } from "./colors.js";
 
 // The principal ranks of botanical nomenclature: the main ranks (they set the

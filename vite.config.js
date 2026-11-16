@@ -1,20 +1,22 @@
-// Vite: serves the visualizations while developing (npm run dev, reloading a
-// page whenever its files change) and builds them into dist/ for a static host
-// (npm run build). Each is a page in its own folder, served at its name
-// (/dendrogram/, /landscape/), with index.html at the root linking to them.
+// Vite: serves web/ while developing (npm run dev, reloading a page whenever
+// its files change) and builds it into dist/ for a static host (npm run
+// build). A home page at the root (web/index.html) to choose between the two
+// visualizations, the landscape at /landscape/ (web/landscape/) and the
+// dendrogram at /dendrogram/ (web/dendrogram/), both reading web/data.js,
+// with a menu between them and home (web/nav.css).
 //
-// The page finds its data with new URL("../data/…", import.meta.url): in
+// The pages find their data with new URL("../data/…", import.meta.url): in
 // development the server below serves the web_ files from data/ at /data/, and
 // the build copies them into dist/assets/ with a hash in their names, so a
 // browser never pairs a cached file with another export's. The base is
 // relative, so dist/ works at any path, such as GitHub Pages' /wfo-visualization/.
 //
-// While developing, POST /settings saves the page's settings as
-// dendrogram/settings.json, which the page loads at startup as its defaults. Saving it
-// does not reload the page. Only a JSON object sent as JSON from the page's own
-// origin is saved, and the server listens on this computer only, so no other
-// site or machine can overwrite it. A built page has no such endpoint, and
-// does not save them.
+// While developing, POST /settings saves the dendrogram's settings as
+// web/dendrogram/settings.json, which it loads at startup as its defaults.
+// Saving it does not reload the page. Only a JSON object sent as JSON from the
+// page's own origin is saved, and the server listens on this computer only, so
+// no other site or machine can overwrite it. A built page has no such
+// endpoint, and does not save them.
 
 import { createReadStream } from "node:fs";
 import { stat, writeFile } from "node:fs/promises";
@@ -22,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 const DATA = fileURLToPath(new URL("data/", import.meta.url));
-const SETTINGS = fileURLToPath(new URL("dendrogram/settings.json", import.meta.url));
+const SETTINGS = fileURLToPath(new URL("web/dendrogram/settings.json", import.meta.url));
 const MAX_SETTINGS = 1 << 20; // bytes
 
 function fail(res, status, message) {
@@ -90,20 +92,19 @@ const devServer = {
 };
 
 export default defineConfig({
-  root: ".",
+  root: "web",
   base: "./",
   plugins: [devServer],
-  // settings.json unwatched: saving it would reload the page (main.js names
-  // it, so Vite counts it among the page's files)
-  // (nor the data, the Python environment or the build: nothing to reload)
-  server: { port: 8000, strictPort: true, watch: { ignored: [SETTINGS, "**/data/**", "**/.venv/**", "**/dist/**"] } },
+  // settings.json unwatched: saving it would reload the page (settings.js
+  // names it, so Vite counts it among the page's files)
+  server: { port: 8000, strictPort: true, watch: { ignored: [SETTINGS] } },
   build: {
-    outDir: "dist",
+    outDir: "../dist",
     rollupOptions: {
       input: {
-        index: fileURLToPath(new URL("index.html", import.meta.url)),
-        dendrogram: fileURLToPath(new URL("dendrogram/index.html", import.meta.url)),
-        landscape: fileURLToPath(new URL("landscape/index.html", import.meta.url)),
+        home: fileURLToPath(new URL("web/index.html", import.meta.url)),
+        landscape: fileURLToPath(new URL("web/landscape/index.html", import.meta.url)),
+        dendrogram: fileURLToPath(new URL("web/dendrogram/index.html", import.meta.url)),
       },
     },
     emptyOutDir: true,

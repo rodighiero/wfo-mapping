@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <!-- day or night, before the page shows: as the system is, until main.js
        has the settings, which may say otherwise -->
+  <link rel="stylesheet" href="../nav.css">
   <script>
     document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   </script>
@@ -40,7 +41,8 @@
     .column > * { pointer-events: auto; }
     /* (the settings scroll when taller than the window) */
     #settings { left: 14px; width: 150px; overflow-y: auto; }
-    #lookup { right: 14px; width: 300px; }
+    /* (the search ends over the menu between the visualizations, nav.css) */
+    #lookup { right: 14px; width: 300px; bottom: 216px; }
     /* a panel: its title, then what it holds, on a white backing (panels.js
        adds the titles) */
     .panel {
@@ -302,6 +304,11 @@
       </div>
     </div>
   </div>
+  <nav class="views" aria-label="visualizations">
+    <a href="../landscape/">Landscape</a>
+    <a href="../" class="home" title="home" aria-label="home"><svg viewBox="0 0 11 11" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M1.5 5.5L5.5 1.5L9.5 5.5M2.5 4.5V9.5H8.5V4.5"/></svg></a>
+    <a href="./" aria-current="page">Dendrogram</a>
+  </nav>
   <script type="module" src="main.js"></script>
 </body>
 </html>

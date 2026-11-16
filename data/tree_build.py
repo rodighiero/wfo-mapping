@@ -2,7 +2,7 @@
 data/tree_build.py — Turn the WFO classification into the shared taxonomy tree.
 
 Keeps only the accepted names, links each to its parent, and measures every
-node. The result is the one file the radial tree is drawn from:
+node. The result is the one file the web page's data are exported from:
 
     data/tree_dataset.parquet   one row per accepted taxon, in tree order:
         taxonID, label, author, published, rank, level, group, parent, depth,
@@ -17,7 +17,7 @@ unchecked), the tree's own or not.
 
 Row order is the tree order: a depth-first walk from the root, siblings sorted
 alphabetically by name. Parents come before their children and every clade is
-a contiguous run of rows, so the radial layout can read the rows top to bottom.
+a contiguous run of rows, so a clade can be read as a run of rows, top to bottom.
 `level`  = position of the rank in WFO's rank sequence (kingdom=0 … lusus=27;
            any rank WFO does not list = 28).
 `author` = the name's authorship (scientificNameAuthorship; empty if none).

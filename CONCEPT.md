@@ -64,13 +64,15 @@ the exact verb: the prompter gives breath, not content.
 
 ## The essay as a series
 
-**Current state (2026-10-02): the radial tree, on the web.** The series was built as nine
-matplotlib plates and is now being rebuilt as a single web page: the World Flora Online
-taxonomy as a radial tree, static first, then with an interface (still to be designed;
-candidates: zoom from the kingdom to *Nymphaea alba*, labels by scale, search). All nine plates were removed from the repository;
-they are recoverable in git (plates 1–6 at `54371ce`, plates 7–9 at `5fd0bd7`). The repository
-now holds only the offline data pipeline in `data/`. The notes and tables below are kept as the
-record of the nine-plate arc the web version grows out of.
+**Current state (2026-11-16): the landscape, on the web.** The series was built as nine
+matplotlib plates, then rebuilt as a web page drawing the World Flora Online taxonomy as a
+radial tree; that tree has now given way to a **landscape**: the species alone, laid out on
+a sphere by UMAP from their taxonomy, after Sewall Wright's adaptive landscapes, named by
+the MDL cut of the taxa in view. All nine plates were removed from the repository; they are
+recoverable in git (plates 1–6 at `54371ce`, plates 7–9 at `5fd0bd7`); the web radial tree
+stays beside the landscape, a menu away. The repository holds the offline data pipeline in
+`data/` and the pages in `web/`. The notes and tables below are kept as the record of the nine-plate arc the
+web version grows out of.
 
 **Settled 2026-07-20: nine plates in three groups of three.** The arc scales outward
 from a single flower to the whole archive — the same move the essay's argument makes,
@@ -107,6 +109,12 @@ scripts and renders are recoverable in git at `54371ce`.
 their renders were removed as well (recoverable at `5fd0bd7`); the radial tree is to be
 rebuilt as a web page, static first, then with an interface. The Python scripts remain
 as the offline data pipeline, now gathered in `data/` (`wfo_`, `tree_`).
+
+**Settled 2026-11-16: the landscape beside the radial tree.** The landscape, built beside
+the web radial tree since 2026-11-14, is now the visualization worked on; the radial tree
+(the dendrogram) is kept beside it. A home page offers the two, and a menu in the bottom
+right corner of each switches between them. The
+tree is still the data: the landscape is laid out from it, and named by its taxa.
 
 ### Group 1 — One Flower in the Archive *(built; removed, at `54371ce`)*
 

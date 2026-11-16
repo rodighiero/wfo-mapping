@@ -1,4 +1,4 @@
-// The data: the tree's columns (see load) and the taxa's names, fetched
+// The data, shared by the landscape and the dendrogram: the tree's columns (see load) and the taxa's names, fetched
 // once; `data` and `names` once there.
 
 // The data, from data/ (see vite.config.js: the build copies them, hashed).
@@ -48,8 +48,8 @@ async function load() {
 }
 // The data (see load), once loaded; and the taxa's names, one line per row
 // with their WFO IDs, authorship, publication, basionyms and links (see
-// web_export.py and field), for pointing at the tree, fetched after the
-// rest, so as not to hold up the first drawing (until then null).
+// web_export.py), for the labels and pointing at the tree, fetched after the rest, so
+// as not to hold up the first drawing (until then null).
 export let data, names = null;
 export async function loadData() {
   data = await load();

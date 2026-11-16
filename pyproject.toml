@@ -1,7 +1,7 @@
 [project]
 name = "wfo-visualization"
 version = "0.1.0"
-description = "Data pipeline for a web radial tree of the World Flora Online taxonomy"
+description = "Data pipeline for a web landscape and radial tree of the World Flora Online taxonomy"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.5.4",

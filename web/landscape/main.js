@@ -4,22 +4,23 @@
 // PROJECTIONS, where others can join), with elevation lines where the
 // species are dense (see dem and drawContours). Zoom with the wheel, turn the
 // sphere by dragging inside the frame, double-click to see it as it was.
-// Named by the taxa of Li & Abe's MDL tree cut of the species in view (see
-// mdlCut), recut as the view settles: each taxon named where most of its
-// species are (see clusters), the larger first, as many as fit without
-// overlapping.
+// Named by the taxa of Li & Abe's MDL tree cut of the species in view, as
+// they lie on the screen (see mdlCut), recut as the view settles: each taxon
+// named where most of its species are on the screen (see clusters), the
+// larger first and larger, as many as fit inside the frame without
+// overlapping (see drawLabels); alike in every projection.
 
-import { data, names, loadData, loadNames } from "../dendrogram/data.js";
-import { ladderOrder } from "../dendrogram/tree.js";
+import { data, names, loadData, loadNames } from "../data.js";
 
 await loadData();
 const { inf, parent, level } = data;
 const SPECIES = inf.ranks.indexOf("species");
-const species = ladderOrder(data).filter((i) => level[i] === SPECIES);
-// UMAP's places, longitude and latitude in radians per species in row order,
-// and the species' rows in that order
-const umapRows = Uint32Array.from(species).sort();
-const umapXY = await fetch(new URL("../data/web_landscape.bin", import.meta.url))
+// the species' rows, in row order, and UMAP's places, longitude and latitude
+// in radians per species in that order
+const species = [];
+for (let i = 0; i < inf.count; i++) if (level[i] === SPECIES) species.push(i);
+const umapRows = Uint32Array.from(species);
+const umapXY = await fetch(new URL("../../data/web_landscape.bin", import.meta.url))
   .then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
   .then((buf) => (buf && buf.byteLength === umapRows.length * 8 ? new Float32Array(buf) : null));
 if (!umapXY) {
@@ -34,29 +35,51 @@ if (!umapXY) {
 // class ½·log2|S| bits for its parameter plus −f·log2(f / (|S|·|C|)) for its
 // species, f of them in view, |C| in all (so a taxon wholly in view stays
 // one class, and one partly in view splits where its view's share differs).
-// Exact in one bottom-up pass: each taxon keeps the cheaper of itself as one
-// class or its children's best cuts. Rows are in tree order, parents first;
-// species are the leaves. cutOf[i]: the class of row i (a row), for every
-// species, in view or not.
+// The species' places on the screen are described too, so that the cut
+// follows what is seen, in any projection, and not only what is in view
+// (which, the whole sphere in view, is the whole tree, cut at its root):
+// each class in view a round Gaussian about its species' mean, three
+// parameters more (the mean, the spread), and f·log2(v / δ²) bits for its
+// species' places, v its variance along an axis, δ the labels' grain (about
+// a label's size: no class is worth splitting into parts closer than that;
+// see labelType). Exact in
+// one bottom-up pass: each taxon keeps the cheaper of itself as one class or
+// its children's best cuts. Rows are in tree order, parents first; species
+// are the leaves. cutOf[i]: the class of row i (a row), for every species,
+// in view or not.
 const cutOf = new Int32Array(inf.count).fill(-1);
 const leaves = new Float64Array(inf.count);
 for (const i of species) leaves[i] = 1;
 for (let i = inf.count - 1; i > 0; i--) if (level[i] <= SPECIES) leaves[parent[i]] += leaves[i];
 function mdlCut() {
-  const f = new Float64Array(inf.count), kids = new Float64Array(inf.count), keep = new Uint8Array(inf.count);
+  const N = inf.count, f = new Float64Array(N), kids = new Float64Array(N), keep = new Uint8Array(N);
+  // per taxon, its species' places in view summed: x, y, x² + y²
+  const X = new Float64Array(N), Y = new Float64Array(N), Q = new Float64Array(N);
   let S = 0;
-  for (let k = 0; k < n; k++) if (inView[k]) { f[umapRows[k]] = 1; S++; }
-  for (let i = inf.count - 1; i > 0; i--) if (level[i] <= SPECIES) f[parent[i]] += f[i];
-  const param = 0.5 * Math.log2(Math.max(2, S)), best = new Float64Array(inf.count);
-  for (let i = inf.count - 1; i >= 0; i--) {
+  for (let k = 0; k < n; k++) {
+    if (!inView[k]) continue;
+    const i = umapRows[k];
+    f[i] = 1; X[i] = sx[k]; Y[i] = sy[k]; Q[i] = sx[k] * sx[k] + sy[k] * sy[k]; S++;
+  }
+  for (let i = N - 1; i > 0; i--) {
+    if (level[i] > SPECIES) continue;
+    const p = parent[i];
+    f[p] += f[i]; X[p] += X[i]; Y[p] += Y[i]; Q[p] += Q[i];
+  }
+  const param = 0.5 * Math.log2(Math.max(2, S)), d2 = labelType.grain ** 2, best = new Float64Array(N);
+  for (let i = N - 1; i >= 0; i--) {
     if (level[i] > SPECIES || !leaves[i]) continue;
-    const self = param + (f[i] ? -f[i] * Math.log2(f[i] / (S * leaves[i])) : 0);
+    let self = param;
+    if (f[i]) {
+      const mx = X[i] / f[i], my = Y[i] / f[i], v = Math.max(d2, (Q[i] / f[i] - mx * mx - my * my) / 2);
+      self += 3 * param - f[i] * Math.log2(f[i] / (S * leaves[i])) + f[i] * Math.log2(v / d2);
+    }
     const split = level[i] < SPECIES && kids[i] > 0 ? kids[i] : Infinity;
     keep[i] = self <= split ? 1 : 0;
     best[i] = Math.min(self, split);
     if (i > 0) kids[parent[i]] += best[i];
   }
-  for (let i = 0; i < inf.count; i++) {
+  for (let i = 0; i < N; i++) {
     if (level[i] > SPECIES || !leaves[i]) continue;
     const up = i > 0 ? cutOf[parent[i]] : -1;
     cutOf[i] = up >= 0 ? up : keep[i] ? i : -1;
@@ -75,9 +98,9 @@ let colors, labels;
 // Each species' place on the sphere, as a unit vector (x towards longitude 0
 // on the equator, y towards 90° east, z towards the north pole).
 const n = umapRows.length, ux = new Float32Array(n), uy = new Float32Array(n), uz = new Float32Array(n);
-// which species the last drawing put in view (by place in umapRows), for the
-// MDL cut
-const inView = new Uint8Array(n);
+// which species the last drawing put in view (by place in umapRows), and
+// where on the screen (CSS pixels), for the MDL cut and the labels
+const inView = new Uint8Array(n), sx = new Float32Array(n), sy = new Float32Array(n);
 for (let k = 0; k < n; k++) {
   const lon = umapXY[2 * k], lat = umapXY[2 * k + 1];
   ux[k] = Math.cos(lat) * Math.cos(lon); uy[k] = Math.cos(lat) * Math.sin(lon); uz[k] = Math.sin(lat);
@@ -239,28 +262,29 @@ function projectOne(view, px, py, pz) {
 }
 
 // The labels: each class of the cut with species in view, with its species'
-// count (in view) and where to name it: on a grid of cells of equal
-// area (72 of longitude by 36 of z), the cell that holds most of its species,
-// at their mean there (a taxon's mean over the whole sphere can fall between
-// its territories, or in another's). Named once the names have loaded.
-const GRID_LON = 72, GRID_Z = 36;
+// count (in view) and where to name it: on a grid of square cells of the
+// screen (CELL a side), the cell that holds most of its species, at their
+// mean there (a taxon's mean can fall between its territories, or in
+// another's), kept as a point of the sphere (their mean direction), so that
+// the label goes with them as the sphere turns. Named once the names have
+// loaded.
+const CELL = 48;   // CSS pixels
 function clusters() {
+  const cols = Math.ceil(innerWidth / CELL) + 1, cells = cols * (Math.ceil(innerHeight / CELL) + 1);
   const keyOf = new Int32Array(n), cellOf = new Int32Array(n), total = new Map(), inCell = new Map();
   for (let k = 0; k < n; k++) {
     const key = cutOf[umapRows[k]];
     if (!inView[k] || key < 0) { keyOf[k] = -1; continue; }
-    const lon = Math.atan2(uy[k], ux[k]);
-    const cell = Math.min(GRID_LON - 1, Math.floor((lon + Math.PI) / (2 * Math.PI) * GRID_LON))
-      + GRID_LON * Math.min(GRID_Z - 1, Math.floor((uz[k] + 1) / 2 * GRID_Z));
+    const cell = Math.max(0, Math.floor(sx[k] / CELL)) + cols * Math.max(0, Math.floor(sy[k] / CELL));
     keyOf[k] = key; cellOf[k] = cell;
     total.set(key, (total.get(key) ?? 0) + 1);
-    const kc = key * GRID_LON * GRID_Z + cell;
+    const kc = key * cells + cell;
     inCell.set(kc, (inCell.get(kc) ?? 0) + 1);
   }
   const best = new Map();
   for (const [kc, c] of inCell) {
-    const key = Math.floor(kc / (GRID_LON * GRID_Z));
-    if (!best.has(key) || c > best.get(key).c) best.set(key, { c, cell: kc % (GRID_LON * GRID_Z) });
+    const key = Math.floor(kc / cells);
+    if (!best.has(key) || c > best.get(key).c) best.set(key, { c, cell: kc % cells });
   }
   const at = new Map();
   for (let k = 0; k < n; k++) {
@@ -277,27 +301,80 @@ function clusters() {
   return out.sort((a, b) => b.count - a.count);
 }
 const labelName = (key) => names?.[key]?.split("\t", 1)[0] ?? "";
-// The labels drawn, the larger taxa first, each left out where it would
-// overlap one already drawn.
-const LABEL_FONT = '600 11px "IBM Plex Sans", system-ui, sans-serif';
-const labelWidth = new Map();   // each name's width in LABEL_FONT, measured once
+// The labels' type, as set in its panel (see index.html), applied as it is
+// changed: the font's family, its weight, the smallest and the largest size
+// (CSS pixels), the halo's width, the spacing kept between labels, the grain
+// of the cut (see mdlCut), and whether genera and the ranks below are in
+// italic, as botanists write them.
+const FONTS = {
+  sans: '"IBM Plex Sans", system-ui, sans-serif',
+  serif: '"IBM Plex Serif", Georgia, serif',
+  mono: '"IBM Plex Mono", ui-monospace, monospace',
+};
+const GENUS = inf.ranks.indexOf("genus");
+const typeField = document.getElementById("type"), typeInputs = [...typeField.querySelectorAll("[name]")];
+const labelType = {};
+function readType() {
+  for (const el of typeInputs) {
+    labelType[el.name] = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : Number(el.value);
+    if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.value = el.value;
+  }
+}
+const labelFont = (size, italic) =>
+  `${italic ? "italic " : ""}${labelType.weight} ${size}px ${FONTS[labelType.font] ?? FONTS.sans}`;
+const labelWidth = new Map();   // each name's width in each font, measured once
+// (the type's font fetched, if it is not yet, and the labels measured again)
+function loadType() {
+  const sample = [false, true].map((italic) => labelFont(16, italic));
+  Promise.all(sample.map((font) => document.fonts.load(font))).catch(() => {})
+    .then(() => { labelWidth.clear(); redraw(); });
+}
+// The labels drawn, the larger taxa first and in larger type (by the log of
+// their species in view, the largest's the largest), each moved towards the
+// centre as little as keeps it inside the frame, and left out where it would
+// come within the spacing of one already drawn, or of the panel or the menu.
+const panel = document.querySelector("header"), menu = document.querySelector("nav.views");
 function drawLabels(f) {
   if (!labels || !names) return;
-  const placed = [], style = getComputedStyle(document.body);
-  ctx.font = LABEL_FONT; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.lineJoin = "round"; ctx.lineWidth = 3;
+  const p = PROJECTIONS[projection.value], style = getComputedStyle(document.body), g = labelType.gap;
+  const placed = [panel, menu].filter(Boolean).map((el) => {
+    const b = el.getBoundingClientRect();
+    return [b.left - g, b.top - g, b.right + g, b.bottom + g];
+  });
+  // (whether a label w × h centred at (x, y) lies inside the frame)
+  const fits = (x, y, w, h) => [-1, 1].every((sxn) => [-1, 1].every((syn) =>
+    p.within(x + sxn * w / 2 - f.cx, y + syn * h / 2 - f.cy, f.frame)));
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
   ctx.strokeStyle = style.getPropertyValue("--paper"); ctx.fillStyle = style.getPropertyValue("--ink");
+  const most = Math.log(Math.max(2, labels[0]?.count ?? 2));
+  const small = Math.min(labelType.small, labelType.large), large = Math.max(labelType.small, labelType.large);
   for (const l of labels) {
-    const p = projectOne(f, l.x, l.y, l.z);
-    if (!p) continue;
+    const at = projectOne(f, l.x, l.y, l.z);
+    if (!at) continue;
     const text = labelName(l.key);
     if (!text) continue;
-    const w = (labelWidth.get(text) ?? labelWidth.set(text, ctx.measureText(text).width + 4).get(text)), h = 14;
-    const box = [p[0] - w / 2, p[1] - h / 2, p[0] + w / 2, p[1] + h / 2];
-    if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+    const size = Math.round(small + (large - small) * Math.log(l.count) / most);
+    const font = labelFont(size, labelType.italic && level[l.key] >= GENUS);
+    ctx.font = font;
+    const id = font + text, w = labelWidth.get(id) ?? labelWidth.set(id, ctx.measureText(text).width + 4).get(id);
+    const h = size * 1.3;
+    let [x, y] = at;
+    if (!fits(x, y, w, h)) {
+      // the farthest out along the line from the centre that fits
+      if (!fits(f.cx, f.cy, w, h)) continue;
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 20; i++) {
+        const mid = (lo + hi) / 2;
+        if (fits(f.cx + (x - f.cx) * mid, f.cy + (y - f.cy) * mid, w, h)) lo = mid; else hi = mid;
+      }
+      x = f.cx + (x - f.cx) * lo; y = f.cy + (y - f.cy) * lo;
+    }
+    const box = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
+    if (placed.some((b) => box[0] < b[2] + g && box[2] + g > b[0] && box[1] < b[3] + g && box[3] + g > b[1])) continue;
     placed.push(box);
-    ctx.strokeText(text, p[0], p[1]);
-    ctx.fillText(text, p[0], p[1]);
+    ctx.lineWidth = labelType.halo;
+    if (labelType.halo > 0) ctx.strokeText(text, x, y);
+    ctx.fillText(text, x, y);
   }
 }
 
@@ -457,7 +534,7 @@ function draw() {
   inView.fill(0);
   place.fill(0);
   projectAll(d, (k, x, y, shade) => {
-    inView[k] = 1;
+    inView[k] = 1; sx[k] = x / dpr; sy[k] = y / dpr;
     place[3 * k] = x + size / 2; place[3 * k + 1] = y + size / 2; place[3 * k + 2] = shade;
   });
   points.draw(W, H, size);
@@ -598,25 +675,48 @@ projectionField.addEventListener("change", redraw);
 const showDots = document.getElementById("show-dots"), showLabels = document.getElementById("show-labels");
 const showElevation = document.getElementById("show-elevation");
 document.getElementById("show").addEventListener("change", redraw);
-// The projection and the checkboxes kept in this browser (localStorage,
-// "landscape:settings") and set again on the next visit; left as they are
-// where the browser keeps nothing.
+// The projection, the checkboxes, the labels' type and whether its panel is
+// open, kept in this browser (localStorage, "landscape:settings") and set
+// again on the next visit; left as they are where the browser keeps nothing.
 const SETTINGS = "landscape:settings", boxes = { dots: showDots, labels: showLabels, elevation: showElevation };
+const typePanel = document.getElementById("type-panel");
 try {
   const kept = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}");
   const radio = projectionField.querySelector(`input[value="${kept.projection}"]`);
   if (radio) radio.checked = true;
   for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
+  for (const el of typeInputs) {
+    const v = kept.type?.[el.name];
+    if (v === undefined) continue;
+    if (el.type === "checkbox") el.checked = Boolean(v);
+    else if (el.tagName !== "SELECT" || [...el.options].some((o) => o.value === v)) el.value = v;
+  }
+  if (typeof kept.typeOpen === "boolean") typePanel.open = kept.typeOpen;
 } catch { /* nothing kept, or no storage */ }
 const keepSettings = () => {
   try {
-    const kept = { projection: projection.value };
+    const kept = { projection: projection.value, type: { ...labelType }, typeOpen: typePanel.open };
     for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
     localStorage.setItem(SETTINGS, JSON.stringify(kept));
   } catch { /* no storage */ }
 };
 projectionField.addEventListener("change", keepSettings);
 document.getElementById("show").addEventListener("change", keepSettings);
+typePanel.addEventListener("toggle", keepSettings);
+readType();
+loadType();
+// a change of type drawn at once; of the font, once it is fetched; of the
+// grain, the cut made again (once a frame at most)
+let regrain = 0;
+typeField.addEventListener("input", (e) => {
+  readType();
+  keepSettings();
+  if (e.target.name === "font" || e.target.name === "weight" || e.target.name === "italic") loadType();
+  if (e.target.name === "grain") {
+    cancelAnimationFrame(regrain);
+    regrain = requestAnimationFrame(() => { clearTimeout(cutTimer); cutView = viewKey(); cutNow(); });
+  } else redraw();
+});
 document.getElementById("count").textContent = `${new Intl.NumberFormat("en").format(species.length)} species`;
 // a first drawing (grey) to see what is in view, then the first cut at once
 colors = speciesColors();

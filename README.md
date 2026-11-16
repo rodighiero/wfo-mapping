@@ -5,10 +5,10 @@ problem of *comprehending* plant taxonomy. Its sister project,
 [`physica-sacra`](https://github.com/rodighiero/physica-sacra), reads the historical
 images that first tried to.
 
-This repository holds an essay ([`CONCEPT.md`](CONCEPT.md)) and the data pipeline for a
-**web version of the World Flora Online taxonomy drawn as a radial tree**: static first,
-then with an interface. Python prepares the data offline; the browser lays out and draws
-the tree.
+This repository holds an essay ([`CONCEPT.md`](CONCEPT.md)) and a **web landscape of the
+World Flora Online taxonomy**: the species alone, laid out on a sphere by UMAP from their
+taxonomy, after Sewall Wright's adaptive landscapes, and drawn as a globe or a map. Python
+prepares the data offline; the browser draws and names the landscape.
 Bibliography (books, papers, BibTeX) lives in Zotero, not in the repo.
 
 ## Layout
@@ -21,8 +21,10 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
           tree_      tree_build.py     → tree_dataset.parquet
           web_       web_export.py     → web_inf.json, web_int.bin, web_txt.txt.gz
           landscape_ landscape_umap.py → web_landscape.bin        (the species on a sphere, by UMAP)
-dendrogram/   the radial tree, reading data/'s web_ files
-landscape/    the species mapped by their taxonomy, after Sewall Wright's landscapes
+web/    the pages, reading data/'s web_ files through web/data.js, a menu bottom right between them:
+          index.html            home: the two visualizations to choose from (at /)
+          landscape/            the species on a sphere (at /landscape/)
+          dendrogram/           the radial tree (at /dendrogram/)
 ```
 
 - **`wfo_`**: the source. The WFO Plant List, June 2026 release (Zenodo record
@@ -36,16 +38,20 @@ landscape/    the species mapped by their taxonomy, after Sewall Wright's landsc
 - **`tree_`**: the accepted taxa as one tree: 454,635 nodes, 382,386 species. Each node
   has its parent, rank, depth, major group (Angiosperms, mosses, ferns…) and subtree
   sizes, including its species count, and how many synonyms point to it (synonyms
-  themselves are not in the tree); and, for the page's hover, its authorship,
+  themselves are not in the tree); and its authorship,
   publication, nomenclatural status, curating network, dates, basionym and links
   (IPNI, and a page elsewhere), and each species' biome and native continents (its
   infraspecific taxa have its own too). Rows are in tree order, siblings alphabetical, so
-  every clade is a contiguous run. This is all the radial tree needs.
+  every clade is a contiguous run.
 - **`web_`**: the tree in a compact form for the browser: information (`inf`: counts,
   column layout, rank, group, status, source, biome and continent names), integers (`int`:
   parent, rank, group, counts, status, source, dates, biome and continents per node) and text (`txt`, gzipped: one line per
   node, its name, WFO ID, authorship, publication, basionym and links), all in the same
-  row order.
+  row order. The page reads the tree's parents and ranks, and the names.
+- **`landscape_`**: the species on a sphere. UMAP lays them out in three dimensions from
+  their taxonomy alone (phylum, class, order, family, genus; neighbours drawn at every
+  rank), each kept on the sphere; `web_landscape.bin` holds each species' longitude and
+  latitude, in row order.
 
 ## Running
 
@@ -67,17 +73,16 @@ Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and 
 scripts find their data files next to themselves.
 
 To view the page, install [Vite](https://vite.dev/) once with [Node](https://nodejs.org/)
-and start its dev server, then open http://localhost:8000/ (the dendrogram at
-/dendrogram/, the landscape at /landscape/); a page reloads itself
-whenever one of its files changes, and each change in the settings' panels is saved to
-`dendrogram/settings.json`:
+and start its dev server, then open http://localhost:8000/ (home; the landscape at
+/landscape/, the dendrogram at /dendrogram/); a page reloads itself whenever one of its files changes, and each change
+in the dendrogram's settings panels is saved to `web/dendrogram/settings.json`:
 
 ```
 npm install                                   # once: Vite, into node_modules/
 npm run dev                                   # (or npm start) serves the pages and the data
 ```
 
-To check that a change to the page draws what it did, compare it with a commit (`HEAD`
+To check that a change to the dendrogram draws what it did, compare it with a commit (`HEAD`
 unless another is given): the same scenario (zooms, the tree frozen part-way through its
 moves, lines pointed at and clicked, a pan, flights to a taxon and to a rank) is played on
 both in a headless Chrome or Brave, in a few settings, and every step's screenshot and text
@@ -98,10 +103,27 @@ npm run preview                               # serves dist/ at http://localhost
 ```
 
 `.github/workflows/pages.yml` builds `dist/` and publishes it on GitHub Pages, when run
-from the Actions tab. A published page cannot save settings; the save icon downloads
-them as JSON instead.
+from the Actions tab. A published page cannot save the dendrogram's settings; its save icon
+downloads them as JSON instead.
 
-On the page, scroll with two fingers (or pinch) to zoom around the pointer, drag to
+The home page offers the two visualizations; the menu in the bottom right corner of each
+switches to the other, its icon between them back home.
+
+On the page, every species is a white point, with elevation lines where they are dense.
+Scroll (or pinch) to zoom, drag to turn the sphere (the point grabbed stays under the
+pointer, and a swipe glides on), and double-click to see it as it was. The taxa named are
+those of Li & Abe's MDL tree cut of the species in view, which weighs where they lie on
+the screen too (so the names follow what is seen, alike in both projections), recut as
+the view settles; each is named where most of its species are, the larger first and in
+larger type, as many as fit inside the frame. The panel at the top left
+projects the sphere as a globe or in Mercator's projection, and shows or hides the
+species, the labels and the elevation. Under it, "label type" sets the labels' font (IBM
+Plex Sans, Serif or Mono), weight, smallest and largest size, halo, spacing, grain (how
+close on the screen a taxon's parts may be before it is named by them instead) and
+genera and the ranks below in italic, each applied as it is changed. All are kept in the
+browser for the next visit.
+
+On the dendrogram, scroll with two fingers (or pinch) to zoom around the pointer, drag to
 pan, and double-click to return to the whole tree. Zooming in opens the merged branches
 into finer ones, without moving anything already drawn, down to a branch for every taxon.
 Pointing at a branch names its taxon and highlights its lineage from the centre;

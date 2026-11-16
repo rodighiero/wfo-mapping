@@ -1,8 +1,8 @@
 """
 data/web_export.py — Write the tree in a compact form for the web page.
 
-The browser does not read parquet: it gets only the columns the radial tree
-needs, as plain binary arrays, in the dataset's tree order (row i = node i).
+The browser does not read parquet: it gets the tree's columns as plain
+binary arrays, in the dataset's tree order (row i = node i).
 
     data/web_inf.json   information: node count, each column's type and byte
                         offset, the names behind the coded columns, the

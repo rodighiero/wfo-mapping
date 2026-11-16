@@ -23,7 +23,7 @@ piles species up at the poles, six times as dense beyond ±80°, its gradient
 along the parallels vanishing there; --haversine lays them out so, to
 compare.) Each species is put back on the sphere after every epoch (see
 on_the_sphere), as a surface force would. It starts from the species along a
-Hilbert curve in the dendrogram's order wrapped round it (see hilbert_start),
+Hilbert curve in the tree's order wrapped round it (see hilbert_start),
 which already puts every clade in a region of its own, rather than from a
 spectral layout, slow on a graph this size and lost on its few disconnected
 species.
@@ -80,9 +80,8 @@ def ancestors_at(nodes: pd.DataFrame, rank: str) -> np.ndarray:
 
 def hilbert_start(nodes: pd.DataFrame, species: np.ndarray, order: int = 10) -> np.ndarray:
     """The species' places along a Hilbert curve filling a square of 2^order
-    a side, in the order the dendrogram draws them (ladderOrder in
-    dendrogram/tree.js: depth-first, each node's children largest first by
-    n_leaves, equal ones in row order), spread evenly along it, the square
+    a side, in the tree's order (depth-first, each node's children largest
+    first by n_leaves, equal ones in row order), spread evenly along it, the square
     wrapped round the sphere: x as the longitude, y as the polar angle, clear
     of the poles; as UMAP's haversine output takes them (polar angle,
     longitude), in radians."""
