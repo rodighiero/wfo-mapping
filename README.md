@@ -60,7 +60,7 @@ uv run data/wfo_download.py                   # fetch the WFO backbone (Zenodo, 
 uv run data/wcvp_download.py                  # fetch the biomes and continents (Kew's WCVP, ~88 MB)
 uv run data/tree_build.py                     # → tree_dataset.parquet
 uv run data/web_export.py                     # → web_inf.json, web_int.bin, web_txt.txt.gz
-uv run data/landscape_umap.py                 # → web_landscape.bin (~10 min, one core)
+uv run data/landscape_umap.py                 # → web_landscape.bin (~6 min)
 ```
 
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the

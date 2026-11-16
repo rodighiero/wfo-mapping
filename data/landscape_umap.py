@@ -13,30 +13,45 @@ genus an island. So each species' neighbours are drawn at every scale
 fewer of other families of its order, and so on up to one anywhere, at
 random among the ties, so that the plane keeps genera, families and orders
 together and the whole connected. A rank with too few to draw from passes its
-share on up. UMAP lays them out on a sphere (output_metric "haversine"),
-starting from the species along a Hilbert curve in the dendrogram's order
-wrapped round it (see hilbert_start), which already puts every clade in a
-region of its own, rather than from a spectral layout, slow on a graph this
-size and lost on its few disconnected species.
+share on up.
+
+UMAP lays them out on a sphere in three dimensions, each species a direction
+from the centre, two species as far apart as the angle between them
+(sphere_angle): the sphere with no coordinates, so no poles. (umap-learn's
+own spherical output, "haversine", optimises latitude and longitude, and
+piles species up at the poles, six times as dense beyond ±80°, its gradient
+along the parallels vanishing there; --haversine lays them out so, to
+compare.) Each species is put back on the sphere after every epoch (see
+on_the_sphere), as a surface force would. It starts from the species along a
+Hilbert curve in the dendrogram's order wrapped round it (see hilbert_start),
+which already puts every clade in a region of its own, rather than from a
+spectral layout, slow on a graph this size and lost on its few disconnected
+species.
 
 Reads:  data/tree_dataset.parquet   (from data/tree_build.py)
 Writes: data/web_landscape.bin      float32 longitude, latitude per species,
                                      in radians, in row order (the rows whose
                                      rank is species)
+        data/web_landscape-haversine.bin   the same, with --haversine
 
-Usage: uv run data/landscape_umap.py
+Usage: uv run data/landscape_umap.py [--haversine]     (~6 min)
 """
 
 from pathlib import Path
 import os
+import sys
 
+import numba
 import numpy as np
 import pandas as pd
 import umap
+import umap.layouts
+import umap.umap_
 
 HERE = Path(__file__).parent
 DATASET = HERE / "tree_dataset.parquet"
-OUT = HERE / "web_landscape.bin"
+THREE_D = "--haversine" not in sys.argv[1:]
+OUT = HERE / ("web_landscape.bin" if THREE_D else "web_landscape-haversine.bin")
 
 RANKS = ["phylum", "class", "order", "family", "genus"]     # coarse → fine
 # neighbours drawn per species within each scale, finest first: same genus,
@@ -101,6 +116,44 @@ def hilbert_start(nodes: pd.DataFrame, species: np.ndarray, order: int = 10) -> 
     return np.stack([0.15 * np.pi + v * 0.7 * np.pi, (u - 0.5) * 2 * np.pi], axis=1).astype(np.float32)
 
 
+@numba.njit(fastmath=True)
+def sphere_angle(x, y):
+    """The angle between two points' directions from the centre, and its
+    gradient in x: along the sphere, away from y (none towards the centre)."""
+    nx = np.sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2])
+    ny = np.sqrt(y[0] * y[0] + y[1] * y[1] + y[2] * y[2])
+    c = (x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) / (nx * ny)
+    c = min(1.0, max(-1.0, c))
+    grad = np.zeros(3)
+    w0, w1, w2 = y[0] / ny - c * x[0] / nx, y[1] / ny - c * x[1] / nx, y[2] / ny - c * x[2] / nx
+    wn = np.sqrt(w0 * w0 + w1 * w1 + w2 * w2)
+    if wn > 1e-12:
+        grad[0], grad[1], grad[2] = -w0 / (wn * nx), -w1 / (wn * nx), -w2 / (wn * nx)
+    return np.arccos(c), grad
+
+
+def on_the_sphere(start: np.ndarray) -> None:
+    """Have umap-learn's optimiser start from `start` as it is (unit vectors:
+    it would rescale them into a box, off centre, and turn the directions)
+    and put each species back on the unit sphere after every epoch."""
+    optimize, epochs = umap.umap_.optimize_layout_generic, umap.layouts.tqdm
+    held = {}
+
+    def optimize_from_start(head_embedding, *args, **kwargs):
+        head_embedding[:] = start
+        held["embedding"] = head_embedding
+        return optimize(head_embedding, *args, **kwargs)
+
+    def each_epoch(iterable, **kwargs):
+        for n in epochs(iterable, **kwargs):
+            yield n
+            e = held["embedding"]
+            e /= np.linalg.norm(e, axis=1, keepdims=True)
+
+    umap.umap_.optimize_layout_generic = optimize_from_start
+    umap.layouts.tqdm = each_epoch
+
+
 def main() -> None:
     nodes = pd.read_parquet(DATASET)
     species = np.flatnonzero(nodes["rank"].to_numpy() == "species")
@@ -163,14 +216,26 @@ def main() -> None:
     dist[again] = np.inf
     print(f"{again.mean():.1%} of the neighbours drawn twice, left out", flush=True)
 
-    print(f"{n:,} species, {k} neighbours each; running UMAP …", flush=True)
-    xy = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=MIN_DIST, output_metric="haversine",
-                   n_epochs=int(os.environ.get("EPOCHS", 100)), init=hilbert_start(nodes, species), verbose=True).fit_transform(codes.astype(np.float32))
-
-    # UMAP's (polar angle, longitude), unbounded, to a point on the sphere,
-    # then to longitude and latitude
-    theta, phi = xy[:, 0].astype(np.float64), xy[:, 1].astype(np.float64)
-    px, py, pz = np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)
+    print(f"{n:,} species, {k} neighbours each; running UMAP{' in 3D' if THREE_D else ''} …", flush=True)
+    start = hilbert_start(nodes, species)
+    epochs = int(os.environ.get("EPOCHS", 100))
+    if THREE_D:
+        # the Hilbert start's (polar angle, longitude) as unit vectors
+        theta, phi = start[:, 0].astype(np.float64), start[:, 1].astype(np.float64)
+        start = np.stack([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)], axis=1).astype(np.float32)
+        on_the_sphere(start)
+        xyz = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=MIN_DIST, n_components=3,
+                        output_metric=sphere_angle, n_epochs=epochs, init=start,
+                        verbose=True).fit_transform(codes.astype(np.float32)).astype(np.float64)
+        xyz /= np.linalg.norm(xyz, axis=1, keepdims=True)
+        px, py, pz = xyz[:, 0], xyz[:, 1], xyz[:, 2]
+    else:
+        xy = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=MIN_DIST, output_metric="haversine",
+                       n_epochs=epochs, init=start, verbose=True).fit_transform(codes.astype(np.float32))
+        # UMAP's (polar angle, longitude), unbounded, to a point on the
+        # sphere, then to longitude and latitude
+        theta, phi = xy[:, 0].astype(np.float64), xy[:, 1].astype(np.float64)
+        px, py, pz = np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)
     xy = np.stack([np.arctan2(py, px), np.arcsin(np.clip(pz, -1, 1))], axis=1)
     tmp = OUT.with_name(OUT.name + ".tmp")
     tmp.write_bytes(xy.astype("<f4").tobytes())
