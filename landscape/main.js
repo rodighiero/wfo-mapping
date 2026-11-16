@@ -507,25 +507,89 @@ canvas.addEventListener("wheel", (e) => {
   view.zoom = Math.min(64, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.002)));
   redraw();
 }, { passive: false });
-// dragging turns the sphere as far as the pointer moves over it: a pixel
-// across is 1 / r radians
-let drag = null;
+// Dragging keeps the point grabbed under the pointer, in any projection: the
+// point of the sphere under the pointer when it went down (`grip`), and at
+// each move the view (lon, lat) that brings it under the pointer again (see
+// viewBringing). Past the map's edge the pointer is taken back along its line
+// from the centre to the last point on the map.
+function underPointer(x, y) {
+  const p = PROJECTIONS[projection.value], { r, cx, cy } = frame(), out = [0, 0, 0];
+  let X = (x - cx) / r, Y = (y - cy) / r;
+  if (p.invert(X, Y, out)) return out;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (p.invert(X * mid, Y * mid, out)) lo = mid; else hi = mid;
+  }
+  return p.invert(X * lo, Y * lo, out) ? out : null;
+}
+// The view that turns the sphere's point `g` to `t` (in the viewer's axes,
+// see turn): its turn about the axis sets t's y, its tilt the rest. Of the two
+// turns that do, the one nearer the view now; none where t's y is beyond g's
+// reach (it then goes as far as it can).
+function viewBringing(g, t) {
+  const rho = Math.hypot(g[0], g[1]), phi = Math.atan2(g[1], g[0]);
+  const s = Math.asin(Math.max(-1, Math.min(1, rho > 1e-9 ? t[1] / rho : 0)));
+  let best = null;
+  for (const d of [s, Math.PI - s]) {
+    let lon = phi - d;
+    lon += 2 * Math.PI * Math.round((view.lon - lon) / (2 * Math.PI));
+    const a = rho * Math.cos(d);
+    let lat = Math.atan2(g[2], a) - Math.atan2(t[2], t[0]);
+    lat += 2 * Math.PI * Math.round((view.lat - lat) / (2 * Math.PI));
+    const cost = Math.abs(lon - view.lon) + Math.abs(lat - view.lat);
+    if (!best || cost < best.cost) best = { lon, lat, cost };
+  }
+  return best;
+}
+// Swiped and let go, the sphere keeps turning, slowing down (inertia): at the
+// view's speed over the drag's last SWIPE_WINDOW ms, fading by e every
+// GLIDE_TAU ms, until it is too slow to see; a new drag or a reset stops it.
+const SWIPE_WINDOW = 80, GLIDE_TAU = 400, GLIDE_MIN = 1e-5;   // radians per ms
+let drag = null, glide = 0;
+const stopGlide = () => { cancelAnimationFrame(glide); glide = 0; };
 canvas.addEventListener("pointerdown", (e) => {
+  stopGlide();
   if (!inside(e.clientX, e.clientY)) return;
-  drag = { x: e.clientX, y: e.clientY };
+  const t = underPointer(e.clientX, e.clientY);
+  if (!t) return;
+  const grip = [0, 0, 0];
+  unturn(view, t[0], t[1], t[2], grip);
+  drag = { grip, trail: [{ t: e.timeStamp, lon: view.lon, lat: view.lat }] };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
   canvas.style.cursor = drag ? "grabbing" : inside(e.clientX, e.clientY) ? "grab" : "default";
   if (!drag) return;
-  const { r } = frame();
-  view.lon -= (e.clientX - drag.x) / r;
-  view.lat += (e.clientY - drag.y) / r;
-  drag = { x: e.clientX, y: e.clientY };
+  const t = underPointer(e.clientX, e.clientY);
+  if (!t) return;
+  const next = viewBringing(drag.grip, t);
+  view.lon = next.lon; view.lat = next.lat;
+  drag.trail.push({ t: e.timeStamp, lon: view.lon, lat: view.lat });
+  while (drag.trail.length > 2 && e.timeStamp - drag.trail[0].t > SWIPE_WINDOW) drag.trail.shift();
   redraw();
 });
-canvas.addEventListener("pointerup", () => { drag = null; });
-canvas.addEventListener("dblclick", () => { Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); });
+canvas.addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const trail = drag.trail, first = trail[0], last = trail[trail.length - 1];
+  drag = null;
+  const dt = last.t - first.t;
+  // (a pointer held still before letting go throws nothing)
+  if (dt <= 0 || e.timeStamp - last.t > SWIPE_WINDOW) return;
+  let vLon = (last.lon - first.lon) / dt, vLat = (last.lat - first.lat) / dt, then = performance.now();
+  const step = (now) => {
+    const ms = Math.min(50, now - then), fade = Math.exp(-ms / GLIDE_TAU);
+    then = now;
+    // the distance covered in `ms` as the speed fades over it
+    view.lon += vLon * GLIDE_TAU * (1 - fade); view.lat += vLat * GLIDE_TAU * (1 - fade);
+    vLon *= fade; vLat *= fade;
+    draw();
+    glide = Math.hypot(vLon, vLat) > GLIDE_MIN ? requestAnimationFrame(step) : 0;
+  };
+  glide = requestAnimationFrame(step);
+});
+canvas.addEventListener("pointercancel", () => { drag = null; });
+canvas.addEventListener("dblclick", () => { stopGlide(); Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); });
 addEventListener("resize", redraw);
 projectionField.addEventListener("change", redraw);
 // the species, the labels and the elevation lines, each shown or hidden by
