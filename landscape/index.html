@@ -24,7 +24,10 @@
     }
     h1 { margin: 0; font-size: 13px; font-weight: 600; }
     #count { color: var(--ink-2); }
-    select { font: inherit; }
+    fieldset { margin: 0; padding: 0; border: 0; display: flex; gap: 10px; align-items: center; }
+    legend { float: left; padding: 0; }
+    fieldset label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
+    input[type="radio"] { margin: 0; accent-color: var(--ink); }
   </style>
 </head>
 <body>
@@ -32,20 +35,11 @@
   <header>
     <h1>WFO Landscape</h1>
     <span id="count"></span>
-    <label>projected as
-      <select id="projection">
-        <option value="globe">globe</option>
-        <option value="mercator">Mercator</option>
-      </select>
-    </label>
-    <label>colored by
-      <select id="coloring">
-        <option value="group">major group</option>
-        <option value="order">order</option>
-        <option value="family">family</option>
-        <option value="genus">genus</option>
-      </select>
-    </label>
+    <fieldset id="projection">
+      <legend>projected as</legend>
+      <label><input type="radio" name="projection" value="globe" checked> globe</label>
+      <label><input type="radio" name="projection" value="mercator"> Mercator</label>
+    </fieldset>
   </header>
   <script type="module" src="main.js"></script>
 </body>

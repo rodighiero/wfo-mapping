@@ -42,6 +42,10 @@ RANKS = ["phylum", "class", "order", "family", "genus"]     # coarse → fine
 # neighbours drawn per species within each scale, finest first: same genus,
 # same family (another genus), same order, same class, same phylum, anywhere
 NEIGHBOURS = [8, 3, 2, 1, 1, 1]
+# how close UMAP lets species pack: 0, the tightest clusters (tried against
+# 0.1 and 0.5, a sparser neighbourhood graph or a richer one, and three times
+# the repulsion, it drew the territories clearest)
+MIN_DIST = 0.0
 SEED = 0
 
 
@@ -160,7 +164,7 @@ def main() -> None:
     print(f"{again.mean():.1%} of the neighbours drawn twice, left out", flush=True)
 
     print(f"{n:,} species, {k} neighbours each; running UMAP …", flush=True)
-    xy = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=0.1, output_metric="haversine",
+    xy = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=MIN_DIST, output_metric="haversine",
                    n_epochs=int(os.environ.get("EPOCHS", 100)), init=hilbert_start(nodes, species), verbose=True).fit_transform(codes.astype(np.float32))
 
     # UMAP's (polar angle, longitude), unbounded, to a point on the sphere,

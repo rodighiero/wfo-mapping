@@ -1,17 +1,19 @@
 // The landscape: the species alone, one point each, where
 // data/landscape_umap.py put them with UMAP from the taxonomy alone, on a
 // sphere, drawn as a globe or as a map in Mercator's projection (see
-// PROJECTIONS).
-// Colored by major group, as the dendrogram is, or by order, family or genus,
-// to see whether those come out as territories. Zoom with the wheel, turn
-// the sphere by dragging inside the frame, double-click to see it as it was.
+// PROJECTIONS). Zoom with the wheel, turn the sphere by dragging inside the
+// frame, double-click to see it as it was.
+// Colored and named by the taxa of Li & Abe's MDL tree cut of the species in
+// view (see mdlCut), recut as the view settles: each taxon named where most
+// of its species are (see clusters), the larger first, as many as fit
+// without overlapping.
 
-import { data, loadData } from "../dendrogram/data.js";
+import { data, names, loadData, loadNames } from "../dendrogram/data.js";
 import { ladderOrder } from "../dendrogram/tree.js";
-import { GROUP_PALETTE, OTHER_GREY, shown } from "../dendrogram/colors.js";
+import { OTHER_GREY, shown } from "../dendrogram/colors.js";
 
 await loadData();
-const { inf, parent, level, group } = data;
+const { inf, parent, level } = data;
 const SPECIES = inf.ranks.indexOf("species");
 const species = ladderOrder(data).filter((i) => level[i] === SPECIES);
 // UMAP's places, longitude and latitude in radians per species in row order,
@@ -26,51 +28,54 @@ if (!umapXY) {
   throw new Error(message);
 }
 
-// Each major group's color, handed out as the dendrogram does (main.js,
-// assignGroupColors): from the largest group, in the order they come.
-function groupColors() {
-  const size = new Array(inf.groups.length).fill(0), order = [];
-  for (const i of species) {
-    const g = group[i];
-    if (g === inf.no_group) continue;
-    if (!size[g]) order.push(g);
-    size[g]++;
+// Li & Abe's MDL tree cut (1998, "Generalizing case frames using a thesaurus
+// and the MDL principle"), as in Giant Shoulders: of every cut of the tree
+// into classes, the one describing the species in view most compactly, each
+// class ½·log2|S| bits for its parameter plus −f·log2(f / (|S|·|C|)) for its
+// species, f of them in view, |C| in all (so a taxon wholly in view stays
+// one class, and one partly in view splits where its view's share differs).
+// Exact in one bottom-up pass: each taxon keeps the cheaper of itself as one
+// class or its children's best cuts. Rows are in tree order, parents first;
+// species are the leaves. cutOf[i]: the class of row i (a row), for every
+// species, in view or not.
+const cutOf = new Int32Array(inf.count).fill(-1);
+const leaves = new Float64Array(inf.count);
+for (const i of species) leaves[i] = 1;
+for (let i = inf.count - 1; i > 0; i--) if (level[i] <= SPECIES) leaves[parent[i]] += leaves[i];
+function mdlCut() {
+  const f = new Float64Array(inf.count), kids = new Float64Array(inf.count), keep = new Uint8Array(inf.count);
+  let S = 0;
+  for (let k = 0; k < n; k++) if (inView[k]) { f[umapRows[k]] = 1; S++; }
+  for (let i = inf.count - 1; i > 0; i--) if (level[i] <= SPECIES) f[parent[i]] += f[i];
+  const param = 0.5 * Math.log2(Math.max(2, S)), best = new Float64Array(inf.count);
+  for (let i = inf.count - 1; i >= 0; i--) {
+    if (level[i] > SPECIES || !leaves[i]) continue;
+    const self = param + (f[i] ? -f[i] * Math.log2(f[i] / (S * leaves[i])) : 0);
+    const split = level[i] < SPECIES && kids[i] > 0 ? kids[i] : Infinity;
+    keep[i] = self <= split ? 1 : 0;
+    best[i] = Math.min(self, split);
+    if (i > 0) kids[parent[i]] += best[i];
   }
-  const bySize = [...order].sort((a, b) => size[b] - size[a]);
-  const colored = new Set(bySize.slice(0, GROUP_PALETTE.length));
-  const start = order.indexOf(bySize[0]);
-  const colors = new Array(inf.groups.length).fill(OTHER_GREY);
-  let slot = 0;
-  for (let k = 0; k < order.length; k++) {
-    const g = order[(start + k) % order.length];
-    if (colored.has(g)) colors[g] = GROUP_PALETTE[slot++];
+  for (let i = 0; i < inf.count; i++) {
+    if (level[i] > SPECIES || !leaves[i]) continue;
+    const up = i > 0 ? cutOf[parent[i]] : -1;
+    cutOf[i] = up >= 0 ? up : keep[i] ? i : -1;
   }
-  return colors;
 }
-// (a species' ancestor at `rank`, or the nearest coarser one when it has none)
-function ancestorAt(i, rank) {
-  while (i > 0 && level[i] > rank) i = parent[i];
-  return i;
-}
+// each row's place in the dendrogram's order, for hues that stay as the cut
+// changes
+const ladderPlace = new Uint32Array(inf.count);
+ladderOrder(data).forEach((x, k) => { ladderPlace[x] = k; });
 const rgbOf = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
 
-// Each species' color, as [r, g, b] at 3 × its row, by `coloring`: "group",
-// or a rank whose taxa take hues in turn (the golden angle apart, so
-// neighbours differ), handed out in the dendrogram's order.
-function speciesColors(coloring) {
-  const out = new Uint8Array(inf.count * 3);
-  if (coloring === "group") {
-    const colors = groupColors().map((c) => rgbOf(shown(c)));
-    const grey = rgbOf(shown(OTHER_GREY));
-    for (const i of species) out.set(colors[group[i]] ?? grey, i * 3);
-    return out;
-  }
-  const rank = inf.ranks.indexOf(coloring), hue = new Map();
+// Each species' color, as [r, g, b] at 3 × its row: its class's hue, by the
+// class's place in the dendrogram's order (the golden angle apart, so
+// neighbours differ), grey until the first cut.
+function speciesColors() {
+  const out = new Uint8Array(inf.count * 3), grey = rgbOf(shown(OTHER_GREY));
   const dark = document.documentElement.dataset.theme === "dark";
   for (const i of species) {
-    const a = ancestorAt(i, rank);
-    if (!hue.has(a)) hue.set(a, (hue.size * 137.508) % 360);
-    out.set(hslRgb(hue.get(a), 0.55, dark ? 0.6 : 0.5), i * 3);
+    out.set(cutOf[i] < 0 ? grey : hslRgb((ladderPlace[cutOf[i]] * 137.508) % 360, 0.55, dark ? 0.6 : 0.5), i * 3);
   }
   return out;
 }
@@ -82,10 +87,13 @@ function hslRgb(h, s, l) {
   return [f(0), f(8), f(4)];
 }
 
-let colors;
+let colors, labels;
 // Each species' place on the sphere, as a unit vector (x towards longitude 0
 // on the equator, y towards 90° east, z towards the north pole).
 const n = umapRows.length, ux = new Float32Array(n), uy = new Float32Array(n), uz = new Float32Array(n);
+// which species the last drawing put in view (by place in umapRows), for the
+// MDL cut
+const inView = new Uint8Array(n);
 for (let k = 0; k < n; k++) {
   const lon = umapXY[2 * k], lat = umapXY[2 * k + 1];
   ux[k] = Math.cos(lat) * Math.cos(lon); uy[k] = Math.cos(lat) * Math.sin(lon); uz[k] = Math.sin(lat);
@@ -128,13 +136,93 @@ const PROJECTIONS = {
   },
 };
 
+// The labels: each class of the cut with species in view, with its species'
+// count (in view) and where to name it: on a grid of cells of equal
+// area (72 of longitude by 36 of z), the cell that holds most of its species,
+// at their mean there (a taxon's mean over the whole sphere can fall between
+// its territories, or in another's). Named once the names have loaded.
+const GRID_LON = 72, GRID_Z = 36;
+function clusters() {
+  const keyOf = new Int32Array(n), cellOf = new Int32Array(n), total = new Map(), inCell = new Map();
+  for (let k = 0; k < n; k++) {
+    const key = cutOf[umapRows[k]];
+    if (!inView[k] || key < 0) { keyOf[k] = -1; continue; }
+    const lon = Math.atan2(uy[k], ux[k]);
+    const cell = Math.min(GRID_LON - 1, Math.floor((lon + Math.PI) / (2 * Math.PI) * GRID_LON))
+      + GRID_LON * Math.min(GRID_Z - 1, Math.floor((uz[k] + 1) / 2 * GRID_Z));
+    keyOf[k] = key; cellOf[k] = cell;
+    total.set(key, (total.get(key) ?? 0) + 1);
+    const kc = key * GRID_LON * GRID_Z + cell;
+    inCell.set(kc, (inCell.get(kc) ?? 0) + 1);
+  }
+  const best = new Map();
+  for (const [kc, c] of inCell) {
+    const key = Math.floor(kc / (GRID_LON * GRID_Z));
+    if (!best.has(key) || c > best.get(key).c) best.set(key, { c, cell: kc % (GRID_LON * GRID_Z) });
+  }
+  const at = new Map();
+  for (let k = 0; k < n; k++) {
+    const key = keyOf[k];
+    if (key < 0 || cellOf[k] !== best.get(key).cell) continue;
+    const a = at.get(key) ?? at.set(key, [0, 0, 0]).get(key);
+    a[0] += ux[k]; a[1] += uy[k]; a[2] += uz[k];
+  }
+  const out = [];
+  for (const [key, [x, y, z]] of at) {
+    const len = Math.hypot(x, y, z) || 1;
+    out.push({ key, x: x / len, y: y / len, z: z / len, count: total.get(key) });
+  }
+  return out.sort((a, b) => b.count - a.count);
+}
+const labelName = (key) => names?.[key]?.split("\t", 1)[0] ?? "";
+// One point of the sphere as the projection draws it, [x, y] in the view's
+// units, or null when it is hidden (the far side of the globe, outside the
+// frame).
+function projected({ lon, lat, r, cx, cy, frame: f }, px, py, pz, globe) {
+  const cl = Math.cos(lon), sl = Math.sin(lon), cp = Math.cos(lat), sp = Math.sin(lat);
+  const a = px * cl + py * sl, x = a * cp + pz * sp, y = -px * sl + py * cl, z = -a * sp + pz * cp;
+  if (globe) {
+    if (x <= 0.05) return null;
+    const dx = r * y, dy = -r * z;
+    return dx * dx + dy * dy > f * f ? null : [cx + dx, cy + dy];
+  }
+  const la = Math.asin(Math.max(-1, Math.min(1, z)));
+  if (Math.abs(la) > MAX_LAT) return null;
+  const dx = r * Math.atan2(y, x), dy = -r * Math.log(Math.tan(Math.PI / 4 + la / 2));
+  return Math.abs(dx) > f || Math.abs(dy) > f ? null : [cx + dx, cy + dy];
+}
+// The labels drawn, the larger taxa first, each left out where it would
+// overlap one already drawn.
+const LABEL_FONT = '600 11px "IBM Plex Sans", system-ui, sans-serif';
+function drawLabels(f) {
+  if (!labels || !names) return;
+  const globe = projection.value === "globe", placed = [], style = getComputedStyle(document.body);
+  ctx.font = LABEL_FONT; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.lineJoin = "round"; ctx.lineWidth = 3;
+  ctx.strokeStyle = style.getPropertyValue("--paper"); ctx.fillStyle = style.getPropertyValue("--ink");
+  for (const l of labels) {
+    const p = projected(f, l.x, l.y, l.z, globe);
+    if (!p) continue;
+    const text = labelName(l.key);
+    if (!text) continue;
+    const w = ctx.measureText(text).width + 4, h = 14;
+    const box = [p[0] - w / 2, p[1] - h / 2, p[0] + w / 2, p[1] + h / 2];
+    if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+    placed.push(box);
+    ctx.strokeText(text, p[0], p[1]);
+    ctx.fillText(text, p[0], p[1]);
+  }
+}
+
 // The view: the sphere turned by (`lon`, `lat`), in a frame fitted to the
 // window with a margin, which stays put: zooming (by `zoom`, about the frame's
 // centre) enlarges what is inside it, and dragging inside it turns the sphere
 // under the pointer, in both projections.
 const canvas = document.querySelector("canvas"), ctx = canvas.getContext("2d");
 const view = { lon: 0, lat: 0, zoom: 1 };
-const projection = document.getElementById("projection");
+// the projection chosen among the radio buttons, as `projection.value`
+const projectionField = document.getElementById("projection");
+const projection = { get value() { return projectionField.querySelector("input:checked").value; } };
 function frame() {
   const w = innerWidth, h = innerHeight, side = Math.min(w, h) - 80;
   const r = (projection.value === "globe" ? side / 2 : side / (2 * Math.PI)) * view.zoom;
@@ -150,7 +238,9 @@ function draw() {
   // one pixel per species, a square of more as the view zooms in, the
   // later over the earlier
   const size = Math.max(1, Math.min(6, Math.round(view.zoom / 3)));
+  inView.fill(0);
   PROJECTIONS[projection.value]((k, x, y, shade) => {
+    inView[k] = 1;
     const sx = Math.floor(x), sy = Math.floor(y);
     if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
     const c = umapRows[k] * 3;
@@ -168,7 +258,29 @@ function draw() {
   if (projection.value === "globe") ctx.arc(f.cx, f.cy, f.frame, 0, 2 * Math.PI);
   else ctx.rect(f.cx - f.frame, f.cy - f.frame, 2 * f.frame, 2 * f.frame);
   ctx.stroke();
+  drawLabels(f);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  recut();
+}
+// The cut, its colors and labels made again once the view has stood still a
+// moment (from the species in view as last drawn), unless the view is as it
+// was at the last cut.
+let cutTimer = 0, cutView = "";
+const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, innerWidth, innerHeight].join();
+function recut() {
+  clearTimeout(cutTimer);
+  const key = viewKey();
+  if (key === cutView) return;
+  cutTimer = setTimeout(() => {
+    cutView = key;
+    cutNow();
+  }, 250);
+}
+function cutNow() {
+  mdlCut();
+  colors = speciesColors();
+  labels = clusters();
+  draw();
 }
 let pending = false;
 const redraw = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } };
@@ -203,10 +315,12 @@ canvas.addEventListener("pointermove", (e) => {
 canvas.addEventListener("pointerup", () => { drag = null; });
 canvas.addEventListener("dblclick", () => { Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); });
 addEventListener("resize", redraw);
-projection.addEventListener("change", redraw);
-
-const select = document.getElementById("coloring");
-select.addEventListener("change", () => { colors = speciesColors(select.value); redraw(); });
+projectionField.addEventListener("change", redraw);
 document.getElementById("count").textContent = `${new Intl.NumberFormat("en").format(species.length)} species`;
-colors = speciesColors(select.value);
+// a first drawing (grey) to see what is in view, then the first cut at once
+colors = speciesColors();
 draw();
+cutView = viewKey();
+clearTimeout(cutTimer);
+cutNow();
+loadNames().then(redraw);
