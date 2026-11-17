@@ -129,12 +129,16 @@ function speciesLabels(mask, zoom) {
 const last = { front: null, back: null };
 onmessage = ({ data: m }) => {
   if (m.type === "tree") {
-    ({ count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms } = m);
-    last.front = last.back = null;   // (a new layout: no cut of it yet to keep to)
+    ({ count, parent, level, SPECIES, umapRows, synonyms } = m);
     n = umapRows.length;
     leaves = new Float64Array(count);
     for (const i of umapRows) leaves[i] = 1;
     for (let i = count - 1; i > 0; i--) if (level[i] <= SPECIES) leaves[parent[i]] += leaves[i];
+  }
+  // the species' places: with the tree, and alone when the layout changes
+  if (m.type === "tree" || m.type === "places") {
+    ({ ux, uy, uz } = m);
+    last.front = last.back = null;   // (a new layout: no cut of it yet to keep to)
     cellLon = new Float32Array(n); cellZ = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       cellLon[i] = (Math.atan2(uy[i], ux[i]) + Math.PI) / (2 * Math.PI);

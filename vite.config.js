@@ -75,18 +75,21 @@ async function saveSettings(req, res, file) {
 }
 
 // /data/sweep/: the sweep's layouts, those with their .bin, as a JSON list of
-// each one's tag, parameters and quality (from its .json)
+// each one's tag, parameters and quality (from its .json), and `page` for
+// the one data/web_landscape.bin is a copy of
 async function listSweep(res) {
-  const dir = DATA + "sweep/", list = [];
+  const dir = DATA + "sweep/";
   let files = [];
   try { files = (await readdir(dir)).sort(); } catch { /* no sweep yet */ }
-  for (const f of files) {
-    if (!f.endsWith(".json") || !files.includes(f.replace(/\.json$/, ".bin"))) continue;
+  const bins = new Set(files.filter((f) => f.endsWith(".bin")));
+  const page = await readFile(DATA + "web_landscape.bin").catch(() => null);
+  const list = (await Promise.all(files.filter((f) => f.endsWith(".json") && bins.has(f.slice(0, -5) + ".bin")).map(async (f) => {
     try {
       const { tag, params, quality } = JSON.parse(await readFile(dir + f, "utf8"));
-      list.push({ tag, params, quality });
-    } catch { /* half written */ }
-  }
+      const bin = page && (await stat(dir + f.slice(0, -5) + ".bin")).size === page.length ? await readFile(dir + f.slice(0, -5) + ".bin") : null;
+      return { tag, params, quality, page: Boolean(bin?.equals(page)) };
+    } catch { return null; /* half written */ }
+  }))).filter(Boolean);
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Cache-Control", "no-cache");
   res.end(JSON.stringify(list));

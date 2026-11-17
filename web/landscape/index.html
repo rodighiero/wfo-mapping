@@ -15,15 +15,7 @@
     document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   </script>
   <style>
-    /* the colors, by day and by night */
-    :root {
-      color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9);
-      --ink: #000; --ink-2: #555; --ink-3: #999; --ink-4: #bbb; --hover: #eee; --press: #ddd;
-    }
-    :root[data-theme="dark"] {
-      color-scheme: dark; --paper: #121212; --backing: rgba(18, 18, 18, 0.9);
-      --ink: #eee; --ink-2: #aaa; --ink-3: #777; --ink-4: #555; --hover: #2a2a2a; --press: #383838;
-    }
+    /* the colors: panels.css's, by day and by night */
     html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); overflow: hidden; }
     body { font: 13px/1.4 "IBM Plex Sans", system-ui, sans-serif; }
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
@@ -78,12 +70,10 @@
        globe's on the map) */
     fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
     fieldset + fieldset { margin-top: 10px; }
-    fieldset:disabled .control { opacity: 0.35; }
-    fieldset:disabled label, fieldset:disabled input { cursor: default; }
     /* the UMAP layout's measures (main.js: showScore), in grey */
-    #layout-score { color: var(--ink-2); cursor: help; }
-    /* (a panel with nothing to show: none, its display as a panel's aside) */
-    .panel[hidden] { display: none; }
+    #layout-score { margin-top: 6px; color: var(--ink-2); cursor: help; }
+    /* (the visible layers' boxes, then the globe's, a row's gap apart) */
+    .check + fieldset { margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -99,24 +89,31 @@
        each panel its title, data-title, folded at first with data-folded):
        what is drawn, then how -->
   <div class="column" id="settings">
-    <!-- the UMAP layout shown, while developing, when data/sweep/ has some
+    <!-- how the sphere is laid out and projected: the projection; and, while
+         developing, when data/sweep/ has some, the UMAP layout shown
          (main.js: layoutField; scripts/umap_sweep.sh) -->
-    <div class="panel" data-title="UMAP Layout" data-folded hidden id="layout-panel">
-      <section>
-          <div class="control list"><span class="choices" id="layout"></span></div>
-          <div class="control" id="layout-score"></div>
-      </section>
-    </div>
     <div class="panel" data-title="Projection">
       <section>
           <div class="control list" id="projection"><span class="choices"><label><input type="radio" name="projection" value="globe" checked>globe</label><label><input type="radio" name="projection" value="mercator">Mercator</label></span></div>
+          <div class="control list" id="layout-panel" hidden><label>UMAP layout</label><span class="choices" id="layout"></span><div id="layout-score"></div></div>
       </section>
     </div>
-    <div class="panel" data-title="Visible Layers">
+    <!-- what is drawn: the species, the labels, the elevation; and on the
+         globe, in perspective, its far side seen through it, its names
+         lettered on it, its species foreshortened (main.js: proj,
+         drawFarSide, curvedLabel, points), and its light (placeLight,
+         drawRim), greyed out on the map -->
+    <div class="panel" data-title="Layers">
       <section id="show">
           <div class="control check"><input type="checkbox" id="show-dots" checked><label for="show-dots">species</label></div>
           <div class="control check"><input type="checkbox" id="show-labels" checked><label for="show-labels">labels</label></div>
           <div class="control check"><input type="checkbox" id="show-elevation" checked><label for="show-elevation">elevation</label></div>
+        <fieldset id="globe-options">
+          <div class="control list"><label>globe</label><span class="choices"><label><input type="checkbox" id="globe-perspective" checked>perspective</label><label><input type="checkbox" id="globe-far" checked>far side</label><label><input type="checkbox" id="globe-curved" checked>curved names</label><label><input type="checkbox" id="globe-foreshorten" checked>foreshortened</label><label><input type="checkbox" id="globe-line-depth" checked>lines by depth</label></span></div>
+        </fieldset>
+        <fieldset id="globe-light">
+          <div class="control list"><label>light</label><span class="choices"><label><input type="checkbox" id="light-shading" checked>shading</label><label><input type="checkbox" id="light-rim" checked>lit rim</label><label><input type="checkbox" id="light-shadow" checked>shadow</label></span></div>
+        </fieldset>
       </section>
     </div>
     <!-- what the labels name (main.js: labelKind; cut.worker.js), and what
@@ -125,24 +122,6 @@
       <section id="naming">
           <div class="control list" id="label-kind"><span class="choices"><label><input type="radio" name="label-kind" value="taxa" checked>taxa</label><label><input type="radio" name="label-kind" value="species">species</label></span></div>
           <div class="control list"><label>size by</label><span class="choices"><label><input type="radio" name="sizing" value="view">in view</label><label><input type="radio" name="sizing" value="rank">rank</label><label><input type="radio" name="sizing" value="children" checked>children</label><label><input type="radio" name="sizing" value="species">species</label><label><input type="radio" name="sizing" value="synonyms">synonyms</label></span></div>
-      </section>
-    </div>
-    <!-- the globe's: in perspective, its far side seen through it, its names
-         lettered on it, its species foreshortened (main.js: proj,
-         drawFarSide, curvedLabel, points); and its light (placeLight,
-         drawRim); greyed out on the map -->
-    <div class="panel" data-title="Globe" data-folded>
-      <section>
-        <fieldset id="globe-options">
-          <div class="control check"><input type="checkbox" id="globe-perspective" checked><label for="globe-perspective">perspective</label></div>
-          <div class="control check"><input type="checkbox" id="globe-far" checked><label for="globe-far">far side</label></div>
-          <div class="control check"><input type="checkbox" id="globe-curved" checked><label for="globe-curved">curved names</label></div>
-          <div class="control check"><input type="checkbox" id="globe-foreshorten" checked><label for="globe-foreshorten">foreshortened</label></div>
-          <div class="control check"><input type="checkbox" id="globe-line-depth" checked><label for="globe-line-depth">lines by depth</label></div>
-        </fieldset>
-        <fieldset id="globe-light">
-          <div class="control list"><label>light</label><span class="choices"><label><input type="checkbox" id="light-shading" checked>shading</label><label><input type="checkbox" id="light-rim" checked>lit rim</label><label><input type="checkbox" id="light-shadow" checked>shadow</label></span></div>
-        </fieldset>
       </section>
     </div>
     <!-- the elevation lines (main.js: lines, makeDem, makeLevels,
@@ -161,7 +140,7 @@
       </section>
     </div>
     <!-- the labels' type (main.js: labelType), applied as it is changed -->
-    <div class="panel" data-title="Label Type" data-folded>
+    <div class="panel" data-title="Type" data-folded>
       <section id="type">
           <div class="control list"><label>font</label><span class="choices"><label><input type="radio" name="font" value="sans" checked>IBM Plex Sans</label><label><input type="radio" name="font" value="serif">IBM Plex Serif</label><label><input type="radio" name="font" value="mono">IBM Plex Mono</label></span></div>
           <div class="control slider"><label for="type-weight">weight</label><input type="range" id="type-weight" name="weight" min="300" max="700" step="100" value="600"><output></output></div>

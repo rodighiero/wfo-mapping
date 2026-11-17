@@ -75,7 +75,7 @@ them) on Hábrók, the University of Groningen's cluster, as Slurm jobs, through
 (github.com/rodighiero/habrok, its settings in `.hb`, its packages in
 `requirements-hb.txt`). Each writes `data/sweep/TAG.bin` and a `TAG.json` that measures how
 well it keeps the taxonomy; `--pull` brings them back and compares them
-(`scripts/umap_report.py`), and the landscape shows one at `/landscape/?umap=TAG`:
+(`scripts/umap_report.py`), and the landscape shows one at `/landscape/?umap=TAG`, or chosen under "UMAP layout" in its "Projection" panel (while developing):
 
 ```
 hb connect && hb init                         # once per 8 h / once
@@ -144,8 +144,8 @@ with the surface and fading letter by letter over the rim, its species foreshort
 small flattened discs that shrink and dim towards the rim, and its elevation lines
 thinner and fainter as the surface turns away; and lit from the upper left,
 with shading, a lit rim and a shadow cast on the paper. Each has its checkbox, in the
-"Globe" panel. "Elevation" sets how smooth the terrain is and how its lines are drawn,
-and "Label Type" sets the labels' font (IBM
+"Layers" panel, under "globe" and "light". "Elevation" sets how smooth the terrain is and how its lines are drawn,
+and "Type" sets the labels' font (IBM
 Plex Sans, Serif or Mono), weight, smallest and largest size, halo, spacing, grain (how
 close on the screen a taxon's parts may be before it is named by them instead) and
 genera and the ranks below in italic, each applied as it is changed. All are kept in the

@@ -2,7 +2,6 @@
   "projection": "globe",
   "kind": "taxa",
   "type": {
-    "label-kind": "taxa",
     "sizing": "children",
     "font": "mono",
     "weight": 600,

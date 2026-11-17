@@ -2,13 +2,21 @@
    landscape's): a column of them floating over the drawing on the left, each
    folding to its title (fold.js), its rows checkboxes, lists of choices and
    sliders, drawn as hairlines and small squares; and the lines of context
-   over the drawing. The colors are the page's (--paper, --backing, --ink,
-   --ink-2 to --ink-4, --hover, --press). */
-/* the panels in two columns floating over the drawing, 14 px from the
-   window's edges, one panel under another in a
-   fixed order: on the left the settings, in the order they apply, on the
-   right the search, which holds what is looked at. Between the panels the drawing shows, and takes
-   the pointer */
+   over the drawing. */
+/* the colors, by day (light) and by night (dark: the root's data-theme, as
+   each page sets it) */
+:root {
+  color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9);
+  --ink: #000; --ink-2: #555; --ink-3: #999; --ink-4: #bbb; --hover: #eee; --press: #ddd;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark; --paper: #121212; --backing: rgba(18, 18, 18, 0.9);
+  --ink: #eee; --ink-2: #aaa; --ink-3: #777; --ink-4: #555; --hover: #2a2a2a; --press: #383838;
+}
+/* the panels in columns floating over the drawing, 14 px from the window's
+   edges, one panel under another in a fixed order: on the left the
+   settings, in the order they apply (a page may have another column on the
+   right). Between the panels the drawing shows, and takes the pointer */
 .column {
   position: fixed; top: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px;
   pointer-events: none;
@@ -32,8 +40,10 @@
 .panel.folded { grid-template-rows: auto 0fr; }
 .panel > header + section { min-height: 0; overflow: hidden; transition: margin-top 0.2s ease, visibility 0.2s; }
 .panel.folded > header + section { margin-top: 0; visibility: hidden; }
-/* (folded as another unfolds: at once; see panels.js) */
+/* (folded as another unfolds: at once; see fold.js) */
 .panel.snap, .panel.snap > section { transition: none; }
+/* (a panel with nothing to show: none, its display as a panel's aside) */
+.panel[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .panel, .panel > section { transition: none; }
 }
@@ -91,9 +101,6 @@
   border: 0.75px solid var(--ink); border-radius: 0; background: var(--paper);
 }
 .panel output { font: 9px "IBM Plex Mono", ui-monospace, monospace; color: var(--ink-2); }
-/* every figure in the text in 9 px mono (setText, util.js, wraps them), as the
-   ranks' counts */
-.num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
 /* a control that does nothing in the current layout: faded, not to be caught */
 .panel .control.off { opacity: 0.35; }
 .panel .control.off input, .panel .control.off label { cursor: default; }

@@ -35,13 +35,15 @@ for (let i = 0; i < inf.count; i++) if (level[i] === SPECIES) species.push(i);
 const umapRows = Uint32Array.from(species);
 // ?umap=TAG (or the layout menu): a layout of the UMAP sweep instead
 // (data/sweep/TAG.bin, served while developing; see scripts/umap_sweep.sh)
-const LAYOUT = new URL("../../data/web_landscape.bin", import.meta.url), TITLE = document.title;
+// (only while developing: the sweep's layouts are not in the build)
+const LAYOUT = new URL("../../data/web_landscape.bin", import.meta.url), TITLE = document.title, DEV = import.meta.env.DEV;
+const setTitle = (tag) => { document.title = tag ? `${tag} · ${TITLE}` : TITLE; };
 const fetchLayout = (tag) => fetch(tag ? `/data/sweep/${encodeURIComponent(tag)}.bin` : LAYOUT)
   .then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
   .then((buf) => (buf && buf.byteLength === umapRows.length * 8 ? new Float32Array(buf) : null));
-let layoutTag = new URLSearchParams(location.search).get("umap") ?? "";
+let layoutTag = (DEV && new URLSearchParams(location.search).get("umap")) || "";
 const umapXY = await fetchLayout(layoutTag);
-document.title = layoutTag ? `${layoutTag} · ${TITLE}` : TITLE;
+setTitle(layoutTag);
 if (!umapXY) {
   const message = layoutTag ? `data/sweep/${layoutTag}.bin is missing or from another export: run scripts/umap_sweep.sh --pull`
     : "data/web_landscape.bin is missing or from another export: run data/landscape_umap.py";
@@ -91,12 +93,12 @@ placeSpecies(umapXY);
 // into `lines` as they change: the elevation made again when the smoothing
 // changes, the levels when their count, lowest or spacing does.
 const DEM_CELL = Math.PI / 360;
-// (a panel's inputs read into `into`: a number, a checkbox's state, a
-// select's or a checked radio's value; each value shown in its <output>)
+// (a panel's inputs read into `into`: a number, a checkbox's state or a
+// checked radio's value; each value shown in its <output>)
 function readInputs(inputs, into) {
   for (const el of inputs) {
     if (el.type === "radio") { if (el.checked) into[el.name] = el.value; continue; }
-    into[el.name] = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : Number(el.value);
+    into[el.name] = el.type === "checkbox" ? el.checked : Number(el.value);
     if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.value = el.value;
   }
 }
@@ -141,38 +143,49 @@ const makeDem = () => {
   }
   return out;
 };
+// (the elevation's median, by area, and its top: once per elevation)
+let demRange = null;
 const makeLevels = () => {
   contourSet = null;
-  const order = Array.from(dem.keys()).sort((a, b) => dem[a] - dem[b]);
-  const area = (c) => cosLat(Math.floor(c / DEM_LON));
-  let total = 0, half = 0, median = 0;
-  for (const c of order) total += area(c);
-  for (const c of order) if ((half += area(c)) >= total / 2) { median = dem[c]; break; }
-  const top = dem[order[order.length - 1]], low = Math.min(top * 0.99, Math.max(lines.lowest * median, top * 1e-3));
+  if (demRange?.of !== dem) {
+    const order = Array.from(dem.keys()).sort((a, b) => dem[a] - dem[b]);
+    const area = (c) => cosLat(Math.floor(c / DEM_LON));
+    let total = 0, half = 0, median = 0;
+    for (const c of order) total += area(c);
+    for (const c of order) if ((half += area(c)) >= total / 2) { median = dem[c]; break; }
+    demRange = { of: dem, median, top: dem[order[order.length - 1]] };
+  }
+  const { median, top } = demRange, low = Math.min(top * 0.99, Math.max(lines.lowest * median, top * 1e-3));
   const steps = lines.count, even = lines.spacing === "even";
   return Array.from({ length: steps }, (_, t) => (even ? low + (top - low) * (t / steps) : low * (top / low) ** (t / steps)));
 };
-let dem = makeDem(), levels = makeLevels();
-// (the elevation at a point of the sphere, bicubic between the cells'
+// The elevation and its levels as the panel has them: the elevation made
+// again when its smoothing changed (or, `again`, the species moved), the
+// levels when they or the elevation did; neither for how the lines are drawn.
+let dem = null, levels = [], levelsFor = null;
+function remake(again = false) {
+  if (again || lines.smoothing !== demSmoothing) dem = makeDem();
+  const key = `${lines.count}|${lines.lowest}|${lines.spacing}`;
+  if (levelsFor?.dem !== dem || levelsFor.key !== key) { levels = makeLevels(); levelsFor = { dem, key }; }
+}
+// (the elevation, bicubic between the cells'
 // centres, Catmull-Rom on the 4 × 4 round it: smooth across the cells'
 // sides, so that the lines do not bend at each, as bilinear ones do when
 // zoomed in; round the antimeridian, held at the poles' rows)
 const catmullRom = (p0, p1, p2, p3, t) =>
   p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-function elevation(px, py, pz) {
-  return gridElevation((Math.atan2(py, px) + Math.PI) / DEM_CELL - 0.5,
-    (Math.asin(Math.max(-1, Math.min(1, pz))) + Math.PI / 2) / DEM_CELL - 0.5);
-}
-// (the same at a point of the grid, x and y in cells from the first's centre)
+// (at a point of the grid, x and y in cells from the first cell's centre)
 function gridElevation(x, y) {
   y = Math.max(0, Math.min(DEM_LAT - 1.001, y));
   const i0 = Math.floor(x), j0 = Math.floor(y), fx = x - i0, fy = y - j0;
   const c0 = ((i0 - 1) % DEM_LON + DEM_LON) % DEM_LON, c1 = (c0 + 1) % DEM_LON, c2 = (c0 + 2) % DEM_LON, c3 = (c0 + 3) % DEM_LON;
-  const row = (j) => {
-    const r = Math.max(0, Math.min(DEM_LAT - 1, j)) * DEM_LON;
-    return catmullRom(dem[r + c0], dem[r + c1], dem[r + c2], dem[r + c3], fx);
-  };
-  return catmullRom(row(j0 - 1), row(j0), row(j0 + 1), row(j0 + 2), fy);
+  return catmullRom(demRow(j0 - 1, c0, c1, c2, c3, fx), demRow(j0, c0, c1, c2, c3, fx),
+    demRow(j0 + 1, c0, c1, c2, c3, fx), demRow(j0 + 2, c0, c1, c2, c3, fx), fy);
+}
+// (along row j, held at the poles' rows, between columns c1 and c2)
+function demRow(j, c0, c1, c2, c3, fx) {
+  const r = Math.max(0, Math.min(DEM_LAT - 1, j)) * DEM_LON;
+  return catmullRom(dem[r + c0], dem[r + c1], dem[r + c2], dem[r + c3], fx);
 }
 // The projections, each defined once, for the species, their labels, the
 // frame and the pointer alike (a new one needs only an entry here):
@@ -321,7 +334,7 @@ const FONTS = {
 const GENUS = inf.ranks.indexOf("genus");
 // (its panel's, and what the size shows, in the naming's)
 const typeField = document.getElementById("type"), sizeField = document.getElementById("naming");
-const typeInputs = [...document.querySelectorAll("#type [name], #naming [name]")];
+const typeInputs = [...document.querySelectorAll("#type [name], #naming [name=sizing]")];
 const labelType = {};
 const readType = () => readInputs(typeInputs, labelType);
 // a name's face: its family, weight and style (see glyphs.js)
@@ -348,8 +361,14 @@ function loadType() {
 // BACK_NAME. Their letters go into `batch`, for glyphs.js to draw. Returns
 // whether any is still fading.
 const BACK_NAME = 0.6, FADE = 300;
-// (what the names keep clear of: the panels shown, the menu, the count)
+// (what the names keep clear of: the panels shown, the menu, the count;
+// their boxes measured again only when one changes size, or the window)
 const overlays = [...document.querySelectorAll("#settings > .panel, nav.views, #count")];
+let overlayBoxes = null;
+const remeasure = () => { overlayBoxes = null; };
+const overlaysWatch = new ResizeObserver(remeasure);
+for (const el of overlays) overlaysWatch.observe(el);
+addEventListener("resize", remeasure);
 const widths = new Map();   // each name's letters' advances, and their sum, at each face and size
 function lettersOf(face, size, text) {
   const id = `${face.style}|${face.weight}|${face.family}|${size}|${text}`;
@@ -386,10 +405,8 @@ function drawLabels(f, list, side, placed, batch, dt) {
   const state = shown[side];
   if (!names) return false;
   const p = proj(), g = labelType.gap, fade = side < 0 ? BACK_NAME : 1, step = dt / FADE;
-  for (const el of overlays) {
-    const b = el.getBoundingClientRect();
-    if (b.width) placed.push([b.left - g, b.top - g, b.right + g, b.bottom + g]);
-  }
+  overlayBoxes ??= overlays.map((el) => el.getBoundingClientRect()).filter((b) => b.width);
+  for (const b of overlayBoxes) placed.push([b.left - g, b.top - g, b.right + g, b.bottom + g]);
   // (whether a label w × h centred at (x, y) lies inside the frame)
   const fits = (x, y, w, h) => [-1, 1].every((sxn) => [-1, 1].every((syn) =>
     p.within(x + sxn * w / 2 - f.cx, y + syn * h / 2 - f.cy, f.frame)));
@@ -751,20 +768,17 @@ function smoothLine(path, pts, ring) {
   if (ring) path.closePath();
 }
 // (the lines at elevation `lev` on a grid of nx × ny nodes `step` apart
-// from (x0, y0), its values g.v and depths g.z: marching squares, the cells'
-// pieces joined into lines by the sides they share; each { pts: x, y, …,
-// ring, band, and its box: x0, y0, x1, y1 }. With `field(x, y)`, the
-// elevation between the nodes, each crossing found on it, by a few steps of
-// regula falsi along the cell's side from where the nodes' values put it,
-// rather than there: the lines then follow the smooth elevation, not the
-// grid's straight steps between its nodes.)
-function traceLevel(g, x0, y0, step, nx, ny, lev, bands, field = null) {
-  const { v, z } = g;
+// from (x0, y0), its values `v`: marching squares, the cells' pieces joined
+// into lines by the sides they share; each { pts: x, y, …, ring, and its
+// box: x0, y0, x1, y1 }. Each crossing found on `field(x, y)`, the
+// elevation between the nodes, by a few steps of regula falsi along the
+// cell's side from where the nodes' values put it: the lines then follow
+// the smooth elevation, not the grid's straight steps between its nodes.)
+function traceLevel(v, x0, y0, step, nx, ny, lev, field) {
   // (how far from (ax, ay), its value va, towards (bx, by), vb, the side
   // crosses lev, as a share of it)
   const cross = (ax, ay, bx, by, va, vb) => {
     let lo = 0, hi = 1, flo = va - lev, fhi = vb - lev, t = flo / (flo - fhi);
-    if (!field) return t;
     for (let it = 0; it < 4; it++) {
       const ft = field(ax + (bx - ax) * t, ay + (by - ay) * t) - lev;
       if (ft === 0) return t;
@@ -774,15 +788,14 @@ function traceLevel(g, x0, y0, step, nx, ny, lev, bands, field = null) {
     return t;
   };
   // each piece's two ends, by the cell side each is on (2 × node: the side
-  // to the right of the node, 2 × node + 1: the one below it), and its band
+  // to the right of the node, 2 × node + 1: the one below it)
   const at1 = new Int32Array(2 * nx * ny).fill(-1), at2 = new Int32Array(2 * nx * ny).fill(-1);
-  const ends = [], xy = [], bandOf = [];
+  const ends = [], xy = [];
   for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const a = j * nx + i, b = a + nx;
     const tl = v[a], tr = v[a + 1], bl = v[b], br = v[b + 1];
     const c = (tl >= lev ? 8 : 0) | (tr >= lev ? 4 : 0) | (br >= lev ? 2 : 0) | (bl >= lev ? 1 : 0);
     if (c === 0 || c === 15 || Number.isNaN(tl + tr + bl + br)) continue;
-    const band = bands > 1 ? Math.min(bands - 1, Math.floor(((z[a] + z[a + 1] + z[b] + z[b + 1]) / 4) * bands)) : 0;
     const x = x0 + i * step, y = y0 + j * step;
     // the crossings on each side: top, right, bottom, left, each [side, x, y]
     const top = () => [2 * a, x + step * cross(x, y, x + step, y, tl, tr), y];
@@ -790,8 +803,8 @@ function traceLevel(g, x0, y0, step, nx, ny, lev, bands, field = null) {
     const bottom = () => [2 * b, x + step * cross(x, y + step, x + step, y + step, bl, br), y + step];
     const left = () => [2 * a + 1, x, y + step * cross(x, y, x, y + step, tl, bl)];
     const seg = (p, q) => {
-      const [ea, ax, ay] = p(), [eb, bx, by] = q(), k = bandOf.length;
-      ends.push(ea, eb); xy.push(ax, ay, bx, by); bandOf.push(band);
+      const [ea, ax, ay] = p(), [eb, bx, by] = q(), k = ends.length / 2;
+      ends.push(ea, eb); xy.push(ax, ay, bx, by);
       if (at1[ea] < 0) at1[ea] = k; else at2[ea] = k;
       if (at1[eb] < 0) at1[eb] = k; else at2[eb] = k;
     };
@@ -808,11 +821,11 @@ function traceLevel(g, x0, y0, step, nx, ny, lev, bands, field = null) {
     }
   }
   // from each piece not yet taken, onwards through the side it ends on to
-  // the piece across it (in the same band), and back from its start
+  // the piece across it, and back from its start
   // likewise; a line that comes back to its start is a ring
-  const out = [], taken = new Uint8Array(bandOf.length);
-  const across = (k, e) => { const o = at1[e] === k ? at2[e] : at1[e]; return o >= 0 && !taken[o] && bandOf[o] === bandOf[k] ? o : -1; };
-  for (let k0 = 0; k0 < bandOf.length; k0++) {
+  const pieces = ends.length / 2, out = [], taken = new Uint8Array(pieces);
+  const across = (k, e) => { const o = at1[e] === k ? at2[e] : at1[e]; return o >= 0 && !taken[o] ? o : -1; };
+  for (let k0 = 0; k0 < pieces; k0++) {
     if (taken[k0]) continue;
     taken[k0] = 1;
     const fwd = [xy[4 * k0], xy[4 * k0 + 1], xy[4 * k0 + 2], xy[4 * k0 + 3]], back = [];
@@ -840,13 +853,13 @@ function traceLevel(g, x0, y0, step, nx, ny, lev, bands, field = null) {
     for (let q = 0; q < pts.length; q += 2) {
       bx0 = Math.min(bx0, pts[q]); bx1 = Math.max(bx1, pts[q]); by0 = Math.min(by0, pts[q + 1]); by1 = Math.max(by1, pts[q + 1]);
     }
-    out.push({ pts, ring, band: bandOf[k0], x0: bx0, y0: by0, x1: bx1, y1: by1 });
+    out.push({ pts, ring, x0: bx0, y0: by0, x1: bx1, y1: by1 });
   }
   return out;
 }
 // The lines on the sphere, per level: each { xyz: its points as unit
-// vectors, ring, and the cap holding it: its centre cx, cy, cz and the
-// cosine of its radius, cosR }; made again when the elevation or its levels
+// vectors, ring, and the cap holding it: its centre cx, cy, cz and its
+// radius, an angle }; made again when the elevation or its levels
 // change (contourSet emptied by makeLevels).
 function sphereLines() {
   const W = DEM_LON, H = DEM_LAT;
@@ -857,7 +870,6 @@ function sphereLines() {
     v.set(dem.subarray(j * W, (j + 1) * W), j * (W + 1));
     v[j * (W + 1) + W] = dem[j * W];
   }
-  const g = { v, z: null };
   // (a point of the grid, in cells, to the sphere)
   const toSphere = (pts) => {
     const xyz = new Float32Array((pts.length / 2) * 3);
@@ -872,24 +884,23 @@ function sphereLines() {
     const cx = sx / norm, cy = sy / norm, cz = sz / norm;
     let cosR = 1;
     for (let k = 0; k < xyz.length; k += 3) cosR = Math.min(cosR, cx * xyz[k] + cy * xyz[k + 1] + cz * xyz[k + 2]);
-    return { xyz, cx, cy, cz, cosR };
+    return { xyz, cx, cy, cz, radius: Math.acos(Math.max(-1, cosR)) };
   };
   return levels.map((lev) => {
     const out = [];
-    for (const line of traceLevel(g, 0, 0, 1, W + 1, H, lev, 1, gridElevation)) {
-      let pts = line.pts, ring = line.ring;
-      if (ring && line.x1 - line.x0 < REFINE && line.y1 - line.y0 < REFINE) {
+    for (const line of traceLevel(v, 0, 0, 1, W + 1, H, lev, gridElevation)) {
+      if (line.ring && line.x1 - line.x0 < REFINE && line.y1 - line.y0 < REFINE) {
         const step = 1 / REFINE_TIMES, sx = line.x0 - 1, sy = line.y0 - 1;
         const mx = Math.ceil((line.x1 - line.x0 + 2) / step) + 1, my = Math.ceil((line.y1 - line.y0 + 2) / step) + 1;
         const fine = new Float32Array(mx * my);
         for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) fine[j * mx + i] = gridElevation(sx + i * step, sy + j * step);
-        const again = traceLevel({ v: fine, z: null }, sx, sy, step, mx, my, lev, 1, gridElevation);
+        const again = traceLevel(fine, sx, sy, step, mx, my, lev, gridElevation);
         if (again.length && again.every((r) => r.ring)) {
           for (const r of again) out.push({ ...toSphere(r.pts), ring: true });
           continue;
         }
       }
-      out.push({ ...toSphere(pts), ring });
+      out.push({ ...toSphere(line.pts), ring: line.ring });
     }
     return out;
   });
@@ -904,7 +915,8 @@ function drawContours(f, c, side) {
   // a line whose cap is wholly on the other side of the globe's horizon
   const eye = [0, 0, 0];
   unturn(f, 1, 0, 0, eye);
-  const horizon = projection.value === "globe" && globePerspective.checked ? 1 / 5 : 0;   // (globe(5)'s, 1 / D)
+  // (the horizon's angle from the eye: globe(5)'s at 1 / D)
+  const horizon = Math.acos(projection.value === "globe" && globePerspective.checked ? 1 / 5 : 0);
   const q = [0, 0, 0], margin = f.frame * 1.1, wrap = f.r * Math.PI;
   const moving = performance.now() - lastMove < MOVING, thin2 = THIN * THIN;
   const run = [];
@@ -913,8 +925,8 @@ function drawContours(f, c, side) {
       if (!mercator) {
         // (the cap's nearest and farthest angles from the eye, against the horizon's)
         const c0 = Math.max(-1, Math.min(1, eye[0] * line.cx + eye[1] * line.cy + eye[2] * line.cz));
-        const t = Math.acos(c0), r = Math.acos(Math.max(-1, Math.min(1, line.cosR))), h = Math.acos(horizon);
-        if (side > 0 ? t - r > h : t + r < h) continue;
+        const t = Math.acos(c0);
+        if (side > 0 ? t - line.radius > horizon : t + line.radius < horizon) continue;
       }
       const xyz = line.xyz, m = xyz.length / 3;
       let band = -1, whole = true, px = 0;
@@ -1282,7 +1294,13 @@ const globeLineDepth = document.getElementById("globe-line-depth");
 const lightField = document.getElementById("globe-light");
 const lightShading = document.getElementById("light-shading"), lightRim = document.getElementById("light-rim");
 const lightShadow = document.getElementById("light-shadow");
-const greyGlobe = () => { globeField.disabled = lightField.disabled = projection.value !== "globe"; };
+const greyGlobe = () => {
+  const off = projection.value !== "globe";
+  for (const field of [globeField, lightField]) {
+    field.disabled = off;
+    for (const row of field.querySelectorAll(".control")) row.classList.toggle("off", off);
+  }
+};
 projectionField.addEventListener("change", greyGlobe);
 globeField.addEventListener("change", (e) => ([globePerspective, globeFar].includes(e.target) ? recutNow() : redraw()));
 lightField.addEventListener("change", redraw);
@@ -1303,7 +1321,7 @@ function restoreInputs(inputs, values) {
     if (v === undefined) continue;
     if (el.type === "checkbox") el.checked = Boolean(v);
     else if (el.type === "radio") el.checked = el.value === v;
-    else if (el.tagName !== "SELECT" || [...el.options].some((o) => o.value === v)) el.value = v;
+    else el.value = v;
   }
 }
 const saved = await fetch(new URL("settings.json", import.meta.url)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
@@ -1337,21 +1355,16 @@ globeField.addEventListener("change", keepSettings);
 lightField.addEventListener("change", keepSettings);
 greyGlobe();
 readType();
-// the elevation as kept (made again only if its smoothing is not the default's)
+// the elevation as kept
 readLines();
-if (lines.smoothing !== demSmoothing) dem = makeDem();
-levels = makeLevels();
+remake();
 // a change of the elevation's settings drawn at once (once a frame at most)
 let relevel = 0;
 linesField.addEventListener("input", () => {
   readLines();
   keepSettings();
   cancelAnimationFrame(relevel);
-  relevel = requestAnimationFrame(() => {
-    if (lines.smoothing !== demSmoothing) dem = makeDem();
-    levels = makeLevels();
-    redraw();
-  });
+  relevel = requestAnimationFrame(() => { remake(); redraw(); });
 });
 loadType();
 // (what this browser has, written to settings.json at once)
@@ -1388,15 +1401,18 @@ function showScore() {
     + `order ${share(q.same_order)}; family radius ${q.spread_family}°` : "";
   layoutScore.title = run ? Object.entries(run.params).map(([k, v]) => `${k} ${v}`).join("\n") : "";
 }
-fetch("/data/sweep/").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
+// (the page's own, web_landscape.bin, ticked as the sweep's layout it is a
+// copy of: the dev server says which)
+if (DEV) fetch("/data/sweep/").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
   if (!Array.isArray(list) || !list.length) return;
   sweep = list;
-  const choice = (tag, text) => {
+  const choice = (run) => {
     const label = document.createElement("label");
-    label.append(Object.assign(document.createElement("input"), { type: "radio", name: "layout", value: tag, checked: tag === layoutTag }), text);
+    label.append(Object.assign(document.createElement("input"), { type: "radio", name: "layout", value: run.tag,
+      checked: layoutTag ? run.tag === layoutTag : run.page }), run.tag);
     return label;
   };
-  layoutField.replaceChildren(choice("", "current"), ...list.map((r) => choice(r.tag, r.tag)));
+  layoutField.replaceChildren(...list.map(choice));
   layoutPanel.hidden = false;
   showScore();
 });
@@ -1406,25 +1422,30 @@ layoutField.addEventListener("change", async () => {
   const xy = await fetchLayout(tag);
   if (id !== layoutLoad) return;   // another chosen since
   if (!xy) {
-    layoutScore.textContent = `${tag || "web_landscape"}.bin is missing or from another export`;
+    layoutScore.textContent = `${tag}.bin is missing or from another export`;
     return;
   }
   layoutTag = tag;
+  setLayout(xy);
+  const url = new URL(location.href);
+  url.searchParams.set("umap", tag);
+  history.replaceState(null, "", url);
+  setTitle(tag);
+  recutNow();
+});
+// (another layout: the species where it has them, the elevation made again,
+// the worker told; the names of the last layout gone with it, each shown
+// keeping its point, which this layout has elsewhere, and any cut of it on
+// its way)
+function setLayout(xy) {
   placeSpecies(xy);
-  dem = makeDem(); levels = makeLevels();
-  cutter.postMessage({ type: "tree", count: inf.count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms: data.n_synonyms });
-  // the names of the last layout gone with it (each shown keeps its point,
-  // which this layout has elsewhere), and any cut of it on its way
+  remake(true);
+  cutter.postMessage({ type: "places", ux, uy, uz });
   shown[1].clear(); shown[-1].clear();
   labels = backLabels = null;
   cutFrom = cutId + 1;
   cutView = "";
-  const url = new URL(location.href);
-  if (tag) url.searchParams.set("umap", tag); else url.searchParams.delete("umap");
-  history.replaceState(null, "", url);
-  document.title = tag ? `${tag} · ${TITLE}` : TITLE;
-  recutNow();
-});
+}
 document.getElementById("count").textContent = `${new Intl.NumberFormat("en").format(species.length)} species`;
 // a first drawing to see what is in view, which asks for the first cut
 colors = speciesColors();

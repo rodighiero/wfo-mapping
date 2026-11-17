@@ -17,22 +17,17 @@
     document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   </script>
   <style>
-    /* the colors, by day (light) and by night (dark; see the night mode
-       setting, settings.js, and THEMES, colors.js) */
-    :root {
-      color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9);
-      --ink: #000; --ink-2: #555; --ink-3: #999; --ink-4: #bbb; --hover: #eee; --press: #ddd;
-    }
-    :root[data-theme="dark"] {
-      color-scheme: dark; --paper: #121212; --backing: rgba(18, 18, 18, 0.9);
-      --ink: #eee; --ink-2: #aaa; --ink-3: #777; --ink-4: #555; --hover: #2a2a2a; --press: #383838;
-    }
+    /* the colors: panels.css's, by day (light) and by night (dark; see the
+       night mode setting, settings.js, and THEMES, colors.js) */
     html, body { margin: 0; height: 100%; background: var(--paper); }
     /* the drawing fills the window, so the canvas starts at the window's
        top-left corner (main.js relies on it) */
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
     /* (the search ends over the menu between the visualizations, nav.css) */
     #lookup { right: 14px; width: 300px; bottom: 216px; }
+    /* every figure in the text in 9 px mono (setText, util.js, wraps them), as the
+       ranks' counts */
+    .num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
     /* a ramp's legend: the ramp, a hairline's height times a few, three
        hairline ticks under it (its left, middle and right), then its first,
        middle and last years, under them */
