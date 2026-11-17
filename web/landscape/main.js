@@ -682,7 +682,7 @@ const points = (() => {
       gl.clear(gl.COLOR_BUFFER_BIT);
       // (a taxon selected: every species faded to DIM, then its own over
       // them, as they are, its species being one run of umapRows)
-      const chosen = selected?.hi > selected?.lo ? selected : null;
+      const chosen = lit();
       gl.uniform1f(u.fade, chosen ? DIM : 1);
       if (side < 0 || shaped || chosen) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND);
       if (!showDots.checked) return;
@@ -1098,6 +1098,7 @@ function draw() {
   farCtx.clearRect(0, 0, W, H);
   if (far) drawFarSide(f, W, H, size, shaped, d);
   points.draw(W, H, size, 1, shaped, d, projName());
+  pointsAs = [W, H, size, 1, shaped, d, projName()];
   placeLight(f);
   drawOutline(f, W, H, dpr);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1225,14 +1226,14 @@ let cutView = "", cutting = false, cutId = 0;
 // (cuts asked for before this one were made of another layout: dropped)
 let cutFrom = 0;
 const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePerspective.checked, farOn(),
-  innerWidth, innerHeight, labelType.grain, labelKind.value].join();
+  innerWidth, innerHeight, labelType.grain, labelKind.value, selected?.x].join();
 function recut(force = false) {
   const key = viewKey();
   if (cutting || (key === cutView && !force)) return;
   cutView = key;
   cutting = true;
   cutter.postMessage({ type: "cut", id: ++cutId, view: frame(), projection: projName(), far: farOn(),
-    grain: labelType.grain, zoom: view.zoom, kind: labelKind.value });
+    grain: labelType.grain, zoom: view.zoom, kind: labelKind.value, within: selected && [selected.lo, selected.hi] });
 }
 cutter.onmessage = ({ data }) => {
   cutting = false;
@@ -1248,6 +1249,21 @@ function recutNow() {
 }
 let pending = false;
 const redraw = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } };
+// The near side's species alone drawn again, as the last drawing had them
+// (`pointsAs`), for what stands out among them (see lit), once a frame at
+// most: nothing else changes with it, unless the far side shows, its
+// species on a layer with its lines and names; then all of it, and none
+// while a drawing of all of it is on its way.
+let pointsAs = null, pointsPending = false;
+function redrawPoints() {
+  if (farOn() || !pointsAs) return redraw();
+  if (pointsPending) return;
+  pointsPending = true;
+  requestAnimationFrame(() => {
+    pointsPending = false;
+    if (!pending) points.draw(...pointsAs);
+  });
+}
 
 // (whether a point of the window is inside the frame)
 function inside(x, y) {
@@ -1322,8 +1338,7 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
-  canvas.style.cursor = drag ? "grabbing" : labelAt(e.clientX, e.clientY) >= 0 ? "pointer"
-    : inside(e.clientX, e.clientY) ? "grab" : "default";
+  hoverAt(drag || e.buttons ? null : [e.clientX, e.clientY]);
   if (!drag) return;
   const t = underPointer(e.clientX, e.clientY);
   if (!t) return;
@@ -1499,9 +1514,46 @@ function speciesFrom(r) {
   while (lo < hi) { const m = (lo + hi) >> 1; if (umapRows[m] < r) lo = m + 1; else hi = m; }
   return lo;
 }
-// What is selected: { x, its row; lo, hi: its species' places in umapRows,
-// those of its species for a taxon below one } (null: nothing).
-let selected = null;
+// A taxon as selected or pointed at: { x, its row; lo, hi: its species'
+// places in umapRows, those of its species for a taxon below one }.
+function taxonOf(x) {
+  let s = x;
+  while (level[s] > SPECIES) s = parent[s];
+  return { x, lo: speciesFrom(s), hi: speciesFrom(cladeEnd[s]) };
+}
+// What is selected, and what is pointed at (null: nothing): the one pointed
+// at by its label standing out in the selection's place (see lit; a
+// species pointed at, one point among many, does not, as the rest would
+// fade and come back at every species the pointer crosses), its name in
+// the field while empty, greyed (see showField). The labels name what the
+// selection holds, the cut made of its species alone (see recut).
+let selected = null, hovered = null;
+const lit = () => {
+  const t = hovered?.label ? hovered : selected;
+  return t?.hi > t?.lo ? t : null;
+};
+// Pointing: what is under the pointer (a label, its taxon; else the species
+// nearest, see speciesAt), looked for once a frame at most; none while
+// dragging (`at` null) or off the canvas.
+let hoverPoint = null, hoverFrame = 0;
+function hoverAt(at) {
+  hoverPoint = at;
+  if (!hoverFrame) hoverFrame = requestAnimationFrame(hoverNow);
+}
+function hoverNow() {
+  hoverFrame = 0;
+  const at = hoverPoint;
+  let x = at ? labelAt(at[0], at[1]) : -1;
+  const label = x >= 0;
+  if (at && x < 0) x = speciesAt(at[0], at[1]);
+  canvas.style.cursor = drag ? "grabbing" : x >= 0 ? "pointer" : at && inside(at[0], at[1]) ? "grab" : "default";
+  if ((hovered?.x ?? -1) === x && (hovered?.label ?? false) === label) return;
+  const was = lit();
+  hovered = x >= 0 ? { ...taxonOf(x), label } : null;
+  showField();
+  if (lit() !== was) redrawPoints();
+}
+canvas.addEventListener("pointerleave", () => hoverAt(null));
 // (the labels drawn on the near side, [box, row] each, for clicking them)
 let labelHits = [];
 const labelAt = (x, y) => labelHits.find(([b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[1] ?? -1;
@@ -1521,12 +1573,7 @@ function speciesAt(x, y) {
   return at && Math.hypot(at[0] - x, at[1] - y) <= PICK ? umapRows[best] : -1;
 }
 function select(x, fly = false) {
-  if (x === null || x < 0) selected = null;
-  else {
-    let s = x;
-    while (level[s] > SPECIES) s = parent[s];
-    selected = { x, lo: speciesFrom(s), hi: speciesFrom(cladeEnd[s]) };
-  }
+  selected = x === null || x < 0 ? null : taxonOf(x);
   typing = false;
   showSelected();
   redraw();
@@ -1623,7 +1670,9 @@ function showField() {
   const held = selected ? field(selected.x, 0) : "";
   if (!typing && searchInput.value !== held) searchInput.value = held;
   searchInput.classList.toggle("held", !typing && held !== "");
-  const placeholder = names ? "Search a name or WFO ID" : "loading names…";
+  const hint = hovered ? field(hovered.x, 0) : "";
+  searchInput.classList.toggle("pointing", hint !== "");
+  const placeholder = hint || (names ? "Search a name or WFO ID" : "loading names…");
   if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder;
   clear.disabled = !searchInput.value && !selected;
   locate.disabled = !(selected?.hi > selected?.lo);

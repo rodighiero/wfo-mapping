@@ -156,6 +156,12 @@ onmessage = ({ data: m }) => {
     inFront = new Uint8Array(n); inBack = new Uint8Array(n); sx = new Float32Array(n); sy = new Float32Array(n);
   }
   projectAll(PROJECTIONS[m.projection], m.view, ux, uy, uz, inFront, m.far ? inBack : null, sx, sy);
+  // (a taxon selected: its species alone, from `within[0]` to `within[1]`
+  // in umapRows, so that the labels name what it holds)
+  if (m.within) {
+    const [lo, hi] = m.within;
+    for (const mask of m.far ? [inFront, inBack] : [inFront]) { mask.fill(0, 0, lo); mask.fill(0, hi); }
+  }
   const side = (name) => {
     const mask = name === "front" ? inFront : m.far ? inBack : null;
     if (!mask) { last[name] = null; return null; }
