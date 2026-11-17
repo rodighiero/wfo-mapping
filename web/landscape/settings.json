@@ -23,9 +23,9 @@
     "faint": 0.15,
     "strong": 0.75
   },
-  "dots": false,
-  "labels": false,
-  "elevation": true,
+  "dots": true,
+  "labels": true,
+  "elevation": false,
   "perspective": true,
   "farSide": false,
   "curved": true,

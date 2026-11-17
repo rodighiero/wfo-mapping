@@ -25,10 +25,10 @@
     #far-side { filter: blur(0.6px); opacity: 0.9; }
     /* The globe's light, from the upper left, as on Giant Shoulders' glass
        globe (main.js: placeLight sets --x, --y the globe's centre, --r its
-       radius, --frame the frame's): its shading, over the far side and under
+       radius): its shading, over the far side and under
        the near side's species — a highlight, the surface darkening towards
        the edge, the side away from the light shadowed, and by night a faint
-       glow of its own, fading to the edge — clipped to the frame; and its
+       glow of its own, fading to the edge; and its
        cast shadow on the paper, a disc of 1.06 radii offset 0.32 away from
        the light, masked to outside the globe. */
     :root {
@@ -48,7 +48,6 @@
     #globe-shade {
       width: calc(2 * var(--r)); height: calc(2 * var(--r));
       transform: translate(calc(var(--x) - var(--r)), calc(var(--y) - var(--r)));
-      clip-path: circle(var(--frame) at 50% 50%);
       background:
         radial-gradient(circle at 33% 28%, var(--highlight), var(--highlight-2) 20%, rgba(255, 255, 255, 0) 45%),
         radial-gradient(circle closest-side, rgba(0, 0, 0, 0) 58%, var(--edge) 82%, var(--edge-2) 100%),
