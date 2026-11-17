@@ -1,5 +1,5 @@
 {
-  "projection": "globe",
+  "projection": "equalEarth",
   "colors": "none",
   "kind": "taxa",
   "type": {
@@ -25,10 +25,20 @@
     "strong": 0.75,
     "opacity": 0.7
   },
+  "hiddenGroups": [
+    "Polypodiophyta",
+    "Pinophyta",
+    "Marchantiophyta",
+    "Lycopodiophyta",
+    "Ginkgophyta",
+    "Cycadophyta",
+    "Bryophyta",
+    "Anthocerotophyta"
+  ],
   "view": {
-    "lon": 19.7853,
-    "lat": 85.1465,
-    "zoom": 29.74
+    "lon": 0.6069,
+    "lat": 7.188,
+    "zoom": 1
   },
   "dots": true,
   "labels": true,

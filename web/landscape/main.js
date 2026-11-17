@@ -91,7 +91,7 @@ function speciesColors() {
   const out = new Uint8Array(n * 4), colorOf = colorOfSpecies(coloring.value);
   if (!colorOf) {
     out.fill(document.documentElement.dataset.theme === "dark" ? 255 : 0);
-    for (let k = 0; k < n; k++) out[4 * k + 3] = 255;
+    for (let k = 0; k < n; k++) out[4 * k + 3] = visible ? visible[k] * 255 : 255;
     return out;
   }
   // (each color as the theme shows it, in bytes, once)
@@ -100,7 +100,7 @@ function speciesColors() {
     const color = colorOf(umapRows[k]);
     let rgb = bytes.get(color);
     if (!rgb) bytes.set(color, (rgb = [1, 3, 5].map((i) => parseInt(shownColor(color).slice(i, i + 2), 16))));
-    out[4 * k] = rgb[0]; out[4 * k + 1] = rgb[1]; out[4 * k + 2] = rgb[2]; out[4 * k + 3] = 255;
+    out[4 * k] = rgb[0]; out[4 * k + 1] = rgb[1]; out[4 * k + 2] = rgb[2]; out[4 * k + 3] = visible ? visible[k] * 255 : 255;
   }
   return out;
 }
@@ -147,6 +147,15 @@ function placeSpecies(xy) {
 }
 placeSpecies(umapXY);
 
+// The species shown: those of the major groups ticked in the groups' panel
+// (see showGroups), 1 each at its place in umapRows (null: all of them).
+// The others are not drawn (their color's alpha 0, see points), cut or
+// named (cut.worker.js), pointed at, flown to, nor counted in the elevation.
+let visible = null;
+const shows = (k) => !visible || visible[k] === 1;
+// (the groups hidden, by index in inf.groups; bumped at each change, for the cut)
+const hiddenGroups = new Set();
+let groupsVersion = 0;
 // The elevation: the species' density on the sphere, as Sewall Wright's
 // landscapes rise where the forms are many: each species a Gaussian bump of
 // lines.smoothing (an angle, in degrees) about it, summed on a grid of DEM_CELL (longitude by
@@ -184,6 +193,7 @@ const makeDem = () => {
   const sigma = lines.smoothing * Math.PI / 180;
   const count = new Float64Array(DEM_LON * DEM_LAT);
   for (let k = 0; k < n; k++) {
+    if (!shows(k)) continue;
     const i = Math.min(DEM_LON - 1, Math.floor((Math.atan2(uy[k], ux[k]) + Math.PI) / DEM_CELL));
     const j = Math.min(DEM_LAT - 1, Math.floor((Math.asin(Math.max(-1, Math.min(1, uz[k]))) + Math.PI / 2) / DEM_CELL));
     count[j * DEM_LON + i]++;
@@ -604,6 +614,8 @@ const points = (() => {
       vec4 place = project();
       float s = place.z * side;
       dir = vec2(1.0, 0.0); along = 0.0; across = 0.0; box = 1.0;
+      // (a species of a group hidden: its color's alpha 0)
+      if (color.a <= 0.0) s = 0.0;
       if (s <= 0.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; tint = vec4(0.0); return; }
       gl_Position = vec4(place.x * pixel.x - 1.0, 1.0 - place.y * pixel.y, 0.0, 1.0);
       if (shaped > 0.0) {
@@ -1239,7 +1251,7 @@ let cutView = "", cutting = false, cutId = 0;
 // (cuts asked for before this one were made of another layout: dropped)
 let cutFrom = 0;
 const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePerspective.checked, farOn(),
-  innerWidth, innerHeight, labelType.grain, labelKind.value, selected?.x].join();
+  innerWidth, innerHeight, labelType.grain, labelKind.value, selected?.x, groupsVersion].join();
 function recut(force = false) {
   const key = viewKey();
   if (cutting || (key === cutView && !force)) return;
@@ -1451,12 +1463,17 @@ try {
   for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
   restoreInputs(typeInputs, kept.type);
   restoreInputs(linesInputs, kept.lines);
+  if (Array.isArray(kept.hiddenGroups)) {
+    for (const name of kept.hiddenGroups) if (inf.groups.includes(name)) hiddenGroups.add(inf.groups.indexOf(name));
+    if (hiddenGroups.size >= inf.groups.length) hiddenGroups.clear();
+  }
   const { lon, lat, zoom } = kept.view ?? {};
   if ([lon, lat, zoom].every(Number.isFinite)) Object.assign(view, { lon, lat, zoom: Math.min(64, Math.max(1, zoom)) });
 } catch { /* nothing kept, or no storage */ }
 let saving = 0;
 const keepSettings = () => {
   const kept = { projection: projection.value, colors: coloring.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines },
+    hiddenGroups: [...hiddenGroups].map((g) => inf.groups[g]),
     view: { lon: +view.lon.toFixed(4), lat: +view.lat.toFixed(4), zoom: +view.zoom.toFixed(3) } };
   for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
   try { localStorage.setItem(SETTINGS, JSON.stringify(kept)); } catch { /* no storage */ }
@@ -1468,14 +1485,15 @@ const keepSettings = () => {
 };
 projectionField.addEventListener("change", keepSettings);
 // a change of colors: the species colored again, the legend with them
-coloringField.addEventListener("change", () => { colors = speciesColors(); showLegend(); redraw(); keepSettings(); });
+coloringField.addEventListener("change", () => { colors = speciesColors(); showLegend(); nameGroups(); redraw(); keepSettings(); });
 kindField.addEventListener("change", keepSettings);
 document.getElementById("show").addEventListener("change", keepSettings);
 globeField.addEventListener("change", keepSettings);
 lightField.addEventListener("change", keepSettings);
 greyGlobe();
 readType();
-// the elevation as kept
+// the groups and the elevation as kept
+applyGroups();
 readLines();
 remake();
 // a change of the elevation's settings drawn at once (once a frame at most)
@@ -1580,6 +1598,7 @@ function speciesAt(x, y) {
   unturn(view, t[0], t[1], t[2], g);
   let best = -1, most = -2;
   for (let k = 0; k < n; k++) {
+    if (!shows(k)) continue;
     const d = ux[k] * g[0] + uy[k] * g[1] + uz[k] * g[2];
     if (d > most) [best, most] = [k, d];
   }
@@ -1615,14 +1634,15 @@ function stopFlight() { cancelAnimationFrame(flight); flight = 0; }
 function flyTo({ lo, hi }) {
   if (hi <= lo) return;
   stopGlide();
-  let mx = 0, my = 0, mz = 0;
-  for (let k = lo; k < hi; k++) { mx += ux[k]; my += uy[k]; mz += uz[k]; }
+  let mx = 0, my = 0, mz = 0, some = 0;
+  for (let k = lo; k < hi; k++) if (shows(k)) { mx += ux[k]; my += uy[k]; mz += uz[k]; some++; }
+  if (!some) return;
   const len = Math.hypot(mx, my, mz) || 1;
   [mx, my, mz] = [mx / len, my / len, mz / len];
   const every = Math.max(1, Math.floor((hi - lo) / 4096)), angles = [];
-  for (let k = lo; k < hi; k += every) angles.push(Math.acos(Math.max(-1, Math.min(1, ux[k] * mx + uy[k] * my + uz[k] * mz))));
+  for (let k = lo; k < hi; k += every) if (shows(k)) angles.push(Math.acos(Math.max(-1, Math.min(1, ux[k] * mx + uy[k] * my + uz[k] * mz))));
   angles.sort((a, b) => a - b);
-  const spread = Math.max(1e-3, angles[Math.floor(0.9 * (angles.length - 1))]);
+  const spread = Math.max(1e-3, angles[Math.floor(0.9 * (angles.length - 1))] ?? 0);
   const p = proj(), side = frameSide(p);
   const extent = p.flat ? spread : Math.sin(Math.min(Math.PI / 2, spread));
   const zoom = Math.min(FLY_ZOOM, Math.max(1, (FLY_FIT * Math.min(innerWidth, innerHeight)) / 2 / (extent * p.scale(side) * p.centre)));
@@ -1682,7 +1702,7 @@ const inspector = document.getElementById("inspector"), inspectorLines = documen
 let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
 let typing = false;              // the field holds what is typed in it, not the name selected
 // (a taxon with no species on the sphere, none under it: listed greyed)
-const outOf = (x) => (level[x] < SPECIES && !data.n_species[x] ? 1 : 0);
+const outOf = (x) => (level[x] < SPECIES && !data.n_species[x] ? 1 : hiddenGroups.has(data.group[x]) ? 1 : 0);
 // The field: what is typed in it, else the name selected (semibold), else
 // what to type.
 function showField() {
@@ -1708,7 +1728,8 @@ function showResults() {
   const items = results.map((x, i) => {
     const out = outOf(x), li = document.createElement("li");
     li.className = out ? "out" : i === active ? "active" : "";
-    li.title = out ? "no species of it on the sphere" : [field(x, 0), field(x, 2)].filter(Boolean).join(" ");
+    li.title = !out ? [field(x, 0), field(x, 2)].filter(Boolean).join(" ")
+      : hiddenGroups.has(data.group[x]) ? "its major group is hidden" : "no species of it on the sphere";
     li.append(Object.assign(document.createElement("span"), { className: "name", textContent: field(x, 0) }),
       Object.assign(document.createElement("span"), { className: "rank", textContent: inf.ranks[level[x]] }));
     if (!out) li.dataset.x = x;
@@ -1861,10 +1882,57 @@ function setLayout(xy) {
   cutFrom = cutId + 1;
   cutView = "";
 }
-document.getElementById("count").textContent = `${new Intl.NumberFormat("en").format(species.length)} species`;
+// The groups' panel: one checkbox per major group, ticked while shown, the
+// last one ticked staying ticked; each name in its group's color while the
+// groups color the species (see colorOfSpecies). Changing one shows or hides
+// its species (see `visible`): drawn, cut, and the elevation made again
+// without them; the count over the drawing, "N of M species" while any are
+// hidden.
+const groupBoxes = document.getElementById("group-boxes"), countEl = document.getElementById("count");
+const boxesOfGroups = inf.groups.map((name, g) => {
+  const label = document.createElement("label"), box = Object.assign(document.createElement("input"), { type: "checkbox" });
+  label.append(box, name);
+  groupBoxes.append(label);
+  box.addEventListener("change", () => {
+    if (!box.checked && hiddenGroups.size === inf.groups.length - 1) { box.checked = true; return; }
+    hiddenGroups[box.checked ? "delete" : "add"](g);
+    showGroups();
+    keepSettings();
+  });
+  return { box, label, g };
+});
+// (the species shown, worked out, and the worker told)
+function applyGroups() {
+  visible = null;
+  if (hiddenGroups.size) {
+    visible = new Uint8Array(n);
+    for (let k = 0; k < n; k++) if (!hiddenGroups.has(data.group[umapRows[k]])) visible[k] = 1;
+  }
+  groupsVersion++;
+  cutter.postMessage({ type: "shown", visible });
+}
+// (the boxes ticked, their names colored, the species counted)
+function nameGroups() {
+  for (const { box, label, g } of boxesOfGroups) {
+    box.checked = !hiddenGroups.has(g);
+    label.style.color = coloring.value === "groups" && box.checked ? shownColor(groupColors[g]) : "";
+  }
+  let shown = n;
+  if (visible) { shown = 0; for (let k = 0; k < n; k++) shown += visible[k]; }
+  const fmt = new Intl.NumberFormat("en").format;
+  countEl.textContent = shown === n ? `${fmt(n)} species` : `${fmt(shown)} of ${fmt(n)} species`;
+}
+function showGroups() {
+  applyGroups();
+  colors = speciesColors();
+  nameGroups();
+  remake(true);
+  redraw();
+}
 // a first drawing to see what is in view, which asks for the first cut
 colors = speciesColors();
 showLegend();
+nameGroups();
 draw();
 // (then the taxon the URL names, if any, selected and flown to)
 loadNames().then(() => {

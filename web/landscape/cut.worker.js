@@ -132,7 +132,7 @@ function speciesLabels(mask, zoom) {
 const last = { front: null, back: null };
 // which species are in view on the near side, which behind the globe, and
 // where on the screen (CSS pixels), for the cut being made
-let inFront, inBack, sx, sy;
+let inFront, inBack, sx, sy, visible = null;
 onmessage = ({ data: m }) => {
   if (m.type === "tree") {
     ({ count, parent, level, SPECIES, umapRows, synonyms } = m);
@@ -140,6 +140,12 @@ onmessage = ({ data: m }) => {
     leaves = new Float64Array(count);
     for (const i of umapRows) leaves[i] = 1;
     for (let i = count - 1; i > 0; i--) if (level[i] <= SPECIES) leaves[parent[i]] += leaves[i];
+  }
+  // the species shown (1 each, null: all), as the groups' panel has them
+  if (m.type === "shown") {
+    visible = m.visible;
+    last.front = last.back = null;
+    return;
   }
   // the species' places: with the tree, and alone when the layout changes
   if (m.type === "tree" || m.type === "places") {
@@ -162,6 +168,8 @@ onmessage = ({ data: m }) => {
     const [lo, hi] = m.within;
     for (const mask of m.far ? [inFront, inBack] : [inFront]) { mask.fill(0, 0, lo); mask.fill(0, hi); }
   }
+  // (the species of the groups hidden left out)
+  if (visible) for (let k = 0; k < n; k++) if (!visible[k]) inFront[k] = inBack[k] = 0;
   const side = (name) => {
     const mask = name === "front" ? inFront : m.far ? inBack : null;
     if (!mask) { last[name] = null; return null; }
