@@ -86,6 +86,8 @@
     #type > span { color: var(--ink-2); }
     #type output { color: var(--ink-2); font-variant-numeric: tabular-nums; }
     #type input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); }
+    #type .choices { grid-column: 2 / -1; display: grid; grid-template-columns: auto auto; gap: 3px 12px; justify-content: start; }
+    #type .choices label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
     #type select { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink-2); border-radius: 3px; padding: 0 2px; }
   </style>
 </head>
@@ -109,6 +111,12 @@
       <label><input type="checkbox" id="show-dots" checked> species</label>
       <label><input type="checkbox" id="show-labels" checked> labels</label>
       <label><input type="checkbox" id="show-elevation" checked> elevation</label>
+    </fieldset>
+    <!-- what the labels name (main.js: labelKind; cut.worker.js) -->
+    <fieldset id="label-kind">
+      <legend>naming</legend>
+      <label><input type="radio" name="label-kind" value="taxa" checked> taxa</label>
+      <label><input type="radio" name="label-kind" value="species"> species</label>
     </fieldset>
     <!-- the globe's: in perspective, its far side seen through it, its names
          lettered on it, its species foreshortened (main.js: proj,
@@ -147,6 +155,14 @@
         <span>spacing</span><input type="range" name="gap" min="0" max="40" step="1" value="8"><output></output>
         <span>grain</span><input type="range" name="grain" min="20" max="240" step="5" value="80"><output></output>
         <span>italic</span><label><input type="checkbox" name="italic"> genera and below</label><span></span>
+        <span>size by</span>
+        <div class="choices">
+          <label><input type="radio" name="sizing" value="view"> in view</label>
+          <label><input type="radio" name="sizing" value="rank"> rank</label>
+          <label><input type="radio" name="sizing" value="children" checked> children</label>
+          <label><input type="radio" name="sizing" value="species"> species</label>
+          <label><input type="radio" name="sizing" value="synonyms"> synonyms</label>
+        </div>
       </div>
     </details>
   </header>

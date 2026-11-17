@@ -1,0 +1,28 @@
+{
+  "projection": "globe",
+  "kind": "taxa",
+  "type": {
+    "font": "sans",
+    "weight": 600,
+    "small": 10,
+    "large": 16,
+    "halo": 3,
+    "gap": 8,
+    "grain": 80,
+    "italic": false,
+    "sizing": "children"
+  },
+  "typeOpen": false,
+  "globeOpen": true,
+  "dots": true,
+  "labels": true,
+  "elevation": true,
+  "perspective": true,
+  "farSide": true,
+  "curved": true,
+  "foreshortened": true,
+  "lineDepth": true,
+  "shading": true,
+  "rim": true,
+  "shadow": true
+}

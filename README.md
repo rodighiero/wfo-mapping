@@ -115,7 +115,12 @@ pointer, and a swipe glides on), and double-click to see it as it was. The taxa 
 those of Li & Abe's MDL tree cut of the species in view, which weighs where they lie on
 the screen too (so the names follow what is seen, alike in both projections), recut as
 the view moves (in a worker, off the page's thread); each is named where most of its species are, the larger first and in
-larger type, as many as fit inside the frame. The panel at the top left
+larger type, as many as fit inside the frame. "Naming" switches to species alone: in each
+small patch of the sphere the species with the most synonyms, larger the more it has. In
+"label type", "size by" sets what a name's size shows: its species in view, its rank, its
+direct subtaxa, all the species under it, or its synonyms. Every change in the panel is kept: in the
+browser, and, through the dev server, in `web/landscape/settings.json`, which the page
+loads as its defaults (published with it). The panel at the top left
 projects the sphere as a globe or in Mercator's projection, and shows or hides the
 species, the labels and the elevation. The globe, as Giant Shoulders draws its own, can
 be seen in perspective (from five radii, the near side swelling), its far side showing

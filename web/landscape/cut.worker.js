@@ -4,7 +4,7 @@
 // view moves, which species are in view on each side and where on the
 // screen ("cut"), and gets back each side's labels (see clusters).
 
-let count, parent, level, SPECIES, umapRows, ux, uy, uz, n, leaves;
+let count, parent, level, SPECIES, umapRows, ux, uy, uz, n, leaves, synonyms;
 
 // Li & Abe's MDL tree cut (1998, "Generalizing case frames using a thesaurus
 // and the MDL principle"), as in Giant Shoulders: of every cut of the tree
@@ -107,11 +107,29 @@ function clusters(mask, cutOf, zoom) {
   return out.sort((a, b) => b.count - a.count);
 }
 
+// The labels when only species are named: of the species in `mask`, on the
+// same grid as clusters', in each cell the one with the most synonyms (the
+// best known, renamed most often), named at its own point; its count, for
+// the order and the type's size, its synonyms + 1.
+function speciesLabels(mask, zoom) {
+  const k = Math.min(16, 2 ** Math.floor(Math.log2(Math.max(1, zoom)))), lon = GRID_LON * k, zs = GRID_Z * k;
+  const best = new Map();
+  for (let i = 0; i < n; i++) {
+    if (!mask[i]) continue;
+    const cell = Math.min(lon - 1, Math.floor(cellLon[i] * lon)) + lon * Math.min(zs - 1, Math.floor(cellZ[i] * zs));
+    const b = best.get(cell);
+    if (b === undefined || synonyms[umapRows[i]] > synonyms[umapRows[b]]) best.set(cell, i);
+  }
+  const out = [];
+  for (const i of best.values()) out.push({ key: umapRows[i], x: ux[i], y: uy[i], z: uz[i], count: synonyms[umapRows[i]] + 1 });
+  return out.sort((a, b) => b.count - a.count);
+}
+
 // each side's last cut, its classes, for STICKY
 const last = { front: null, back: null };
 onmessage = ({ data: m }) => {
   if (m.type === "tree") {
-    ({ count, parent, level, SPECIES, umapRows, ux, uy, uz } = m);
+    ({ count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms } = m);
     n = umapRows.length;
     leaves = new Float64Array(count);
     for (const i of umapRows) leaves[i] = 1;
@@ -126,6 +144,7 @@ onmessage = ({ data: m }) => {
   const side = (name) => {
     const v = m[name];
     if (!v) { last[name] = null; return null; }
+    if (m.kind === "species") return speciesLabels(v.mask, m.zoom);
     const cutOf = mdlCut(v.mask, v.sx, v.sy, m.grain, last[name]), list = clusters(v.mask, cutOf, m.zoom);
     last[name] = new Set(list.map((l) => l.key));
     return list;

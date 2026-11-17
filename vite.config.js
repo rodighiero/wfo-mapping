@@ -12,7 +12,9 @@
 // relative, so dist/ works at any path, such as GitHub Pages' /wfo-visualization/.
 //
 // While developing, POST /settings saves the dendrogram's settings as
-// web/dendrogram/settings.json, which it loads at startup as its defaults.
+// web/dendrogram/settings.json, and POST /settings/landscape the landscape's
+// as web/landscape/settings.json, which each loads at startup as its
+// defaults.
 // Saving it does not reload the page. Only a JSON object sent as JSON from the
 // page's own origin is saved, and the server listens on this computer only, so
 // no other site or machine can overwrite it. A built page has no such
@@ -24,7 +26,10 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 const DATA = fileURLToPath(new URL("data/", import.meta.url));
-const SETTINGS = fileURLToPath(new URL("web/dendrogram/settings.json", import.meta.url));
+const SETTINGS = {
+  "/": fileURLToPath(new URL("web/dendrogram/settings.json", import.meta.url)),
+  "/landscape": fileURLToPath(new URL("web/landscape/settings.json", import.meta.url)),
+};
 const MAX_SETTINGS = 1 << 20; // bytes
 
 function fail(res, status, message) {
@@ -33,7 +38,7 @@ function fail(res, status, message) {
   res.end(message + "\n");
 }
 
-async function saveSettings(req, res) {
+async function saveSettings(req, res, file) {
   // Another site can make the browser post here, but only as a "simple"
   // request (no JSON content type) and with its own Origin.
   const origin = req.headers.origin;
@@ -60,7 +65,7 @@ async function saveSettings(req, res) {
   if (settings === null || typeof settings !== "object" || Array.isArray(settings)) {
     return fail(res, 400, "settings must be a JSON object");
   }
-  await writeFile(SETTINGS, JSON.stringify(settings, null, 2) + "\n");
+  await writeFile(file, JSON.stringify(settings, null, 2) + "\n");
   res.statusCode = 204;
   res.end();
 }
@@ -85,8 +90,9 @@ const devServer = {
       serveData(req, res, next).catch(next);
     });
     server.middlewares.use("/settings", (req, res, next) => {
-      if (req.method !== "POST") return next();
-      saveSettings(req, res).catch(next);
+      const file = SETTINGS[new URL(req.url, "http://localhost").pathname];
+      if (req.method !== "POST" || !file) return next();
+      saveSettings(req, res, file).catch(next);
     });
   },
 };
@@ -97,7 +103,7 @@ export default defineConfig({
   plugins: [devServer],
   // settings.json unwatched: saving it would reload the page (settings.js
   // names it, so Vite counts it among the page's files)
-  server: { port: 8000, strictPort: true, watch: { ignored: [SETTINGS] } },
+  server: { port: 8000, strictPort: true, watch: { ignored: Object.values(SETTINGS) } },
   build: {
     outDir: "../dist",
     rollupOptions: {

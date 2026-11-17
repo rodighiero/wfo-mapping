@@ -270,6 +270,7 @@ const typeField = document.getElementById("type"), typeInputs = [...typeField.qu
 const labelType = {};
 function readType() {
   for (const el of typeInputs) {
+    if (el.type === "radio") { if (el.checked) labelType[el.name] = el.value; continue; }
     labelType[el.name] = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : Number(el.value);
     if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.value = el.value;
   }
@@ -310,6 +311,24 @@ function lettersOf(face, size, text) {
   }
   return w;
 }
+// What a name's size shows (labelType.sizing, "size by" in its panel): its
+// species in view ("view"; when naming species, its synonyms); its rank,
+// larger the higher, from species up to phylum ("rank"); its own subtaxa
+// ("children"); all the species under it ("species"); or how many names
+// were given to it and later sunk ("synonyms", how often it was renamed).
+const PHYLUM = inf.ranks.indexOf("phylum");
+const children = new Uint32Array(inf.count);
+for (let i = 1; i < inf.count; i++) children[parent[i]]++;
+function weightOf(st) {
+  switch (labelType.sizing) {
+    case "children": return children[st.key] + 1;
+    case "species": return data.n_species[st.key] + 1;
+    case "synonyms": return data.n_synonyms[st.key] + 1;
+    default: return st.count;
+  }
+}
+const rankShare = (key) => Math.max(0, Math.min(1, (SPECIES - level[key]) / (SPECIES - PHYLUM)));
+let typeVersion = 0;   // bumped by any change of type, so that shown names take their new size
 // per side, each name: { key, x, y, z (its point), count, size, alpha, listed }
 const shown = { 1: new Map(), [-1]: new Map() };
 let fadedAt = 0;
@@ -326,23 +345,30 @@ function drawLabels(f, list, side, placed, batch, dt) {
     p.within(x + sxn * w / 2 - f.cx, y + syn * h / 2 - f.cy, f.frame)));
   const clear = (box) => !placed.some((b) => box[0] < b[2] + g && box[2] + g > b[0] && box[1] < b[3] + g && box[3] + g > b[1]);
   const curved = curvedOn();
-  const most = Math.log(Math.max(2, list?.[0]?.count ?? 2));
   const small = Math.min(labelType.small, labelType.large), large = Math.max(labelType.small, labelType.large);
-  // the cut's names into the state: a name not shown takes its new point
-  // and size; one shown keeps them
+  // the cut's names into the state: a name not shown takes its new point;
+  // one shown keeps it
   for (const st of state.values()) st.listed = false;
   for (const l of list ?? []) {
     let st = state.get(l.key);
     if (!st) state.set(l.key, (st = { key: l.key, alpha: 0 }));
     st.listed = true;
     st.count = l.count;
-    if (st.alpha === 0) {
-      st.x = l.x; st.y = l.y; st.z = l.z;
-      st.size = Math.round(small + (large - small) * Math.log(l.count) / most);
-    }
+    if (st.alpha === 0) { st.x = l.x; st.y = l.y; st.z = l.z; }
+  }
+  // each name's size (see sizeBy), on a log scale up to the largest listed's
+  // weight, or by its rank; kept while it is shown, unless the type changed
+  let most = 2;
+  for (const st of state.values()) if (st.listed) most = Math.max(most, weightOf(st));
+  most = Math.log(most);
+  for (const st of state.values()) {
+    if (st.size !== undefined && st.alpha > 0 && st.sizedAs === typeVersion) continue;
+    const t = labelType.sizing === "rank" ? rankShare(st.key) : Math.log(Math.max(1, weightOf(st))) / most;
+    st.size = Math.round(small + (large - small) * Math.min(1, t));
+    st.sizedAs = typeVersion;
   }
   // the names shown first, then the rest, each larger first
-  const order = [...state.values()].sort((a, b) => (b.alpha > 0) - (a.alpha > 0) || b.count - a.count);
+  const order = [...state.values()].sort((a, b) => (b.alpha > 0) - (a.alpha > 0) || b.size - a.size || b.count - a.count);
   let fading = false;
   for (const st of order) {
     const text = labelName(st.key);
@@ -363,7 +389,7 @@ function drawLabels(f, list, side, placed, batch, dt) {
           const lettered = curvedLabel(f, st, advances, total, st.size, side);
           if (lettered) {
             letters = lettered.letters;
-            ok = guess && clear(lettered.box);
+            ok = guess && !lettered.cut && clear(lettered.box);
             if (ok) placed.push(lettered.box);
           }
         }
@@ -402,12 +428,13 @@ function drawLabels(f, list, side, placed, batch, dt) {
 // as it wraps round. Each letter fades by how squarely the surface faces
 // the viewer, from EDGE to nothing at the outline, and is gone past it, so
 // a name rolls over the rim letter by letter. Behind the globe, e is left
-// as it is, which runs leftwards there: the name reads mirrored. Zoomed in,
-// where the globe runs past the frame, a letter fades the same way over the
-// last em inside the frame's edge. Sized for the globe's centre; `advances`
-// its letters' and `total` their sum, in text pixels. Returns its letters,
-// { ch, m (the letter's matrix from text pixels to CSS pixels), alpha }, and
-// the box round them, or null when none shows.
+// as it is, which runs leftwards there: the name reads mirrored. Sized for
+// the globe's centre; `advances` its letters' and `total` their sum, in
+// text pixels. Returns its letters, { ch, m (the letter's matrix from text
+// pixels to CSS pixels), alpha }, the box round them, and whether any
+// letter would reach past the frame (`cut`: zoomed in, where the globe
+// runs past it; the name then fades out whole rather than be clipped), or
+// null when none shows.
 const EDGE = 0.3;
 function curvedLabel(f, l, advances, total, size, side) {
   const p = proj(), P = [0, 0, 0], q = [0, 0, 0];
@@ -426,22 +453,22 @@ function curvedLabel(f, l, advances, total, size, side) {
   };
   const STEP = 0.5;
   const letters = [], at = [0, 0, 0], du = [0, 0, 0], dv = [0, 0, 0];
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, u = -total / 2;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, u = -total / 2, cut = false;
   for (const [ch, w] of advances) {
     const mid = u + w / 2;
     u += w;
     if (onGlobe(mid, 0, at) !== side) continue;
     const reach = size * 0.65;
-    const t = Math.min(1, at[2] / EDGE, Math.max(0, (f.frame - Math.hypot(at[0] - f.cx, at[1] - f.cy)) / reach));
-    const alpha = t * t * (3 - 2 * t);
+    const t = Math.min(1, at[2] / EDGE), alpha = t * t * (3 - 2 * t);
     if (alpha < 0.01) continue;
+    if (Math.hypot(at[0] - f.cx, at[1] - f.cy) > f.frame - reach) { cut = true; continue; }
     onGlobe(mid + STEP, 0, du); onGlobe(mid, STEP, dv);
     const m = [(du[0] - at[0]) / STEP, (du[1] - at[1]) / STEP, -(dv[0] - at[0]) / STEP, -(dv[1] - at[1]) / STEP, at[0], at[1]];
     if (ch.trim()) letters.push({ ch, m, alpha });
     x0 = Math.min(x0, at[0] - reach); y0 = Math.min(y0, at[1] - reach);
     x1 = Math.max(x1, at[0] + reach); y1 = Math.max(y1, at[1] + reach);
   }
-  return letters.length ? { letters, box: [x0, y0, x1, y1] } : null;
+  return letters.length ? { letters, box: [x0, y0, x1, y1], cut } : null;
 }
 // A CSS color as [r, g, b] from 0 to 1 (as a canvas reads it back)
 const colorProbe = document.createElement("canvas").getContext("2d");
@@ -834,10 +861,10 @@ function drawRim(f) {
 // labels are points of the sphere, so a cut a frame or two old still sits
 // right.
 const cutter = new Worker(new URL("./cut.worker.js", import.meta.url), { type: "module" });
-cutter.postMessage({ type: "tree", count: inf.count, parent, level, SPECIES, umapRows, ux, uy, uz });
+cutter.postMessage({ type: "tree", count: inf.count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms: data.n_synonyms });
 let cutView = "", cutting = false, cutId = 0;
 const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePerspective.checked, farOn(),
-  innerWidth, innerHeight, labelType.grain].join();
+  innerWidth, innerHeight, labelType.grain, labelKind.value].join();
 // (a side's species in view, and where, as copies the worker can keep)
 const sideOf = (mask) => {
   const sxs = new Float32Array(n), sys = new Float32Array(n);
@@ -851,7 +878,7 @@ function recut(force = false) {
   cutting = true;
   const front = sideOf(inView), back = farOn() ? sideOf(inBack) : null;
   const moved = [front.mask.buffer, front.sx.buffer, front.sy.buffer, ...(back ? [back.mask.buffer, back.sx.buffer, back.sy.buffer] : [])];
-  cutter.postMessage({ type: "cut", id: ++cutId, front, back, grain: labelType.grain, zoom: view.zoom }, moved);
+  cutter.postMessage({ type: "cut", id: ++cutId, front, back, grain: labelType.grain, zoom: view.zoom, kind: labelKind.value }, moved);
 }
 cutter.onmessage = ({ data }) => {
   cutting = false;
@@ -971,6 +998,10 @@ projectionField.addEventListener("change", redraw);
 const showDots = document.getElementById("show-dots"), showLabels = document.getElementById("show-labels");
 const showElevation = document.getElementById("show-elevation");
 document.getElementById("show").addEventListener("change", redraw);
+// what the labels name: the taxa of the cut, of any rank, or species alone
+const kindField = document.getElementById("label-kind");
+const labelKind = { get value() { return kindField.querySelector("input:checked").value; } };
+kindField.addEventListener("change", () => recutNow());
 // the globe's: in perspective, its far side shown, its names lettered on it;
 // greyed out on the map
 const globeField = document.getElementById("globe-options");
@@ -986,35 +1017,49 @@ projectionField.addEventListener("change", greyGlobe);
 globeField.addEventListener("change", (e) => ([globePerspective, globeFar].includes(e.target) ? recutNow() : redraw()));
 lightField.addEventListener("change", redraw);
 // The projection, the checkboxes, the labels' type and whether its panel and
-// the globe's are open, kept in this browser (localStorage, "landscape:settings") and set
-// again on the next visit; left as they are where the browser keeps nothing.
+// the globe's are open: their defaults from settings.json, which the dev
+// server writes as they change (vite.config.js: POST /settings/landscape),
+// so that they are kept with the page and published with it; over them,
+// what this browser kept (localStorage, "landscape:settings"), for a
+// visitor's own. Left as they are where neither is there.
 const SETTINGS = "landscape:settings", boxes = { dots: showDots, labels: showLabels, elevation: showElevation,
   perspective: globePerspective, farSide: globeFar, curved: globeCurved, foreshortened: globeForeshorten,
   lineDepth: globeLineDepth,
   shading: lightShading, rim: lightRim, shadow: lightShadow };
 const typePanel = document.getElementById("type-panel"), globePanel = document.getElementById("globe-panel");
+const saved = await fetch(new URL("settings.json", import.meta.url)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
 try {
-  const kept = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}");
+  let own = {};
+  try { own = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}"); } catch { /* no storage */ }
+  const kept = { ...saved, ...own, type: { ...saved.type, ...own.type } };
   const radio = projectionField.querySelector(`input[value="${kept.projection}"]`);
   if (radio) radio.checked = true;
+  const kind = kindField.querySelector(`input[value="${kept.kind}"]`);
+  if (kind) kind.checked = true;
   for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
   for (const el of typeInputs) {
     const v = kept.type?.[el.name];
     if (v === undefined) continue;
     if (el.type === "checkbox") el.checked = Boolean(v);
+    else if (el.type === "radio") el.checked = el.value === v;
     else if (el.tagName !== "SELECT" || [...el.options].some((o) => o.value === v)) el.value = v;
   }
   if (typeof kept.typeOpen === "boolean") typePanel.open = kept.typeOpen;
   if (typeof kept.globeOpen === "boolean") globePanel.open = kept.globeOpen;
 } catch { /* nothing kept, or no storage */ }
+let saving = 0;
 const keepSettings = () => {
-  try {
-    const kept = { projection: projection.value, type: { ...labelType }, typeOpen: typePanel.open, globeOpen: globePanel.open };
-    for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
-    localStorage.setItem(SETTINGS, JSON.stringify(kept));
-  } catch { /* no storage */ }
+  const kept = { projection: projection.value, kind: labelKind.value, type: { ...labelType }, typeOpen: typePanel.open, globeOpen: globePanel.open };
+  for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
+  try { localStorage.setItem(SETTINGS, JSON.stringify(kept)); } catch { /* no storage */ }
+  // to settings.json, once the panel has stood still a moment (a slider
+  // sends many); a built page, on a static host, has nowhere to send them
+  clearTimeout(saving);
+  saving = setTimeout(() => fetch("/settings/landscape", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(kept) }).catch(() => {}), 500);
 };
 projectionField.addEventListener("change", keepSettings);
+kindField.addEventListener("change", keepSettings);
 document.getElementById("show").addEventListener("change", keepSettings);
 typePanel.addEventListener("toggle", keepSettings);
 globePanel.addEventListener("toggle", keepSettings);
@@ -1023,11 +1068,14 @@ lightField.addEventListener("change", keepSettings);
 greyGlobe();
 readType();
 loadType();
+// (what this browser has, written to settings.json at once)
+keepSettings();
 // a change of type drawn at once; of the font, once it is fetched; of the
 // grain, the cut made again (once a frame at most)
 let regrain = 0;
 typeField.addEventListener("input", (e) => {
   readType();
+  typeVersion++;
   keepSettings();
   if (e.target.name === "font" || e.target.name === "weight" || e.target.name === "italic") loadType();
   if (e.target.name === "grain") {
