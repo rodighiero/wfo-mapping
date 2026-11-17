@@ -25,6 +25,8 @@ export function inspectorCells(list) {
   };
   // (a link to a page, or to a taxon by its row: see pointable)
   const link = (text, href) => {
+    // (another page of this site, as the other view of a taxon, in the same tab)
+    if (typeof href === "string" && /^\.\.?\//.test(href)) return setText(Object.assign(document.createElement("a"), { href }), text);
     if (typeof href !== "number") return setText(Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" }), text);
     const a = setText(Object.assign(document.createElement("a"), { href: "#", className: "pick" }), text);
     a.dataset.x = href;

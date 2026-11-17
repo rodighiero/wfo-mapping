@@ -43,7 +43,7 @@ import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownC
 import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { buildControls } from "./panels.js";
 import { NONE, inspectorCells } from "../inspector.js";
-import { field, findTaxa } from "../search.js";
+import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest
@@ -306,7 +306,22 @@ let contextAs = "";   // what the lines of context were last placed for (see dra
 await Promise.all([loadSettings(), loadData()]);
 // (the names, once fetched, looked up and shown)
 // (the field waits for the names, see `names`)
-loadNames().then(() => { shown = null; pointAt(); searchInput.disabled = false; }, () => {});
+// (then the taxon the URL names, if in the tree, selected and flown to, once
+// the tree is drawn and flows as it is drawn: see the crosshair's)
+loadNames().then(() => {
+  shown = null;
+  searchInput.disabled = false;
+  const x = rowOfId(taxonInUrl());
+  if (x >= 0) {
+    (function go() {
+      if (!structure || moveNext || kept.structure !== structure) return requestAnimationFrame(go);
+      if (structure.ring[x] < 0) return;
+      select(taxon(x));
+      flyTo(selected);
+    })();
+  }
+  pointAt();
+}, () => {});
 const canvas = document.getElementById("tree");
 // Saved settings may name ranks or groups this data lacks, or hide every
 // group: keep only the names it has, and at least one group shown.
@@ -581,6 +596,8 @@ const drawnAlike = (a, b) => a === b || (a !== null && b !== null
 // (the field giving up what is typed for it: see showField)
 function select(thing) {
   selected = thing;
+  // (a taxon in the URL, by its node, for a bundle clicked; a rank, none)
+  keepTaxon(thing?.x !== undefined ? field(thing.node, 1) : null);
   typing = false;
   pointAt();
   update();
@@ -600,6 +617,8 @@ function selectAt(x, y) {
   toggle(hit && selected?.hit?.h === hit.h ? selected : hit && taxon(hit.h, hit.bundle === true));
 }
 function pointAt() {
+  // (nothing to point at before the tree is first built, see update)
+  if (!structure) return;
   if (elsewhereRow && !(elsewhereRow.isConnected && elsewhereRow.checkVisibility())) elsewhere = elsewhereRow = null;
   // (what is drawn for the taxon selected now, as the zoom opens bundles or
   // folds it into one)
@@ -1074,6 +1093,10 @@ function taxonLines(h) {
     else lines.push(["page", `${site}${pathname}${search}`, "", page]);
   } else lines.push(["POWO", "", ""]);
   lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
+  // (on the landscape, a taxon with species there: one at or below a
+  // species, or above one with some)
+  const onSphere = level[h] >= inf.ranks.indexOf("species") || data.n_species[h] > 0;
+  lines.push(["open in", onSphere ? "landscape" : "", "", `../landscape/?taxon=${encodeURIComponent(id)}`]);
   lines.push(["added", data.created[h] ? dayText(data.created[h]) : "", ""]);
   lines.push(["changed", data.modified[h] ? dayText(data.modified[h]) : "", ""]);
   lines.push("Branch");

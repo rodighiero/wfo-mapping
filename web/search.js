@@ -52,3 +52,20 @@ export function findTaxa(query, out = () => 0) {
   }
   return best.map((m) => m.x);
 }
+
+// The taxon selected, kept in the page's URL as its WFO ID (?taxon=), so
+// that a link opens on it, and carried by the menu's links to the other
+// pages (nav.views), so that going to one shows it there too.
+export const taxonInUrl = () => new URLSearchParams(location.search).get("taxon");
+// (the row of a WFO ID; -1: none, or before the names have loaded)
+export const rowOfId = (id) => (names && id ? names.findIndex((line) => line.split("\t", 2)[1] === id) : -1);
+export function keepTaxon(id) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set("taxon", id);
+  else url.searchParams.delete("taxon");
+  if (url.href !== location.href) history.replaceState(null, "", url);
+  for (const a of document.querySelectorAll("nav.views a:not([aria-current]):not(.home)")) {
+    a.dataset.href ??= a.getAttribute("href");
+    a.setAttribute("href", id ? `${a.dataset.href}?taxon=${encodeURIComponent(id)}` : a.dataset.href);
+  }
+}

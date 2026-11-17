@@ -25,7 +25,7 @@ import { DATES } from "../dendrogram/settings.js";
 import { MAIN_RANKS, ladderOrder } from "../dendrogram/tree.js";
 import { TURN, num } from "../dendrogram/util.js";
 import { NONE, inspectorCells } from "../inspector.js";
-import { field, findTaxa } from "../search.js";
+import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
 
 // The settings' panels (index.html), each folding to its title, as the
 // dendrogram's; folded at first those with data-folded, unless this browser
@@ -1574,6 +1574,7 @@ function speciesAt(x, y) {
 }
 function select(x, fly = false) {
   selected = x === null || x < 0 ? null : taxonOf(x);
+  keepTaxon(selected && field(selected.x, 1));
   typing = false;
   showSelected();
   redraw();
@@ -1650,6 +1651,7 @@ function selectedLines(x) {
   lines.push(["IPNI", ipni, "", `https://www.ipni.org/n/${ipni}`]);
   lines.push(["published", field(x, 3), "published"]);
   lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
+  lines.push(["open in", "dendrogram", "", `../dendrogram/?taxon=${encodeURIComponent(id)}`]);
   lines.push("Branch");
   const branch = [];
   for (let g = parent[x]; g >= 0; g = g > 0 ? parent[g] : -1) if (field(g, 0)) branch.push([inf.ranks[level[g]], field(g, 0), "", g]);
@@ -1847,8 +1849,11 @@ document.getElementById("count").textContent = `${new Intl.NumberFormat("en").fo
 colors = speciesColors();
 showLegend();
 draw();
+// (then the taxon the URL names, if any, selected and flown to)
 loadNames().then(() => {
   searchInput.disabled = false;
+  const x = rowOfId(taxonInUrl());
+  if (x >= 0) select(x, true);
   showSelected();
   redraw();
 });
