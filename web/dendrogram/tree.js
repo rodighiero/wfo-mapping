@@ -916,7 +916,9 @@ export function flowAt(layout, p) {
 // them as it moves, and no more, for a move going on from this one (see
 // newMove); each item worked out once it is asked for (`ready`, its parents
 // first), so that a frame works out only what it draws, not all that is
-// open. Returns them as drawn, as `kept` is: { openAt, p, flow }, p how many
+// open, or, for a move going on from this one, the halves of the first
+// `count` items of `order` (`all`), parents first as the order has them,
+// in one pass without asking. Returns them as drawn, as `kept` is: { openAt, p, flow }, p how many
 // are open.
 const FOLD = 0.5;
 export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } }, e, blend) {
@@ -953,6 +955,15 @@ export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } },
     blend.ready(t.outer[c]);
     half(t.outer[c], c);
   };
+  // (each half worked out again, as it is the same, rather than asked for)
+  blend.all = (order, count) => {
+    const { lo, hi } = t;
+    for (let i = 0; i < count; i++) {
+      const h = order[i];
+      half(h, lo[h]);
+      if (hi[h] >= 0) half(h, hi[h]);
+    }
+  };
   return { openAt, p: e < FOLD ? pOld : pNew, flow: blend };
 }
 const MOVE_TIME = 350;   // ms, of the tree moving to how it flows again
@@ -988,11 +999,7 @@ export function newMove(t, layout, p, again) {
   layout.prev ??= newFlow(t, MOVE_KEYS);
   layout.blend ??= newBlend(t);
   const drawn = moving(t, layout), from = drawn ?? layout;
-  for (let i = 0; drawn && i < drawn.p; i++) {
-    const h = layout.order[i];
-    drawn.flow.ready(t.lo[h]);
-    if (t.hi[h] >= 0) drawn.flow.ready(t.hi[h]);
-  }
+  drawn?.flow.all(layout.order, drawn.p);
   for (const key of MOVE_KEYS) {
     if (drawn || again) [layout.prev[key], from.flow[key]] = [from.flow[key], layout.prev[key]];
     else layout.prev[key].set(layout.flow[key]);
