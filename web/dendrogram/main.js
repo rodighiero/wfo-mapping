@@ -42,7 +42,7 @@ import { data, loadData, loadNames, names } from "../data.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
 import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { buildControls } from "./panels.js";
-import { NONE, inspectorCells } from "../inspector.js";
+import { NONE, inspectorCells, traitLines } from "../inspector.js";
 import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
@@ -1111,8 +1111,10 @@ function taxonLines(h) {
   atLevel.forEach((count, l) => count && branch.push([inf.ranks[l] ?? "unranked", num(count), "", null]));
   // (indented as in the ranks' panel: the main ranks flush, the others in)
   lines.push(...branch.map((line) => [...line, MAIN_RANKS.includes(line[0])]));
-  lines.push("Biome", ...traitLines("biomes", h));
-  lines.push("Continents", ...traitLines("continents", h));
+  // (a run's children's, a node's own)
+  const rows = h < n ? [h] : Array.from(t.kids.subarray(t.runFirst[h - n], t.runEnd[h - n]));
+  lines.push("Biome", ...traitLines("biomes", rows));
+  lines.push("Continents", ...traitLines("continents", rows));
   return lines;
 }
 
@@ -1179,39 +1181,6 @@ function rankLines(rank) {
   const big = largest.filter((x) => data.n_species[x] > 1);
   for (const x of big) lines.push([[field(x, 0) || NONE, x], `${num(data.n_species[x])} species`, ""]);
   if (!big.length) lines.push(["", "", ""]);
-  return lines;
-}
-
-// The values of TRAITS[kind] of item h's species (see speciesTallies), most
-// first, as the inspector's lines (see inspectorCells), each its name and a
-// bar of its share of the species with any, in its color; the first
-// TRAIT_TOP, the others only counted, in a note: "wet tropical" 72%,
-// "temperate" 20%, "dry tropical" 5%, "2 more biomes" (with a mask, a
-// species counted in each of its own, the shares may add up to more than
-// 100%). A single species, its own, each only its name; a taxon below one,
-// its species'; none, the placeholder.
-const TRAIT_TOP = 3;
-function traitLines(kind, h) {
-  const { inf } = data, K = inf[kind].length, t = structure, n = t.ring.length, { mask, column } = TRAITS[kind];
-  const { counts, total } = speciesTallies(data, kind), tally = new Uint32Array(K);
-  let all = 0;
-  const add = (x) => {
-    for (let k = 0; k < K; k++) tally[k] += counts[x * K + k];
-    all += total[x];
-  };
-  if (h < n) add(h);
-  else for (let k = t.runFirst[h - n]; k < t.runEnd[h - n]; k++) add(t.kids[k]);
-  if (all === 0) {
-    // (the runs' children are siblings, under one species)
-    const own = data[column][h < n ? h : t.kids[t.runFirst[h - n]]];
-    for (let k = 0; k < K; k++) if (mask ? (own >> k) & 1 : own === k) tally[k] = 1;
-  }
-  const order = [...tally.keys()].filter((k) => tally[k] > 0).sort((a, b) => tally[b] - tally[a]);
-  if (!order.length) return [["", "", ""]];
-  if (all <= 1) return order.map((k) => [inf[kind][k], null]);
-  const listed = order.slice(0, TRAIT_TOP), more = order.length - listed.length;
-  const lines = listed.map((k) => [inf[kind][k], { bar: [tally[k] / all, TRAIT_COLORS[kind][inf[kind][k]] ?? OTHER_GREY] }]);
-  if (more) lines.push(["", `${more} more ${more > 1 ? kind : kind.slice(0, -1)}`, "note"]);
   return lines;
 }
 

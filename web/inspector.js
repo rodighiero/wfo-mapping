@@ -2,8 +2,11 @@
 // pages (the dendrogram's and the landscape's): its lines as cells of the
 // inspector's grid (panels.css: #inspector).
 
+import { data } from "./data.js";
 import { setText } from "./dendrogram/util.js";
-import { shown as shownColor } from "./dendrogram/colors.js";
+import { OTHER_GREY, TRAIT_COLORS, shown as shownColor } from "./dendrogram/colors.js";
+import { TRAITS } from "./dendrogram/settings.js";
+import { speciesTallies } from "./dendrogram/tree.js";
 
 export const NONE = "–";   // the inspector's text where there is nothing to say
 // The inspector's cells, from what it says (the dendrogram's taxonLines and
@@ -79,4 +82,37 @@ export function inspectorCells(list) {
     cells.push(row);
   }
   return cells;
+}
+
+// The values of TRAITS[kind] of the species of `rows` (see speciesTallies:
+// a taxon's own row, or the dendrogram's run's children's), most
+// first, as the inspector's lines (see inspectorCells), each its name and a
+// bar of its share of the species with any, in its color; the first
+// TRAIT_TOP, the others only counted, in a note: "wet tropical" 72%,
+// "temperate" 20%, "dry tropical" 5%, "2 more biomes" (with a mask, a
+// species counted in each of its own, the shares may add up to more than
+// 100%). A single species, its own, each only its name; a taxon below one,
+// its species' (the rows below one species are siblings under it); none,
+// the placeholder.
+const TRAIT_TOP = 3;
+export function traitLines(kind, rows) {
+  const { inf } = data, K = inf[kind].length, { mask, column } = TRAITS[kind];
+  const { counts, total } = speciesTallies(data, kind), tally = new Uint32Array(K);
+  let all = 0;
+  const add = (x) => {
+    for (let k = 0; k < K; k++) tally[k] += counts[x * K + k];
+    all += total[x];
+  };
+  for (const x of rows) add(x);
+  if (all === 0) {
+    const own = data[column][rows[0]];
+    for (let k = 0; k < K; k++) if (mask ? (own >> k) & 1 : own === k) tally[k] = 1;
+  }
+  const order = [...tally.keys()].filter((k) => tally[k] > 0).sort((a, b) => tally[b] - tally[a]);
+  if (!order.length) return [["", "", ""]];
+  if (all <= 1) return order.map((k) => [inf[kind][k], null]);
+  const listed = order.slice(0, TRAIT_TOP), more = order.length - listed.length;
+  const lines = listed.map((k) => [inf[kind][k], { bar: [tally[k] / all, TRAIT_COLORS[kind][inf[kind][k]] ?? OTHER_GREY] }]);
+  if (more) lines.push(["", `${more} more ${more > 1 ? kind : kind.slice(0, -1)}`, "note"]);
+  return lines;
 }

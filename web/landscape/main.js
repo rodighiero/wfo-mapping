@@ -24,7 +24,7 @@ import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownC
 import { DATES } from "../dendrogram/settings.js";
 import { MAIN_RANKS, ladderOrder } from "../dendrogram/tree.js";
 import { TURN, num } from "../dendrogram/util.js";
-import { NONE, inspectorCells } from "../inspector.js";
+import { NONE, inspectorCells, traitLines } from "../inspector.js";
 import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
 
 // The settings' panels (index.html), each folding to its title, as the
@@ -1641,7 +1641,8 @@ function flyTo({ lo, hi }) {
 // dendrogram's: its rank, its species on the sphere, its name's citation
 // (authorship, IPNI ID, where it was published) and its WFO ID, linked;
 // then its branch, a line per rank from the root out, each taxon linked,
-// to select it and fly there, then it.
+// to select it and fly there, then it; then where its species live, their
+// biomes and their continents, each a bar of its share (see traitLines).
 function selectedLines(x) {
   const id = field(x, 1), ipni = field(x, 5), lines = [];
   lines.push(["rank", inf.ranks[level[x]], ""]);
@@ -1657,6 +1658,8 @@ function selectedLines(x) {
   for (let g = parent[x]; g >= 0; g = g > 0 ? parent[g] : -1) if (field(g, 0)) branch.push([inf.ranks[level[g]], field(g, 0), "", g]);
   branch.reverse().push([inf.ranks[level[x]], field(x, 0) || NONE, "self", null]);
   lines.push(...branch.map((line) => [...line, MAIN_RANKS.includes(line[0])]));
+  lines.push("Biome", ...traitLines("biomes", [x]));
+  lines.push("Continents", ...traitLines("continents", [x]));
   return lines;
 }
 const searchInput = document.getElementById("search-input"), searchList = document.getElementById("search-results");
