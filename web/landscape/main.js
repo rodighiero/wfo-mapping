@@ -6,8 +6,8 @@
 // perspective, its far side showing through it (see drawFarSide), its names
 // lettered on it (see curvedLabel), its species foreshortened (see points),
 // and lit as Giant Shoulders' glass globe is (see placeLight and drawRim),
-// each switched by a checkbox. Zoom with the wheel (the whole sphere
-// growing, past the window), turn it by dragging on it, double-click to see
+// each switched by a checkbox. Zoom with the wheel, about the pointer (the
+// whole sphere growing, past the window), turn it by dragging on it, double-click to see
 // it as it was.
 // Named by the taxa of Li & Abe's MDL tree cut of the species in view, as
 // they lie on the screen, recut as the view moves, off the page's thread
@@ -556,7 +556,7 @@ function rgbOf(css) {
 }
 
 // The view: the sphere turned by (`lon`, `lat`), fitted to the window with a
-// margin at `zoom` 1; zooming (about the window's centre) enlarges the whole
+// margin at `zoom` 1; zooming (about the pointer, see the wheel) enlarges the whole
 // sphere, its outline with it, past the window; dragging on it turns the
 // sphere under the pointer, in both projections.
 // Three canvases, one over the other: the globe's far side, seen through it
@@ -1185,9 +1185,18 @@ function inside(x, y) {
   const { cx, cy, frame: f } = frame(), dx = x - cx, dy = y - cy;
   return proj().within(dx, dy, f);
 }
+// Zooming about the pointer: the point of the sphere under it before stays
+// under it after, the sphere turned to bring it there (as a drag does);
+// off the sphere, about the centre.
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
-  view.zoom = Math.min(64, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.002)));
+  const zoom = Math.min(64, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.002)));
+  if (zoom === view.zoom) return;
+  const on = inside(e.clientX, e.clientY) && underPointer(e.clientX, e.clientY), grip = [0, 0, 0];
+  if (on) unturn(view, on[0], on[1], on[2], grip);
+  view.zoom = zoom;
+  const t = on && underPointer(e.clientX, e.clientY);
+  if (t) { const next = viewBringing(grip, t); view.lon = next.lon; view.lat = next.lat; }
   moved();
   redraw();
 }, { passive: false });

@@ -7,7 +7,7 @@
     "weight": 600,
     "small": 6,
     "large": 24,
-    "halo": 2,
+    "halo": 3,
     "gap": 12,
     "grain": 80,
     "italic": true
@@ -25,7 +25,7 @@
   },
   "dots": true,
   "labels": true,
-  "elevation": false,
+  "elevation": true,
   "perspective": true,
   "farSide": false,
   "curved": true,
