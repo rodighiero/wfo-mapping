@@ -732,8 +732,16 @@ export function treeRoom(t, order, radii) {
 // first and last children's lines (or bundles'), in the middle of the arc
 // over them. Written into `into`'s arrays, kept from one flow to the next.
 // The order and the room (see treeRoom) from `layout` (see layoutOf), the
-// gaps from the settings.
-export function treeFlow(t, { order, openAt, forced, room: { weight } }, p, into) {
+// gaps from the settings. In steps (treeFlowSteps), yielding every FLOW_CHUNK
+// items, so that a deep zoom's flow, hundreds of thousands of items, can be
+// worked out over a few frames while the tree goes on moving (see layoutOf).
+export function treeFlow(t, layout, p, into) {
+  const steps = treeFlowSteps(t, layout, p, into);
+  while (!steps.next().done);
+  return into;
+}
+const FLOW_CHUNK = 8192;
+export function* treeFlowSteps(t, { order, openAt, forced, room: { weight } }, p, into) {
   const n = t.ring.length, { lo, hi } = t, { wt, a0, a1, mid, line, edge0, edge1 } = into, share = settings.gapShare;
   // the weight of what each open item draws, its halves first (they open
   // after it)
@@ -744,6 +752,7 @@ export function treeFlow(t, { order, openAt, forced, room: { weight } }, p, into
     if (b < 0) continue;
     if (openAt[b] >= p) wt[b] = weight[b];
     wt[h] += wt[b];
+    if (i % FLOW_CHUNK === 0) yield;
   }
   const { place, tipAngle: unit } = treeLayout(t, share, wt);
   // each open item's halves one after the other, parents first; where the
@@ -763,7 +772,9 @@ export function treeFlow(t, { order, openAt, forced, room: { weight } }, p, into
   for (let i = 0; i < p; i++) {
     const h = order[i], end = span(lo[h], a0[h], i < forced);
     if (hi[h] >= 0) span(hi[h], end, i < forced);
+    if (i % FLOW_CHUNK === FLOW_CHUNK - 1) yield;
   }
+  yield;
   // the lines of the open nodes, children first; per open item the first
   // and last lines among its children (edge0, edge1)
   for (let i = p - 1; i >= 0; i--) {
@@ -774,6 +785,7 @@ export function treeFlow(t, { order, openAt, forced, room: { weight } }, p, into
       edge0[h] = first;
       edge1[h] = last;
     }
+    if (i % FLOW_CHUNK === 0 && i > 0) yield;
   }
   return into;
 }
@@ -916,12 +928,14 @@ export function flowAt(layout, p) {
 // them as it moves, and no more, for a move going on from this one (see
 // newMove); each item worked out once it is asked for (`ready`, its parents
 // first), so that a frame works out only what it draws, not all that is
-// open, or, for a move going on from this one, the halves of the first
-// `count` items of `order` (`all`), parents first as the order has them,
-// in one pass without asking. Returns them as drawn, as `kept` is: { openAt, p, flow }, p how many
-// are open.
+// open, or, for a move going on from this one, the halves of items `from`
+// to `to` of `order` (`all`), parents first as the order has them, in one
+// pass without asking. `prev` itself may be a move's tree as drawn not yet
+// worked out whole (`lazy`, see newMove): each item of it is then asked for
+// before it is read. Returns them as drawn, as `kept` is: { openAt, p,
+// flow }, p how many are open.
 const FOLD = 0.5;
-export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } }, e, blend) {
+export function treeMove(t, { openAt, flow, prev, lazy, move: { pOld, pNew, shift } }, e, blend) {
   const n = t.ring.length, both = Math.min(pOld, pNew), most = Math.max(pOld, pNew), { a0, a1, mid, line, done } = blend;
   // (what this frame has worked out: its number in `done`; the root, always
   // open, needs nothing)
@@ -934,7 +948,10 @@ export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } },
   const [f, s] = pOld > pNew ? [prev, Math.max(0, 1 - e / FOLD)] : [flow, Math.max(0, (e - FOLD) / (1 - FOLD))];
   // half c of h, h open as drawn: with h's lines, h open in both, else
   // folding into or growing out of h's bundle
+  const before = lazy?.ready;
   const half = (h, c) => {
+    // (c and the items it is in, as they were drawn)
+    before?.(c);
     if (openAt[h] < both) {
       mid[c] = go(prev.mid[c], flow.mid[c]);
       a0[c] = go(prev.a0[c], flow.a0[c]);
@@ -956,9 +973,9 @@ export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } },
     half(t.outer[c], c);
   };
   // (each half worked out again, as it is the same, rather than asked for)
-  blend.all = (order, count) => {
+  blend.all = (order, from, to) => {
     const { lo, hi } = t;
-    for (let i = 0; i < count; i++) {
+    for (let i = from; i < to; i++) {
       const h = order[i];
       half(h, lo[h]);
       if (hi[h] >= 0) half(h, hi[h]);
@@ -968,7 +985,8 @@ export function treeMove(t, { openAt, flow, prev, move: { pOld, pNew, shift } },
 }
 const MOVE_TIME = 350;   // ms, of the tree moving to how it flows again
 // The arrays of the flow a move goes from (`prev`, see treeMove), and of
-// what it works out into (`blend`).
+// what it works out into (`blend`), alike, as one becomes the other (see
+// newMove).
 const MOVE_KEYS = ["a0", "a1", "mid", "line"];
 const newBlend = (t) => ({ ...newFlow(t, MOVE_KEYS), done: new Uint32Array(t.lo.length), frame: 0 });
 // How far `move` has gone now, 0 to 1 (1 once there, or with none): eased
@@ -989,22 +1007,61 @@ export function moving(t, layout) {
   if (e >= 1) return (layout.move = null);
   return treeMove(t, layout, e, layout.blend);
 }
-// A move of `layout` to how it flows now, with p items open (see treeMove):
-// from the flow it had, its arrays swapped with prev's when it flows again
-// (`again`), which writes all it reads; as many open, only the view's turn
-// moves it, copied. Or, moving still, from the tree as drawn, every item
-// open in it worked out (the halves of each, down the order, parents first)
-// and its arrays swapped with prev's.
-export function newMove(t, layout, p, again) {
-  layout.prev ??= newFlow(t, MOVE_KEYS);
+// A move of `layout` to how it flows now, with p items open (see treeMove),
+// to the flow `next` (see treeFlow; null: the flow it has, as many open,
+// only the view's turn moving it): from the flow it had, its arrays swapped
+// with prev's (or, with no next, copied). Or, moving still, from the tree as
+// drawn, frozen where it is (`lazy`): its arrays become prev's, each item of
+// it worked out as the move asks for it, and all of it in the frames' spare
+// time (see workLazy), as working out every item open, hundreds of
+// thousands deep in, would hold up a frame; the arrays it reads freed once
+// it is done. A move from a tree not yet worked out whole first finishes
+// it, so that no move reads from more than one before it.
+export function newMove(t, layout, p, next) {
+  layout.prev ??= newBlend(t);
   layout.blend ??= newBlend(t);
-  const drawn = moving(t, layout), from = drawn ?? layout;
-  drawn?.flow.all(layout.order, drawn.p);
-  for (const key of MOVE_KEYS) {
-    if (drawn || again) [layout.prev[key], from.flow[key]] = [from.flow[key], layout.prev[key]];
-    else layout.prev[key].set(layout.flow[key]);
+  finishLazy(layout);
+  const drawn = moving(t, layout);
+  if (drawn) {
+    const { ready, all } = drawn.flow;
+    layout.lazy = { ready, all, i: 0, count: drawn.p, prev: layout.prev, flow: next ? layout.flow : null };
+    layout.prev = layout.blend;
+    layout.blend = layout.spareBlend ?? newBlend(t);
+    layout.spareBlend = null;
+  } else {
+    for (const key of MOVE_KEYS) {
+      if (next) [layout.prev[key], layout.flow[key]] = [layout.flow[key], layout.prev[key]];
+      else layout.prev[key].set(layout.flow[key]);
+    }
   }
-  layout.move = { pOld: from.p, pNew: p, shift: 0, start: performance.now(), out: drawn !== null };
+  const pOld = (drawn ?? layout).p;
+  if (next) [layout.flow, layout.next] = [next, drawn ? null : layout.flow];
+  layout.move = { pOld, pNew: p, shift: 0, start: performance.now(), out: drawn !== null };
+}
+// The tree a move goes from worked out (see newMove), FLOW_CHUNK items at a
+// time until `end` (performance.now()'s; Infinity: all of it), parents
+// first; then what it read freed: a blend for the next move, and the flow it
+// moved from, for the next flow to be worked out into. Returns whether it is
+// done. dropLazy frees them without working it out, once no move needs it.
+export function workLazy(layout, end) {
+  const z = layout.lazy;
+  if (!z) return true;
+  while (z.i < z.count) {
+    const to = Math.min(z.count, z.i + FLOW_CHUNK);
+    z.all(layout.order, z.i, to);
+    z.i = to;
+    if (performance.now() >= end) return false;
+  }
+  dropLazy(layout);
+  return true;
+}
+const finishLazy = (layout) => workLazy(layout, Infinity);
+export function dropLazy(layout) {
+  const z = layout.lazy;
+  if (!z) return;
+  layout.spareBlend = z.prev;
+  if (z.flow) layout.next ??= z.flow;
+  layout.lazy = null;
 }
 // Zoom and pan: screen = world * k + (x, y). Lines keep their on-screen width
 // at any zoom, so zooming in separates them instead of thickening them, and

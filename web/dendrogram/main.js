@@ -40,7 +40,7 @@ import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "../data.js";
 import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
-import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow } from "./tree.js";
+import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { buildControls } from "./panels.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
@@ -65,27 +65,66 @@ const circleRadius = (w, h) => {
 // or turns back upright, with the flow it had kept (`prev`) for it to move
 // from (`move`, see newMove), or, moving still, the tree as drawn; else a
 // move under way goes on, the view's turn added to it
-// (see draw). Returns them, with `deepest`, twice the zoom where every item
-// is open.
+// (see draw). A move's flow is worked out as a job (`job`), a slice a frame
+// (see workOn), the tree going on as it was drawn meanwhile, and the move
+// made once it is done, what the zoom keeps in place found then (see
+// anchorOf), so that a deep zoom's step, hundreds of thousands of items,
+// holds up no frame. Returns them, with `deepest`, twice the zoom where
+// every item is open.
 let kept = {};
 function layoutOf(structure, radii, R) {
   if (kept.structure !== structure) kept = { structure, ...treeOrder(structure), p: -1, flow: newFlow(structure) };
   const key = radii.join();
-  if (kept.radii !== key) [kept.radii, kept.room, kept.p] = [key, treeRoom(structure, kept.order, radii), -1];
+  if (kept.radii !== key) [kept.radii, kept.room, kept.p, kept.job] = [key, treeRoom(structure, kept.order, radii), -1, null];
   const room = screenRoom(R);
-  const p = openCount(kept, room, flowZoom);
-  const again = p !== kept.p || kept.share !== settings.gapShare;
-  if (moveNext && kept.p >= 0 && kept.share === settings.gapShare && (again || upright)) newMove(structure, kept, p, again);
-  else if (again) kept.move = null;
-  if (again) {
+  const p = openCount(kept, room, flowZoom), share = settings.gapShare;
+  const again = p !== kept.p || kept.share !== share, movable = kept.p >= 0 && kept.share === share;
+  if (moveNext && movable && (again || upright)) {
+    // (a job for p, unless one is under way; what it keeps in place and
+    // whether it turns upright, kept for when it is done)
+    if (kept.job?.p !== p || kept.job.again !== again) kept.job = { p, again, next: null, steps: null, anchored: false, upright: false };
+    kept.job.anchored ||= anchor !== null;
+    kept.job.upright ||= upright;
+    [anchor, upright] = [null, false];
+  } else if (kept.job && !(movable && kept.job.p === p)) kept.job = null;
+  if (!kept.job && again) {
+    // flowing again with no move: at once
+    kept.move = null;
+    dropLazy(kept);
     treeFlow(structure, kept, p, kept.flow);
-    [kept.p, kept.share] = [p, settings.gapShare];
+    [kept.p, kept.share] = [p, share];
   }
   moveNext = false;
+  workOn(structure);
   kept.deepest = (2 * kept.room.need[kept.order.length]) / room;
   return kept;
 }
-
+// The work a frame does, WORK_BUDGET ms of it at most: the tree a move goes
+// from (see newMove) worked out whole, then the job's flow (see layoutOf),
+// into the flow that frees (no new one made at every step); the job's move
+// made once it is done; another frame asked for while either is left.
+const WORK_BUDGET = 3;   // ms
+function workOn(structure) {
+  if (!kept.move) dropLazy(kept);
+  const end = performance.now() + WORK_BUDGET, job = kept.job;
+  let done = workLazy(kept, end);
+  if (job && done) {
+    if (job.again && !job.steps) {
+      job.next = kept.next ??= newFlow(structure);
+      job.steps = treeFlowSteps(structure, kept, job.p, job.next);
+    }
+    while (job.steps && performance.now() < end && !(done = job.steps.next().done));
+    if (!job.steps || done) {
+      kept.job = null;
+      // (where the tree is drawn now: what the zoom keeps in place)
+      if (job.anchored && zoomedAt) anchor = anchorOf(zoomedAt);
+      upright ||= job.upright;
+      newMove(structure, kept, job.p, job.next);
+      if (job.again) [kept.p, kept.share] = [job.p, settings.gapShare];
+    }
+  }
+  if (kept.job || kept.lazy) update();
+}
 // The item drawn under the screen point (px, py) and the items it is in, from
 // the root, each with its sector now: what zooming keeps in place (see
 // anchorTurn). Going down from the root, the half the point's angle is in
@@ -404,8 +443,9 @@ let flowTimer;
 let zoomedAt = null;
 const anchorOf = ({ px, py, x }) => (x === undefined ? anchorAt(px, py) : keptAt(x));
 // (whether zoom k is a step in or out from the zoom the tree flows for, or
-// all the way out, and the last move far enough along)
-const stepped = (k) => (Math.max(k / flowZoom, flowZoom / k) > FLOW_STEP || k === 1 && flowZoom > 1) && switched(kept.move);
+// all the way out, and the last move far enough along, and no step still
+// being worked out, see layoutOf)
+const stepped = (k) => (Math.max(k / flowZoom, flowZoom / k) > FLOW_STEP || k === 1 && flowZoom > 1) && switched(kept.move) && !kept.job;
 // FLOW_DELAY from now, the tree flows for the zoom it is at, unless it does
 // already (all the way out from a zoom, turning back upright, as it was at
 // first, unless it is)
