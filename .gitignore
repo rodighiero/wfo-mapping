@@ -16,3 +16,7 @@ venv/
 # Node
 node_modules/
 dist/
+
+# UMAP sweep (scripts/umap_sweep.sh): layouts pulled from the cluster, its logs
+data/sweep/
+logs/

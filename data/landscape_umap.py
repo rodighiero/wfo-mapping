@@ -35,11 +35,18 @@ Writes: data/web_landscape.bin      float32 longitude, latitude per species,
         data/web_landscape-haversine.bin   the same, with --haversine
 
 Usage: uv run data/landscape_umap.py [--haversine]     (~6 min)
+
+To tune it, every parameter can be given (--help lists them), and --tag NAME
+writes data/sweep/NAME.bin instead, with NAME.json beside it: the parameters
+and how well the layout keeps the taxonomy (see quality). scripts/umap_sweep.sh
+runs a grid of them on Hábrók; the landscape page shows one with ?umap=NAME.
 """
 
 from pathlib import Path
+import argparse
+import json
 import os
-import sys
+import time
 
 import numba
 import numpy as np
@@ -50,8 +57,6 @@ import umap.umap_
 
 HERE = Path(__file__).parent
 DATASET = HERE / "tree_dataset.parquet"
-THREE_D = "--haversine" not in sys.argv[1:]
-OUT = HERE / ("web_landscape.bin" if THREE_D else "web_landscape-haversine.bin")
 
 RANKS = ["phylum", "class", "order", "family", "genus"]     # coarse → fine
 # neighbours drawn per species within each scale, finest first: same genus,
@@ -153,18 +158,84 @@ def on_the_sphere(start: np.ndarray) -> None:
     umap.layouts.tqdm = each_epoch
 
 
+def arguments() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--haversine", action="store_true", help="umap-learn's latitude and longitude, to compare")
+    p.add_argument("--tag", help="write data/sweep/TAG.bin and TAG.json instead of web_landscape.bin")
+    p.add_argument("--neighbours", default=",".join(map(str, NEIGHBOURS)),
+                   help="per scale, finest first: genus, family, order, class, phylum, anywhere")
+    p.add_argument("--min-dist", type=float, default=MIN_DIST)
+    p.add_argument("--spread", type=float, default=1.0, help="the scale of the layout, in radians")
+    p.add_argument("--repulsion", type=float, default=1.0, help="UMAP's repulsion_strength")
+    p.add_argument("--negative-sample-rate", type=int, default=5)
+    p.add_argument("--learning-rate", type=float, default=1.0)
+    p.add_argument("--mix", type=float, default=1.0, help="UMAP's set_op_mix_ratio: 1 union, 0 intersection")
+    p.add_argument("--local-connectivity", type=float, default=1.0)
+    p.add_argument("--epochs", type=int, default=int(os.environ.get("EPOCHS", 100)))
+    p.add_argument("--seed", type=int, default=SEED, help="for the neighbours drawn")
+    a = p.parse_args()
+    a.neighbours = [int(x) for x in a.neighbours.split(",")]
+    assert len(a.neighbours) == len(RANKS) + 1, f"--neighbours takes {len(RANKS) + 1} counts"
+    return a
+
+
+def quality(xyz: np.ndarray, codes: np.ndarray, rng: np.random.Generator) -> dict:
+    """How well the layout keeps the taxonomy, and how it covers the sphere:
+    - same_<rank>: of each species' 10 nearest on the sphere (50,000 drawn),
+      the share in its taxon at that rank (higher, the clades kept together)
+    - spread_<rank>: the median, over taxa of 10 species or more, of their
+      species' mean angle from the taxon's centre, in degrees (lower, tighter)
+    - empty: the share of 2,592 equal-area cells with no species
+    - densest_tenth: the share of species in the densest tenth of the cells
+      (0.1, evenly spread; 1, all in a tenth of the sphere)
+    - polar: the density beyond ±80° latitude, to the mean (1, no piling up)"""
+    from scipy.spatial import cKDTree
+    n = len(xyz)
+    sample = rng.choice(n, min(n, 50_000), replace=False)
+    _, nb = cKDTree(xyz).query(xyz[sample], k=11)
+    nb = nb[:, 1:]
+    q = {}
+    for r, rank in enumerate(RANKS):
+        q[f"same_{rank}"] = round(float((codes[nb, r] == codes[sample, None, r]).mean()), 4)
+    for r, rank in [(3, "family"), (2, "order")]:
+        taxa, k = np.unique(codes[:, r], return_inverse=True)
+        size = np.bincount(k)
+        centre = np.stack([np.bincount(k, weights=xyz[:, i]) for i in range(3)], axis=1)
+        centre /= np.maximum(np.linalg.norm(centre, axis=1, keepdims=True), 1e-12)
+        angle = np.degrees(np.arccos(np.clip((xyz * centre[k]).sum(axis=1), -1, 1)))
+        mean = np.bincount(k, weights=angle) / size
+        q[f"spread_{rank}"] = round(float(np.median(mean[size >= 10])), 2)
+    lon, z = np.arctan2(xyz[:, 1], xyz[:, 0]), np.clip(xyz[:, 2], -1, 1)
+    cells = np.bincount(np.minimum(((lon + np.pi) / (2 * np.pi) * 72).astype(int), 71) * 36
+                        + np.minimum(((z + 1) / 2 * 36).astype(int), 35), minlength=72 * 36)
+    q["empty"] = round(float((cells == 0).mean()), 4)
+    q["densest_tenth"] = round(float(np.sort(cells)[::-1][: len(cells) // 10].sum() / n), 4)
+    polar = np.abs(z) > np.sin(np.radians(80))
+    q["polar"] = round(float(polar.mean() / (1 - np.sin(np.radians(80)))), 3)
+    return q
+
+
 def main() -> None:
+    args = arguments()
+    three_d = not args.haversine
+    if args.tag:
+        out = HERE / "sweep" / f"{args.tag}.bin"
+        out.parent.mkdir(exist_ok=True)
+    else:
+        out = HERE / ("web_landscape.bin" if three_d else "web_landscape-haversine.bin")
+    neighbours = args.neighbours
+    began = time.perf_counter()
     nodes = pd.read_parquet(DATASET)
     species = np.flatnonzero(nodes["rank"].to_numpy() == "species")
     n = len(species)
     # codes[k, r]: species k's taxon at RANKS[r]
     codes = np.stack([ancestors_at(nodes, r)[species] for r in RANKS], axis=1)
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(args.seed)
 
     # For each scale s (0 the genus, len(RANKS) anywhere): the species sorted by
     # their taxon at that scale, so each taxon is a run, and each species' run.
     picks, need = [], np.zeros(n, dtype=np.int64)
-    for s, count in enumerate(NEIGHBOURS):
+    for s, count in enumerate(neighbours):
         need += count
         if s < len(RANKS):
             key = codes[:, len(RANKS) - 1 - s]
@@ -188,7 +259,7 @@ def main() -> None:
 
     # the neighbours' distances: 1 + the ranks they differ at; each species'
     # list padded with its farthest, then sorted, itself first
-    k = sum(NEIGHBOURS)
+    k = sum(neighbours)
     idx = np.empty((n, k), dtype=np.int64)
     filled = np.zeros(n, dtype=np.int64)
     for who, pick in picks:
@@ -215,31 +286,41 @@ def main() -> None:
     dist[again] = np.inf
     print(f"{again.mean():.1%} of the neighbours drawn twice, left out", flush=True)
 
-    print(f"{n:,} species, {k} neighbours each; running UMAP{' in 3D' if THREE_D else ''} …", flush=True)
+    print(f"{n:,} species, {k} neighbours each; running UMAP{' in 3D' if three_d else ''} …", flush=True)
     start = hilbert_start(nodes, species)
-    epochs = int(os.environ.get("EPOCHS", 100))
-    if THREE_D:
+    epochs = args.epochs
+    tuning = dict(spread=args.spread, repulsion_strength=args.repulsion, negative_sample_rate=args.negative_sample_rate,
+                  learning_rate=args.learning_rate, set_op_mix_ratio=args.mix,
+                  local_connectivity=args.local_connectivity)
+    if three_d:
         # the Hilbert start's (polar angle, longitude) as unit vectors
         theta, phi = start[:, 0].astype(np.float64), start[:, 1].astype(np.float64)
         start = np.stack([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)], axis=1).astype(np.float32)
         on_the_sphere(start)
-        xyz = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=MIN_DIST, n_components=3,
+        xyz = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=args.min_dist, n_components=3,
                         output_metric=sphere_angle, n_epochs=epochs, init=start,
-                        verbose=True).fit_transform(codes.astype(np.float32)).astype(np.float64)
+                        verbose=True, **tuning).fit_transform(codes.astype(np.float32)).astype(np.float64)
         xyz /= np.linalg.norm(xyz, axis=1, keepdims=True)
         px, py, pz = xyz[:, 0], xyz[:, 1], xyz[:, 2]
     else:
-        xy = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=MIN_DIST, output_metric="haversine",
-                       n_epochs=epochs, init=start, verbose=True).fit_transform(codes.astype(np.float32))
+        xy = umap.UMAP(n_neighbors=k + 1, precomputed_knn=(idx, dist), min_dist=args.min_dist, output_metric="haversine",
+                       n_epochs=epochs, init=start, verbose=True,
+                       **tuning).fit_transform(codes.astype(np.float32))
         # UMAP's (polar angle, longitude), unbounded, to a point on the
         # sphere, then to longitude and latitude
         theta, phi = xy[:, 0].astype(np.float64), xy[:, 1].astype(np.float64)
         px, py, pz = np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)
     xy = np.stack([np.arctan2(py, px), np.arcsin(np.clip(pz, -1, 1))], axis=1)
-    tmp = OUT.with_name(OUT.name + ".tmp")
+    tmp = out.with_name(out.name + ".tmp")
     tmp.write_bytes(xy.astype("<f4").tobytes())
-    os.replace(tmp, OUT)
-    print(f"wrote {OUT}")
+    os.replace(tmp, out)
+    print(f"wrote {out}")
+    if args.tag:
+        report = {"tag": args.tag, "params": {k: v for k, v in vars(args).items() if k != "tag"},
+                  "quality": quality(np.stack([px, py, pz], axis=1), codes, rng),
+                  "seconds": round(time.perf_counter() - began), "job": os.environ.get("SLURM_JOB_ID", "local")}
+        out.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+        print(json.dumps(report["quality"]))
 
 
 if __name__ == "__main__":

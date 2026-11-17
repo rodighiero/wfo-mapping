@@ -1,50 +1,13 @@
-// The settings' panels: each folding to its title (see foldable), and their
+// The settings' panels: each folding to its title (see fold.js), and their
 // controls, built from CONTROLS (see buildControls).
 
+import { folding } from "../fold.js";
 import { setText } from "./util.js";
 import { DATES, LOG_STEPS, saveSettings, settings } from "./settings.js";
 import { OTHER_GREY, shown } from "./colors.js";
 
-// Which panels the viewer folded or unfolded, by title, kept in this browser
-// (none kept: each as it is at first).
-const FOLDS = "wfo-folds";
-let folds = {};
-try {
-  const kept = JSON.parse(localStorage.getItem(FOLDS));
-  if (kept && typeof kept === "object") folds = kept;
-} catch {}
-// Give `panel` its title, which folds the panel to it, or unfolds it, when
-// clicked, as the sign after it does; folded at first with `folded`, unless
-// the viewer last left it otherwise. Unfolding it folds the others in its
-// column, so that one is open at a time: they at once, so that its title
-// does not slide along as they fold, only what it holds.
-function foldable(panel, title, folded = false) {
-  const header = document.createElement("header");
-  header.append(Object.assign(document.createElement("h1"), { textContent: title }),
-    Object.assign(document.createElement("button"), { type: "button", className: "fold" }));
-  panel.dataset.title = title;
-  panel.prepend(header);
-  fold(panel, folds[title] ?? folded);
-  header.addEventListener("click", () => {
-    if (!panel.classList.contains("folded")) fold(panel, true);
-    else {
-      for (const other of panel.parentElement.children) if (other !== panel && other.dataset.title) fold(other, true, true);
-      fold(panel, false);
-    }
-    try { localStorage.setItem(FOLDS, JSON.stringify(folds)); } catch {}
-  });
-}
-// Fold foldable `panel` to its title, or unfold it, its sign saying so; with
-// `snap`, at once rather than sliding (see index.html).
-function fold(panel, folded, snap = false) {
-  const title = panel.dataset.title, sign = panel.querySelector("header .fold");
-  panel.classList.toggle("snap", snap);
-  panel.classList.toggle("folded", folded);
-  sign.textContent = folded ? "+" : "−";
-  sign.setAttribute("aria-expanded", String(!folded));
-  sign.title = `${folded ? "show" : "hide"} ${title.toLowerCase()}`;
-  folds[title] = folded;
-}
+// (each panel folding to its title, its folds kept in this browser)
+const foldable = folding("wfo-folds");
 
 // The settings' panels, one under another in `column`, one per section of
 // `controls` (see CONTROLS), each with one row per control; each change saves

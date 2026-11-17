@@ -69,6 +69,20 @@ uv run data/web_export.py                     # → web_inf.json, web_int.bin, w
 uv run data/landscape_umap.py                 # → web_landscape.bin (~6 min)
 ```
 
+To tune the landscape's UMAP, `scripts/umap_sweep.sh` runs it once per line of
+`scripts/umap_grid.txt` (a tag and `data/landscape_umap.py`'s arguments; `--help` lists
+them) on Hábrók, the University of Groningen's cluster, as Slurm jobs, through `hb`
+(github.com/rodighiero/habrok, its settings in `.hb`, its packages in
+`requirements-hb.txt`). Each writes `data/sweep/TAG.bin` and a `TAG.json` that measures how
+well it keeps the taxonomy; `--pull` brings them back and compares them
+(`scripts/umap_report.py`), and the landscape shows one at `/landscape/?umap=TAG`:
+
+```
+hb connect && hb init                         # once per 8 h / once
+scripts/umap_sweep.sh                         # the grid, one job per layout (~5–30 min)
+scripts/umap_sweep.sh --pull                  # → data/sweep/, and the comparison
+```
+
 Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and the
 scripts find their data files next to themselves.
 
@@ -116,12 +130,13 @@ those of Li & Abe's MDL tree cut of the species in view, which weighs where they
 the screen too (so the names follow what is seen, alike in both projections), recut as
 the view moves (in a worker, off the page's thread); each is named where most of its species are, the larger first and in
 larger type, as many as fit inside the frame. "Naming" switches to species alone: in each
-small patch of the sphere the species with the most synonyms, larger the more it has. In
-"label type", "size by" sets what a name's size shows: its species in view, its rank, its
+small patch of the sphere the species with the most synonyms, larger the more it has. Under
+it, "size by" sets what a name's size shows: its species in view, its rank, its
 direct subtaxa, all the species under it, or its synonyms. Every change in the panel is kept: in the
 browser, and, through the dev server, in `web/landscape/settings.json`, which the page
-loads as its defaults (published with it). The panel at the top left
-projects the sphere as a globe or in Mercator's projection, and shows or hides the
+loads as its defaults (published with it). The panels on the left, as the
+dendrogram's (`web/panels.css`, `web/fold.js`), each folding to its title,
+project the sphere as a globe or in Mercator's projection, and shows or hides the
 species, the labels and the elevation. The globe, as Giant Shoulders draws its own, can
 be seen in perspective (from five radii, the near side swelling), its far side showing
 through it (blurred, fainter, its names mirrored), its names lettered on it, curving
@@ -129,7 +144,8 @@ with the surface and fading letter by letter over the rim, its species foreshort
 small flattened discs that shrink and dim towards the rim, and its elevation lines
 thinner and fainter as the surface turns away; and lit from the upper left,
 with shading, a lit rim and a shadow cast on the paper. Each has its checkbox, in the
-panel's "globe" section. Under it, "label type" sets the labels' font (IBM
+"Globe" panel. "Elevation" sets how smooth the terrain is and how its lines are drawn,
+and "Label Type" sets the labels' font (IBM
 Plex Sans, Serif or Mono), weight, smallest and largest size, halo, spacing, grain (how
 close on the screen a taxon's parts may be before it is named by them instead) and
 genera and the ranks below in italic, each applied as it is changed. All are kept in the

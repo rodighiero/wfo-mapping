@@ -8,14 +8,22 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Serif:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap">
   <link rel="stylesheet" href="../nav.css">
+  <!-- the panels and the line of context, as the dendrogram's -->
+  <link rel="stylesheet" href="../panels.css">
   <!-- day or night, as the system is (main.js reads it) -->
   <script>
     document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   </script>
   <style>
     /* the colors, by day and by night */
-    :root { color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9); --ink: #000; --ink-2: #555; }
-    :root[data-theme="dark"] { color-scheme: dark; --paper: #121212; --backing: rgba(18, 18, 18, 0.9); --ink: #eee; --ink-2: #aaa; }
+    :root {
+      color-scheme: light; --paper: #fff; --backing: rgba(255, 255, 255, 0.9);
+      --ink: #000; --ink-2: #555; --ink-3: #999; --ink-4: #bbb; --hover: #eee; --press: #ddd;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark; --paper: #121212; --backing: rgba(18, 18, 18, 0.9);
+      --ink: #eee; --ink-2: #aaa; --ink-3: #777; --ink-4: #555; --hover: #2a2a2a; --press: #383838;
+    }
     html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); overflow: hidden; }
     body { font: 13px/1.4 "IBM Plex Sans", system-ui, sans-serif; }
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
@@ -64,31 +72,18 @@
       mask: radial-gradient(circle var(--r) at calc(var(--r) * 0.865) calc(var(--r) * 0.807),
         transparent calc(100% - 1px), black calc(100% + 1px));
     }
-    header {
-      position: fixed; top: 14px; left: 14px; padding: 8px 10px; background: var(--backing);
-      display: flex; flex-direction: column; gap: 4px;
-    }
-    h1 { margin: 0; font-size: 13px; font-weight: 600; }
-    #count { color: var(--ink-2); }
-    fieldset { margin: 0; padding: 0; border: 0; display: flex; gap: 10px; align-items: center; }
-    legend { float: left; padding: 0; }
-    fieldset label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
-    input[type="radio"], input[type="checkbox"] { margin: 0; accent-color: var(--ink); }
-    fieldset:disabled { color: var(--ink-2); }
-    /* the globe's options, two columns, its light under a heading */
-    fieldset.columns { display: grid; grid-template-columns: auto auto; gap: 3px 14px; justify-content: start; margin-top: 5px; }
-    fieldset.columns > span { grid-column: 1 / -1; color: var(--ink-2); margin-top: 2px; }
-    fieldset:disabled label { cursor: default; }
-    /* the labels' type: a row per setting, its name, its control, its value */
-    details { margin-top: 2px; }
-    summary { cursor: pointer; width: max-content; }
-    #type { display: grid; grid-template-columns: auto 120px 3.5em; gap: 4px 8px; align-items: center; margin-top: 6px; }
-    #type > span { color: var(--ink-2); }
-    #type output { color: var(--ink-2); font-variant-numeric: tabular-nums; }
-    #type input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); }
-    #type .choices { grid-column: 2 / -1; display: grid; grid-template-columns: auto auto; gap: 3px 12px; justify-content: start; }
-    #type .choices label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
-    #type select { font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--ink-2); border-radius: 3px; padding: 0 2px; }
+    /* the species' count, a line of context at the top (panels.css) */
+    #count { top: 14px; }
+    /* a group of the panel's rows, greyed out when it does nothing (the
+       globe's on the map) */
+    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+    fieldset + fieldset { margin-top: 10px; }
+    fieldset:disabled .control { opacity: 0.35; }
+    fieldset:disabled label, fieldset:disabled input { cursor: default; }
+    /* the UMAP layout's measures (main.js: showScore), in grey */
+    #layout-score { color: var(--ink-2); cursor: help; }
+    /* (a panel with nothing to show: none, its display as a panel's aside) */
+    .panel[hidden] { display: none; }
   </style>
 </head>
 <body>
@@ -98,74 +93,88 @@
   <canvas id="points"></canvas>
   <canvas id="labels"></canvas>
   <canvas id="names"></canvas>
-  <header>
-    <h1>WFO Landscape</h1>
-    <span id="count"></span>
-    <fieldset id="projection">
-      <legend>projected as</legend>
-      <label><input type="radio" name="projection" value="globe" checked> globe</label>
-      <label><input type="radio" name="projection" value="mercator"> Mercator</label>
-    </fieldset>
-    <fieldset id="show">
-      <legend>showing</legend>
-      <label><input type="checkbox" id="show-dots" checked> species</label>
-      <label><input type="checkbox" id="show-labels" checked> labels</label>
-      <label><input type="checkbox" id="show-elevation" checked> elevation</label>
-    </fieldset>
-    <!-- what the labels name (main.js: labelKind; cut.worker.js) -->
-    <fieldset id="label-kind">
-      <legend>naming</legend>
-      <label><input type="radio" name="label-kind" value="taxa" checked> taxa</label>
-      <label><input type="radio" name="label-kind" value="species"> species</label>
-    </fieldset>
+  <!-- the species' count, over the drawing (main.js) -->
+  <div class="context" id="count"></div>
+  <!-- the settings' panels, as the dendrogram's (panels.css; fold.js gives
+       each panel its title, data-title, folded at first with data-folded):
+       what is drawn, then how -->
+  <div class="column" id="settings">
+    <!-- the UMAP layout shown, while developing, when data/sweep/ has some
+         (main.js: layoutField; scripts/umap_sweep.sh) -->
+    <div class="panel" data-title="UMAP Layout" data-folded hidden id="layout-panel">
+      <section>
+          <div class="control list"><span class="choices" id="layout"></span></div>
+          <div class="control" id="layout-score"></div>
+      </section>
+    </div>
+    <div class="panel" data-title="Projection">
+      <section>
+          <div class="control list" id="projection"><span class="choices"><label><input type="radio" name="projection" value="globe" checked>globe</label><label><input type="radio" name="projection" value="mercator">Mercator</label></span></div>
+      </section>
+    </div>
+    <div class="panel" data-title="Visible Layers">
+      <section id="show">
+          <div class="control check"><input type="checkbox" id="show-dots" checked><label for="show-dots">species</label></div>
+          <div class="control check"><input type="checkbox" id="show-labels" checked><label for="show-labels">labels</label></div>
+          <div class="control check"><input type="checkbox" id="show-elevation" checked><label for="show-elevation">elevation</label></div>
+      </section>
+    </div>
+    <!-- what the labels name (main.js: labelKind; cut.worker.js), and what
+         their size shows (labelType.sizing) -->
+    <div class="panel" data-title="Naming">
+      <section id="naming">
+          <div class="control list" id="label-kind"><span class="choices"><label><input type="radio" name="label-kind" value="taxa" checked>taxa</label><label><input type="radio" name="label-kind" value="species">species</label></span></div>
+          <div class="control list"><label>size by</label><span class="choices"><label><input type="radio" name="sizing" value="view">in view</label><label><input type="radio" name="sizing" value="rank">rank</label><label><input type="radio" name="sizing" value="children" checked>children</label><label><input type="radio" name="sizing" value="species">species</label><label><input type="radio" name="sizing" value="synonyms">synonyms</label></span></div>
+      </section>
+    </div>
     <!-- the globe's: in perspective, its far side seen through it, its names
          lettered on it, its species foreshortened (main.js: proj,
          drawFarSide, curvedLabel, points); and its light (placeLight,
-         drawRim) -->
-    <details id="globe-panel" open>
-      <summary>globe</summary>
-      <fieldset id="globe-options" class="columns">
-        <label><input type="checkbox" id="globe-perspective" checked> perspective</label>
-        <label><input type="checkbox" id="globe-far" checked> far side</label>
-        <label><input type="checkbox" id="globe-curved" checked> curved names</label>
-        <label><input type="checkbox" id="globe-foreshorten" checked> foreshortened</label>
-        <label><input type="checkbox" id="globe-line-depth" checked> lines by depth</label>
-      </fieldset>
-      <fieldset id="globe-light" class="columns">
-        <span>light</span>
-        <label><input type="checkbox" id="light-shading" checked> shading</label>
-        <label><input type="checkbox" id="light-rim" checked> lit rim</label>
-        <label><input type="checkbox" id="light-shadow" checked> shadow</label>
-      </fieldset>
-    </details>
+         drawRim); greyed out on the map -->
+    <div class="panel" data-title="Globe" data-folded>
+      <section>
+        <fieldset id="globe-options">
+          <div class="control check"><input type="checkbox" id="globe-perspective" checked><label for="globe-perspective">perspective</label></div>
+          <div class="control check"><input type="checkbox" id="globe-far" checked><label for="globe-far">far side</label></div>
+          <div class="control check"><input type="checkbox" id="globe-curved" checked><label for="globe-curved">curved names</label></div>
+          <div class="control check"><input type="checkbox" id="globe-foreshorten" checked><label for="globe-foreshorten">foreshortened</label></div>
+          <div class="control check"><input type="checkbox" id="globe-line-depth" checked><label for="globe-line-depth">lines by depth</label></div>
+        </fieldset>
+        <fieldset id="globe-light">
+          <div class="control list"><label>light</label><span class="choices"><label><input type="checkbox" id="light-shading" checked>shading</label><label><input type="checkbox" id="light-rim" checked>lit rim</label><label><input type="checkbox" id="light-shadow" checked>shadow</label></span></div>
+        </fieldset>
+      </section>
+    </div>
+    <!-- the elevation lines (main.js: lines, makeDem, makeLevels,
+         drawContours), applied as they are changed -->
+    <div class="panel" data-title="Elevation" data-folded>
+      <section id="lines">
+          <div class="control slider"><label for="lines-smoothing">smoothing (°)</label><input type="range" id="lines-smoothing" name="smoothing" min="0.5" max="8" step="0.25" value="2"><output></output></div>
+          <div class="control slider"><label for="lines-count">lines</label><input type="range" id="lines-count" name="count" min="2" max="40" step="1" value="16"><output></output></div>
+          <div class="control slider"><label for="lines-lowest">lowest</label><input type="range" id="lines-lowest" name="lowest" min="0.05" max="3" step="0.05" value="0.5"><output></output></div>
+          <div class="control list"><label>spacing</label><span class="choices"><label><input type="radio" name="spacing" value="geometric" checked>geometric</label><label><input type="radio" name="spacing" value="even">even</label></span></div>
+          <div class="control slider"><label for="lines-index">index every</label><input type="range" id="lines-index" name="index" min="0" max="10" step="1" value="5"><output></output></div>
+          <div class="control slider"><label for="lines-width">width</label><input type="range" id="lines-width" name="width" min="0.2" max="3" step="0.1" value="0.6"><output></output></div>
+          <div class="control slider"><label for="lines-bold">index width</label><input type="range" id="lines-bold" name="bold" min="0.2" max="4" step="0.1" value="1.1"><output></output></div>
+          <div class="control slider"><label for="lines-faint">faintest</label><input type="range" id="lines-faint" name="faint" min="0" max="1" step="0.05" value="0.15"><output></output></div>
+          <div class="control slider"><label for="lines-strong">strongest</label><input type="range" id="lines-strong" name="strong" min="0" max="1" step="0.05" value="0.75"><output></output></div>
+          <div class="control slider"><label for="lines-detail">detail</label><input type="range" id="lines-detail" name="detail" min="60" max="320" step="10" value="220"><output></output></div>
+      </section>
+    </div>
     <!-- the labels' type (main.js: labelType), applied as it is changed -->
-    <details id="type-panel">
-      <summary>label type</summary>
-      <div id="type">
-        <span>font</span>
-        <select name="font">
-          <option value="sans" selected>IBM Plex Sans</option>
-          <option value="serif">IBM Plex Serif</option>
-          <option value="mono">IBM Plex Mono</option>
-        </select><span></span>
-        <span>weight</span><input type="range" name="weight" min="300" max="700" step="100" value="600"><output></output>
-        <span>smallest</span><input type="range" name="small" min="6" max="24" step="1" value="10"><output></output>
-        <span>largest</span><input type="range" name="large" min="6" max="40" step="1" value="16"><output></output>
-        <span>halo</span><input type="range" name="halo" min="0" max="8" step="0.5" value="3"><output></output>
-        <span>spacing</span><input type="range" name="gap" min="0" max="40" step="1" value="8"><output></output>
-        <span>grain</span><input type="range" name="grain" min="20" max="240" step="5" value="80"><output></output>
-        <span>italic</span><label><input type="checkbox" name="italic"> genera and below</label><span></span>
-        <span>size by</span>
-        <div class="choices">
-          <label><input type="radio" name="sizing" value="view"> in view</label>
-          <label><input type="radio" name="sizing" value="rank"> rank</label>
-          <label><input type="radio" name="sizing" value="children" checked> children</label>
-          <label><input type="radio" name="sizing" value="species"> species</label>
-          <label><input type="radio" name="sizing" value="synonyms"> synonyms</label>
-        </div>
-      </div>
-    </details>
-  </header>
+    <div class="panel" data-title="Label Type" data-folded>
+      <section id="type">
+          <div class="control list"><label>font</label><span class="choices"><label><input type="radio" name="font" value="sans" checked>IBM Plex Sans</label><label><input type="radio" name="font" value="serif">IBM Plex Serif</label><label><input type="radio" name="font" value="mono">IBM Plex Mono</label></span></div>
+          <div class="control slider"><label for="type-weight">weight</label><input type="range" id="type-weight" name="weight" min="300" max="700" step="100" value="600"><output></output></div>
+          <div class="control slider"><label for="type-small">smallest</label><input type="range" id="type-small" name="small" min="6" max="24" step="1" value="10"><output></output></div>
+          <div class="control slider"><label for="type-large">largest</label><input type="range" id="type-large" name="large" min="6" max="40" step="1" value="16"><output></output></div>
+          <div class="control slider"><label for="type-halo">halo</label><input type="range" id="type-halo" name="halo" min="0" max="8" step="0.5" value="3"><output></output></div>
+          <div class="control slider"><label for="type-gap">spacing</label><input type="range" id="type-gap" name="gap" min="0" max="40" step="1" value="8"><output></output></div>
+          <div class="control slider"><label for="type-grain">grain</label><input type="range" id="type-grain" name="grain" min="20" max="240" step="5" value="80"><output></output></div>
+          <div class="control check"><input type="checkbox" id="type-italic" name="italic"><label for="type-italic">genera in italic</label></div>
+      </section>
+    </div>
+  </div>
   <nav class="views" aria-label="visualizations">
     <a href="./" aria-current="page">Landscape</a>
     <a href="../" class="home" title="home" aria-label="home"><svg viewBox="0 0 11 11" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M1.5 5.5L5.5 1.5L9.5 5.5M2.5 4.5V9.5H8.5V4.5"/></svg></a>

@@ -11,6 +11,10 @@
 // browser never pairs a cached file with another export's. The base is
 // relative, so dist/ works at any path, such as GitHub Pages' /wfo-visualization/.
 //
+// While developing, /data/sweep/TAG.bin serves a layout of the UMAP sweep
+// (data/sweep/, from scripts/umap_sweep.sh), which the landscape shows with
+// ?umap=TAG; a build leaves them out.
+//
 // While developing, POST /settings saves the dendrogram's settings as
 // web/dendrogram/settings.json, and POST /settings/landscape the landscape's
 // as web/landscape/settings.json, which each loads at startup as its
@@ -21,7 +25,7 @@
 // endpoint, and does not save them.
 
 import { createReadStream } from "node:fs";
-import { stat, writeFile } from "node:fs/promises";
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
@@ -70,10 +74,29 @@ async function saveSettings(req, res, file) {
   res.end();
 }
 
+// /data/sweep/: the sweep's layouts, those with their .bin, as a JSON list of
+// each one's tag, parameters and quality (from its .json)
+async function listSweep(res) {
+  const dir = DATA + "sweep/", list = [];
+  let files = [];
+  try { files = (await readdir(dir)).sort(); } catch { /* no sweep yet */ }
+  for (const f of files) {
+    if (!f.endsWith(".json") || !files.includes(f.replace(/\.json$/, ".bin"))) continue;
+    try {
+      const { tag, params, quality } = JSON.parse(await readFile(dir + f, "utf8"));
+      list.push({ tag, params, quality });
+    } catch { /* half written */ }
+  }
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-cache");
+  res.end(JSON.stringify(list));
+}
+
 // /data/web_… from data/, served as is (the .gz too: the page unzips it itself)
 async function serveData(req, res, next) {
   const name = new URL(req.url, "http://localhost").pathname.slice(1);
-  if (!/^web_[\w.]+$/.test(name)) return next();
+  if (name === "sweep/") return listSweep(res);
+  if (!/^(web_[\w.]+|sweep\/[\w.-]+\.bin)$/.test(name)) return next();
   let info;
   try { info = await stat(DATA + name); } catch { return next(); }
   res.setHeader("Content-Type", name.endsWith(".json") ? "application/json" : "application/octet-stream");

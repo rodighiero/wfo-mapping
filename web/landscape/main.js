@@ -17,6 +17,13 @@
 
 import { data, names, loadData, loadNames } from "../data.js";
 import { createGlyphs } from "./glyphs.js";
+import { folding } from "../fold.js";
+
+// The settings' panels (index.html), each folding to its title, as the
+// dendrogram's; folded at first those with data-folded, unless this browser
+// kept them otherwise.
+const foldable = folding("landscape:folds");
+for (const el of document.querySelectorAll("#settings > .panel")) foldable(el, el.dataset.title, "folded" in el.dataset);
 
 await loadData();
 const { inf, parent, level } = data;
@@ -26,11 +33,18 @@ const SPECIES = inf.ranks.indexOf("species");
 const species = [];
 for (let i = 0; i < inf.count; i++) if (level[i] === SPECIES) species.push(i);
 const umapRows = Uint32Array.from(species);
-const umapXY = await fetch(new URL("../../data/web_landscape.bin", import.meta.url))
+// ?umap=TAG (or the layout menu): a layout of the UMAP sweep instead
+// (data/sweep/TAG.bin, served while developing; see scripts/umap_sweep.sh)
+const LAYOUT = new URL("../../data/web_landscape.bin", import.meta.url), TITLE = document.title;
+const fetchLayout = (tag) => fetch(tag ? `/data/sweep/${encodeURIComponent(tag)}.bin` : LAYOUT)
   .then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
   .then((buf) => (buf && buf.byteLength === umapRows.length * 8 ? new Float32Array(buf) : null));
+let layoutTag = new URLSearchParams(location.search).get("umap") ?? "";
+const umapXY = await fetchLayout(layoutTag);
+document.title = layoutTag ? `${layoutTag} · ${TITLE}` : TITLE;
 if (!umapXY) {
-  const message = "data/web_landscape.bin is missing or from another export: run data/landscape_umap.py";
+  const message = layoutTag ? `data/sweep/${layoutTag}.bin is missing or from another export: run scripts/umap_sweep.sh --pull`
+    : "data/web_landscape.bin is missing or from another export: run data/landscape_umap.py";
   document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
   throw new Error(message);
 }
@@ -53,27 +67,49 @@ const n = umapRows.length, ux = new Float32Array(n), uy = new Float32Array(n), u
 // behind the globe, seen through it, and where on the screen (CSS pixels),
 // for the MDL cut and the labels
 const inView = new Uint8Array(n), inBack = new Uint8Array(n), sx = new Float32Array(n), sy = new Float32Array(n);
-for (let k = 0; k < n; k++) {
-  const lon = umapXY[2 * k], lat = umapXY[2 * k + 1];
-  ux[k] = Math.cos(lat) * Math.cos(lon); uy[k] = Math.cos(lat) * Math.sin(lon); uz[k] = Math.sin(lat);
+// (from a layout's longitudes and latitudes, again when the layout menu changes it)
+function placeSpecies(xy) {
+  for (let k = 0; k < n; k++) {
+    const lon = xy[2 * k], lat = xy[2 * k + 1];
+    ux[k] = Math.cos(lat) * Math.cos(lon); uy[k] = Math.cos(lat) * Math.sin(lon); uz[k] = Math.sin(lat);
+  }
 }
+placeSpecies(umapXY);
 
 // The elevation: the species' density on the sphere, as Sewall Wright's
 // landscapes rise where the forms are many: each species a Gaussian bump of
-// DEM_SIGMA (an angle) about it, summed on a grid of DEM_CELL (longitude by
+// lines.smoothing (an angle, in degrees) about it, summed on a grid of DEM_CELL (longitude by
 // latitude). Separable: first along each parallel, the bump as wide in
 // longitude as the parallel is short (round the antimeridian; near the poles
 // the whole parallel), then along the meridians (none past the poles). No
 // share of a cell's area enters, so the small cells near the poles make no
-// false peaks. Its lines (LEVELS) rise geometrically from LOWEST × the
-// median elevation, by area, to the highest, every INDEX-th an index line.
-const DEM_CELL = Math.PI / 360, DEM_SIGMA = 2 * Math.PI / 180, LEVELS = 16, INDEX = 5;
-// the lowest line, as a share of the median elevation (lower, wider hills
-// that run into each other)
-const LOWEST = 0.5;
+// false peaks. Its lines (lines.count of them) rise geometrically, or
+// evenly (lines.spacing), from lines.lowest × the median elevation, by area
+// (lower, wider hills that run into each other), to the highest, every
+// lines.index-th an index line (none at 0). Those and how the lines are drawn
+// (see drawContours) are the elevation panel's (index.html: #lines), read
+// into `lines` as they change: the elevation made again when the smoothing
+// changes, the levels when their count, lowest or spacing does.
+const DEM_CELL = Math.PI / 360;
+// (a panel's inputs read into `into`: a number, a checkbox's state, a
+// select's or a checked radio's value; each value shown in its <output>)
+function readInputs(inputs, into) {
+  for (const el of inputs) {
+    if (el.type === "radio") { if (el.checked) into[el.name] = el.value; continue; }
+    into[el.name] = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : Number(el.value);
+    if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.value = el.value;
+  }
+}
+const linesField = document.getElementById("lines"), linesInputs = [...linesField.querySelectorAll("[name]")];
+const lines = {};
+const readLines = () => readInputs(linesInputs, lines);
+readLines();
+let demSmoothing;   // the smoothing the elevation was last made with
 const DEM_LON = 720, DEM_LAT = 360;
 const cosLat = (j) => Math.cos((j + 0.5) * DEM_CELL - Math.PI / 2);
-const dem = (() => {
+const makeDem = () => {
+  demSmoothing = lines.smoothing;
+  const sigma = lines.smoothing * Math.PI / 180;
   const count = new Float64Array(DEM_LON * DEM_LAT);
   for (let k = 0; k < n; k++) {
     const i = Math.min(DEM_LON - 1, Math.floor((Math.atan2(uy[k], ux[k]) + Math.PI) / DEM_CELL));
@@ -87,7 +123,7 @@ const dem = (() => {
   };
   const along = new Float64Array(DEM_LON * DEM_LAT);
   for (let j = 0; j < DEM_LAT; j++) {
-    const w = bump(DEM_SIGMA / DEM_CELL / Math.max(1e-3, cosLat(j)), (DEM_LON - 1) / 2 | 0), r = (w.length - 1) / 2;
+    const w = bump(sigma / DEM_CELL / Math.max(1e-3, cosLat(j)), (DEM_LON - 1) / 2 | 0), r = (w.length - 1) / 2;
     const row = j * DEM_LON;
     for (let i = 0; i < DEM_LON; i++) {
       const c = count[row + i];
@@ -95,7 +131,7 @@ const dem = (() => {
       for (let t = -r; t <= r; t++) along[row + ((i + t) % DEM_LON + DEM_LON) % DEM_LON] += c * w[t + r];
     }
   }
-  const out = new Float32Array(DEM_LON * DEM_LAT), w = bump(DEM_SIGMA / DEM_CELL, DEM_LAT), r = (w.length - 1) / 2;
+  const out = new Float32Array(DEM_LON * DEM_LAT), w = bump(sigma / DEM_CELL, DEM_LAT), r = (w.length - 1) / 2;
   for (let j = 0; j < DEM_LAT; j++) for (let t = -r; t <= r; t++) {
     const jj = j + t;
     if (jj < 0 || jj >= DEM_LAT) continue;
@@ -103,23 +139,34 @@ const dem = (() => {
     for (let i = 0; i < DEM_LON; i++) out[j * DEM_LON + i] += wt * along[jj * DEM_LON + i];
   }
   return out;
-})();
-const levels = (() => {
+};
+const makeLevels = () => {
   const order = Array.from(dem.keys()).sort((a, b) => dem[a] - dem[b]);
   const area = (c) => cosLat(Math.floor(c / DEM_LON));
   let total = 0, half = 0, median = 0;
   for (const c of order) total += area(c);
   for (const c of order) if ((half += area(c)) >= total / 2) { median = dem[c]; break; }
-  const top = dem[order[order.length - 1]], low = Math.max(LOWEST * median, top * 1e-3);
-  return Array.from({ length: LEVELS }, (_, t) => low * (top / low) ** (t / LEVELS));
-})();
-// (the elevation at a point of the sphere, bilinear between the cells' centres)
+  const top = dem[order[order.length - 1]], low = Math.min(top * 0.99, Math.max(lines.lowest * median, top * 1e-3));
+  const steps = lines.count, even = lines.spacing === "even";
+  return Array.from({ length: steps }, (_, t) => (even ? low + (top - low) * (t / steps) : low * (top / low) ** (t / steps)));
+};
+let dem = makeDem(), levels = makeLevels();
+// (the elevation at a point of the sphere, bicubic between the cells'
+// centres, Catmull-Rom on the 4 × 4 round it: smooth across the cells'
+// sides, so that the lines do not bend at each, as bilinear ones do when
+// zoomed in; round the antimeridian, held at the poles' rows)
+const catmullRom = (p0, p1, p2, p3, t) =>
+  p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
 function elevation(px, py, pz) {
   const x = (Math.atan2(py, px) + Math.PI) / DEM_CELL - 0.5;
   const y = Math.max(0, Math.min(DEM_LAT - 1.001, (Math.asin(Math.max(-1, Math.min(1, pz))) + Math.PI / 2) / DEM_CELL - 0.5));
   const i0 = Math.floor(x), j0 = Math.floor(y), fx = x - i0, fy = y - j0;
-  const a = (i0 % DEM_LON + DEM_LON) % DEM_LON, b = (a + 1) % DEM_LON, r0 = j0 * DEM_LON, r1 = r0 + DEM_LON;
-  return (dem[r0 + a] * (1 - fx) + dem[r0 + b] * fx) * (1 - fy) + (dem[r1 + a] * (1 - fx) + dem[r1 + b] * fx) * fy;
+  const c0 = ((i0 - 1) % DEM_LON + DEM_LON) % DEM_LON, c1 = (c0 + 1) % DEM_LON, c2 = (c0 + 2) % DEM_LON, c3 = (c0 + 3) % DEM_LON;
+  const row = (j) => {
+    const r = Math.max(0, Math.min(DEM_LAT - 1, j)) * DEM_LON;
+    return catmullRom(dem[r + c0], dem[r + c1], dem[r + c2], dem[r + c3], fx);
+  };
+  return catmullRom(row(j0 - 1), row(j0), row(j0 + 1), row(j0 + 2), fy);
 }
 // The projections, each defined once, for the species, their labels, the
 // frame and the pointer alike (a new one needs only an entry here):
@@ -266,15 +313,11 @@ const FONTS = {
   mono: '"IBM Plex Mono", ui-monospace, monospace',
 };
 const GENUS = inf.ranks.indexOf("genus");
-const typeField = document.getElementById("type"), typeInputs = [...typeField.querySelectorAll("[name]")];
+// (its panel's, and what the size shows, in the naming's)
+const typeField = document.getElementById("type"), sizeField = document.getElementById("naming");
+const typeInputs = [...document.querySelectorAll("#type [name], #naming [name]")];
 const labelType = {};
-function readType() {
-  for (const el of typeInputs) {
-    if (el.type === "radio") { if (el.checked) labelType[el.name] = el.value; continue; }
-    labelType[el.name] = el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : Number(el.value);
-    if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.value = el.value;
-  }
-}
+const readType = () => readInputs(typeInputs, labelType);
 // a name's face: its family, weight and style (see glyphs.js)
 const labelFace = (italic) => ({
   family: FONTS[labelType.font] ?? FONTS.sans, weight: String(labelType.weight), style: italic ? "italic" : "normal",
@@ -299,7 +342,8 @@ function loadType() {
 // BACK_NAME. Their letters go into `batch`, for glyphs.js to draw. Returns
 // whether any is still fading.
 const BACK_NAME = 0.6, FADE = 300;
-const panel = document.querySelector("header"), menu = document.querySelector("nav.views");
+// (what the names keep clear of: the panels shown, the menu, the count)
+const overlays = [...document.querySelectorAll("#settings > .panel, nav.views, #count")];
 const widths = new Map();   // each name's letters' advances, and their sum, at each face and size
 function lettersOf(face, size, text) {
   const id = `${face.style}|${face.weight}|${face.family}|${size}|${text}`;
@@ -336,9 +380,9 @@ function drawLabels(f, list, side, placed, batch, dt) {
   const state = shown[side];
   if (!names) return false;
   const p = proj(), g = labelType.gap, fade = side < 0 ? BACK_NAME : 1, step = dt / FADE;
-  for (const el of [panel, menu]) {
-    const b = el?.getBoundingClientRect();
-    if (b) placed.push([b.left - g, b.top - g, b.right + g, b.bottom + g]);
+  for (const el of overlays) {
+    const b = el.getBoundingClientRect();
+    if (b.width) placed.push([b.left - g, b.top - g, b.right + g, b.bottom + g]);
   }
   // (whether a label w × h centred at (x, y) lies inside the frame)
   const fits = (x, y, w, h) => [-1, 1].every((sxn) => [-1, 1].every((syn) =>
@@ -629,11 +673,15 @@ function hairline(c, width, alpha) {
   c.globalAlpha = Math.min(1, alpha * Math.min(1, px));
 }
 // The elevation lines in view: the elevation sampled on a grid over the
-// frame, every few pixels (at most CONTOUR_GRID a side), each node taken back
+// frame, every few pixels (at most lines.detail a side), each node taken back
 // to the sphere through the projection's invert (none off the map), then
 // marching squares at each level, the lines interpolated along the cells'
-// sides, a saddle settled by the cell's mean; one path per level, clipped to
-// the frame, fainter the lower, every INDEX-th a little heavier; into `c`,
+// sides, a saddle settled by the cell's mean; the cells' pieces joined, by
+// the sides they share, into lines, each drawn as a smooth curve through
+// their crossings (see smoothLine), so that a small ring round a
+// peak, a few cells across, reads round, not as a polygon; one path per level, clipped to
+// the frame, from lines.faint at the lowest to lines.strong at the highest,
+// lines.width wide, every lines.index-th lines.bold wide; into `c`,
 // of the near side, or (side −1) of the far one, fainter (BACK_LINES). On
 // the globe, by depth (when so checked), as Giant Shoulders shades its
 // grid: each cell's pieces in one of DEPTH_BANDS by how squarely the surface
@@ -641,52 +689,173 @@ function hairline(c, width, alpha) {
 // from the outline to the centre; LINES_BACK, behind, from the outline to
 // the far side's centre), so that the lines read as lying on a ball.
 // While the view moves (a drag, a glide, the wheel, within MOVING ms), on a
-// coarser grid (CONTOUR_GRID_MOVING), drawn again in full once it settles
-// (the cut that follows redraws it).
-const CONTOUR_GRID = 160, CONTOUR_GRID_MOVING = 90, MOVING = 200, BACK_LINES = 0.5, DEPTH_BANDS = 6;
+// coarser grid (at most CONTOUR_GRID_MOVING), drawn again in full once it settles
+// (MOVING ms after it last moved: see moved).
+const CONTOUR_GRID_MOVING = 90, MOVING = 200, BACK_LINES = 0.5, DEPTH_BANDS = 6;
 let lastMove = -Infinity;
-const moved = () => { lastMove = performance.now(); };
+let settle = 0;
+const moved = () => {
+  lastMove = performance.now();
+  clearTimeout(settle);
+  settle = setTimeout(redraw, MOVING + 20);
+};
 const LINES_FRONT = { alpha: [0.45, 1], size: [0.6, 1.2] }, LINES_BACK = { alpha: [0.9, 0.7], size: [0.6, 0.5] };
-function drawContours(f, c, side) {
-  const grid = performance.now() - lastMove < MOVING ? CONTOUR_GRID_MOVING : CONTOUR_GRID;
-  const p = proj(), step = Math.max(3, (2 * f.frame) / grid);
-  const banded = projection.value === "globe" && globeLineDepth.checked, bands = banded ? DEPTH_BANDS : 1;
-  const nx = Math.ceil((2 * f.frame) / step) + 1, x0 = f.cx - f.frame, y0 = f.cy - f.frame;
-  const v = new Float32Array(nx * nx), z = new Float32Array(nx * nx), s = [0, 0, 0], t = [0, 0, 0];
-  for (let j = 0; j < nx; j++) for (let i = 0; i < nx; i++) {
+// (a line through `pts`, x, y, … in pixels, into `path`: a centripetal
+// Catmull-Rom spline through every point, as cubic Béziers, which keeps to
+// the crossings, rounds a ring of a few of them, and neither loops nor
+// overshoots where they bunch, as they do at the cells' corners; points
+// closer than half a pixel to the one before dropped. A ring closed.)
+function smoothLine(path, pts, ring) {
+  const x = [], y = [];
+  for (let k = 0; k < pts.length; k += 2) {
+    const n = x.length;
+    if (n && Math.hypot(pts[k] - x[n - 1], pts[k + 1] - y[n - 1]) < 0.5) continue;
+    x.push(pts[k]); y.push(pts[k + 1]);
+  }
+  if (ring) while (x.length > 2 && Math.hypot(x[0] - x[x.length - 1], y[0] - y[y.length - 1]) < 0.5) { x.pop(); y.pop(); }
+  const m = x.length;
+  if (m < 2) return;
+  path.moveTo(x[0], y[0]);
+  if (m < 3) { path.lineTo(x[1], y[1]); return; }
+  // (the point k, round a ring, held at an end of a line)
+  const at = (k) => (ring ? ((k % m) + m) % m : Math.max(0, Math.min(m - 1, k)));
+  const last = ring ? m : m - 1;
+  for (let k = 0; k < last; k++) {
+    const i0 = at(k - 1), i1 = at(k), i2 = at(k + 1), i3 = at(k + 2);
+    const d1 = Math.sqrt(Math.hypot(x[i1] - x[i0], y[i1] - y[i0])), d2 = Math.sqrt(Math.hypot(x[i2] - x[i1], y[i2] - y[i1]));
+    const d3 = Math.sqrt(Math.hypot(x[i3] - x[i2], y[i3] - y[i2]));
+    let c1x = x[i1], c1y = y[i1], c2x = x[i2], c2y = y[i2];
+    if (d1 > 1e-6) {
+      const a = 2 * d1 * d1 + 3 * d1 * d2 + d2 * d2, b = 3 * d1 * (d1 + d2);
+      c1x = (d1 * d1 * x[i2] - d2 * d2 * x[i0] + a * x[i1]) / b;
+      c1y = (d1 * d1 * y[i2] - d2 * d2 * y[i0] + a * y[i1]) / b;
+    }
+    if (d3 > 1e-6) {
+      const a = 2 * d3 * d3 + 3 * d3 * d2 + d2 * d2, b = 3 * d3 * (d3 + d2);
+      c2x = (d3 * d3 * x[i1] - d2 * d2 * x[i3] + a * x[i2]) / b;
+      c2y = (d3 * d3 * y[i1] - d2 * d2 * y[i3] + a * y[i2]) / b;
+    }
+    path.bezierCurveTo(c1x, c1y, c2x, c2y, x[i2], y[i2]);
+  }
+  if (ring) path.closePath();
+}
+// (the elevation and the depth on a grid of nx × ny nodes `step` px apart
+// from (x0, y0) on the screen, NaN off the map)
+function sampleGrid(f, p, side, x0, y0, step, nx, ny) {
+  const v = new Float32Array(nx * ny), z = new Float32Array(nx * ny), s = [0, 0, 0], t = [0, 0, 0];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const X = (x0 + i * step - f.cx) / f.r, Y = (y0 + j * step - f.cy) / f.r;
     if (!p.invert(X, Y, s, side)) { v[j * nx + i] = NaN; continue; }
     z[j * nx + i] = p.depth(s[0]);
     unturn(f, s[0], s[1], s[2], t);
     v[j * nx + i] = elevation(t[0], t[1], t[2]);
   }
-  const paths = levels.map(() => Array.from({ length: bands }, () => new Path2D()));
-  for (let l = 0; l < levels.length; l++) {
-    const lev = levels[l];
-    for (let j = 0; j < nx - 1; j++) for (let i = 0; i < nx - 1; i++) {
-      const a = j * nx + i, b = a + nx;
-      const tl = v[a], tr = v[a + 1], bl = v[b], br = v[b + 1];
-      const c = (tl >= lev ? 8 : 0) | (tr >= lev ? 4 : 0) | (br >= lev ? 2 : 0) | (bl >= lev ? 1 : 0);
-      if (c === 0 || c === 15 || Number.isNaN(tl + tr + bl + br)) continue;
-      const path = paths[l][banded ? Math.min(bands - 1, Math.floor(((z[a] + z[a + 1] + z[b] + z[b + 1]) / 4) * bands)) : 0];
-      const x = x0 + i * step, y = y0 + j * step;
-      // the crossings on each side: top, right, bottom, left
-      const top = () => [x + step * (lev - tl) / (tr - tl), y];
-      const right = () => [x + step, y + step * (lev - tr) / (br - tr)];
-      const bottom = () => [x + step * (lev - bl) / (br - bl), y + step];
-      const left = () => [x, y + step * (lev - tl) / (bl - tl)];
-      const seg = (a, b) => { const [ax, ay] = a(), [bx, by] = b(); path.moveTo(ax, ay); path.lineTo(bx, by); };
-      const high = (tl + tr + bl + br) / 4 >= lev;
-      switch (c) {
-        case 1: case 14: seg(left, bottom); break;
-        case 2: case 13: seg(bottom, right); break;
-        case 3: case 12: seg(left, right); break;
-        case 4: case 11: seg(top, right); break;
-        case 6: case 9: seg(top, bottom); break;
-        case 7: case 8: seg(left, top); break;
-        case 5: if (high) { seg(left, top); seg(bottom, right); } else { seg(left, bottom); seg(top, right); } break;
-        case 10: if (high) { seg(top, right); seg(left, bottom); } else { seg(left, top); seg(bottom, right); } break;
+  return { v, z };
+}
+// (the lines at elevation `lev` on such a grid: marching squares, the cells'
+// pieces joined into lines by the sides they share; each { pts: x, y, …,
+// ring, band, and its box: x0, y0, x1, y1 })
+function traceLevel(g, x0, y0, step, nx, ny, lev, bands) {
+  const { v, z } = g;
+  // each piece's two ends, by the cell side each is on (2 × node: the side
+  // to the right of the node, 2 × node + 1: the one below it), and its band
+  const at1 = new Int32Array(2 * nx * ny).fill(-1), at2 = new Int32Array(2 * nx * ny).fill(-1);
+  const ends = [], xy = [], bandOf = [];
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i, b = a + nx;
+    const tl = v[a], tr = v[a + 1], bl = v[b], br = v[b + 1];
+    const c = (tl >= lev ? 8 : 0) | (tr >= lev ? 4 : 0) | (br >= lev ? 2 : 0) | (bl >= lev ? 1 : 0);
+    if (c === 0 || c === 15 || Number.isNaN(tl + tr + bl + br)) continue;
+    const band = bands > 1 ? Math.min(bands - 1, Math.floor(((z[a] + z[a + 1] + z[b] + z[b + 1]) / 4) * bands)) : 0;
+    const x = x0 + i * step, y = y0 + j * step;
+    // the crossings on each side: top, right, bottom, left, each [side, x, y]
+    const top = () => [2 * a, x + step * (lev - tl) / (tr - tl), y];
+    const right = () => [2 * (a + 1) + 1, x + step, y + step * (lev - tr) / (br - tr)];
+    const bottom = () => [2 * b, x + step * (lev - bl) / (br - bl), y + step];
+    const left = () => [2 * a + 1, x, y + step * (lev - tl) / (bl - tl)];
+    const seg = (p, q) => {
+      const [ea, ax, ay] = p(), [eb, bx, by] = q(), k = bandOf.length;
+      ends.push(ea, eb); xy.push(ax, ay, bx, by); bandOf.push(band);
+      if (at1[ea] < 0) at1[ea] = k; else at2[ea] = k;
+      if (at1[eb] < 0) at1[eb] = k; else at2[eb] = k;
+    };
+    const high = (tl + tr + bl + br) / 4 >= lev;
+    switch (c) {
+      case 1: case 14: seg(left, bottom); break;
+      case 2: case 13: seg(bottom, right); break;
+      case 3: case 12: seg(left, right); break;
+      case 4: case 11: seg(top, right); break;
+      case 6: case 9: seg(top, bottom); break;
+      case 7: case 8: seg(left, top); break;
+      case 5: if (high) { seg(left, top); seg(bottom, right); } else { seg(left, bottom); seg(top, right); } break;
+      case 10: if (high) { seg(top, right); seg(left, bottom); } else { seg(left, top); seg(bottom, right); } break;
+    }
+  }
+  // from each piece not yet taken, onwards through the side it ends on to
+  // the piece across it (in the same band), and back from its start
+  // likewise; a line that comes back to its start is a ring
+  const out = [], taken = new Uint8Array(bandOf.length);
+  const across = (k, e) => { const o = at1[e] === k ? at2[e] : at1[e]; return o >= 0 && !taken[o] && bandOf[o] === bandOf[k] ? o : -1; };
+  for (let k0 = 0; k0 < bandOf.length; k0++) {
+    if (taken[k0]) continue;
+    taken[k0] = 1;
+    const fwd = [xy[4 * k0], xy[4 * k0 + 1], xy[4 * k0 + 2], xy[4 * k0 + 3]], back = [];
+    let ring = false;
+    for (let k = k0, e = ends[2 * k0 + 1]; ;) {
+      const o = across(k, e);
+      if (o < 0) { ring = k !== k0 && e === ends[2 * k0]; break; }
+      taken[o] = 1;
+      const far = ends[2 * o] === e ? 1 : 0;   // (its other end)
+      fwd.push(xy[4 * o + 2 * far], xy[4 * o + 2 * far + 1]);
+      e = ends[2 * o + far]; k = o;
+    }
+    if (!ring) {
+      for (let k = k0, e = ends[2 * k0]; ;) {
+        const o = across(k, e);
+        if (o < 0) break;
+        taken[o] = 1;
+        const far = ends[2 * o] === e ? 1 : 0;
+        back.push(xy[4 * o + 2 * far + 1], xy[4 * o + 2 * far]);   // (y, x: reversed below)
+        e = ends[2 * o + far]; k = o;
       }
+    }
+    const pts = back.length ? [...back.reverse(), ...fwd] : fwd;
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (let q = 0; q < pts.length; q += 2) {
+      bx0 = Math.min(bx0, pts[q]); bx1 = Math.max(bx1, pts[q]); by0 = Math.min(by0, pts[q + 1]); by1 = Math.max(by1, pts[q + 1]);
+    }
+    out.push({ pts, ring, band: bandOf[k0], x0: bx0, y0: by0, x1: bx1, y1: by1 });
+  }
+  return out;
+}
+// A ring at most REFINE_CELLS of the grid across (round a summit) traced
+// again on a grid REFINE times finer over its box and a cell round it, so
+// that it reads round whatever the detail; while the view is still, at most
+// REFINE_MAX a drawing.
+const REFINE_CELLS = 8, REFINE = 4, REFINE_MAX = 600;
+function drawContours(f, c, side) {
+  const moving = performance.now() - lastMove < MOVING;
+  const grid = moving ? Math.min(CONTOUR_GRID_MOVING, lines.detail) : lines.detail;
+  const p = proj(), step = Math.max(3, (2 * f.frame) / grid);
+  const banded = projection.value === "globe" && globeLineDepth.checked, bands = banded ? DEPTH_BANDS : 1;
+  const nx = Math.ceil((2 * f.frame) / step) + 1, x0 = f.cx - f.frame, y0 = f.cy - f.frame;
+  const g = sampleGrid(f, p, side, x0, y0, step, nx, nx);
+  const paths = levels.map(() => Array.from({ length: bands }, () => new Path2D()));
+  let refined = 0;
+  for (let l = 0; l < levels.length; l++) {
+    for (const line of traceLevel(g, x0, y0, step, nx, nx, levels[l], bands)) {
+      const small = line.ring && Math.max(line.x1 - line.x0, line.y1 - line.y0) < REFINE_CELLS * step;
+      if (small && !moving && refined < REFINE_MAX) {
+        refined++;
+        const fine = step / REFINE, sx = line.x0 - step, sy = line.y0 - step;
+        const mx = Math.ceil((line.x1 - line.x0 + 2 * step) / fine) + 1, my = Math.ceil((line.y1 - line.y0 + 2 * step) / fine) + 1;
+        const again = traceLevel(sampleGrid(f, p, side, sx, sy, fine, mx, my), sx, sy, fine, mx, my, levels[l], bands);
+        if (again.length && again.every((r) => r.ring)) {
+          for (const r of again) smoothLine(paths[l][r.band], r.pts, true);
+          continue;
+        }
+      }
+      smoothLine(paths[l][line.band], line.pts, line.ring);
     }
   }
   c.save();
@@ -694,12 +863,13 @@ function drawContours(f, c, side) {
   p.outline(c, f.cx, f.cy, f.frame);
   c.clip();
   c.strokeStyle = getComputedStyle(document.body).getPropertyValue("--ink");
+  c.lineJoin = c.lineCap = "round";
   // fainter low, stronger high: the valleys whisper, the summits speak
   const range = side < 0 ? LINES_BACK : LINES_FRONT, cue = ([lo, hi], d) => lo + (hi - lo) * d;
   paths.forEach((byBand, l) => {
-    const index = (l + 1) % INDEX === 0, height = l / (levels.length - 1);
-    const alpha = Math.min(1, 0.15 + 0.6 * height + (index ? 0.15 : 0)) * (side < 0 ? BACK_LINES : 1);
-    const width = index ? 1.1 : 0.6;
+    const index = lines.index > 0 && (l + 1) % lines.index === 0, height = l / Math.max(1, levels.length - 1);
+    const alpha = Math.min(1, lines.faint + (lines.strong - lines.faint) * height + (index ? 0.15 : 0)) * (side < 0 ? BACK_LINES : 1);
+    const width = index ? lines.bold : lines.width;
     byBand.forEach((path, band) => {
       const d = (band + 0.5) / bands;
       hairline(c, width * (banded ? cue(range.size, d) : 1), alpha * (banded ? cue(range.alpha, d) : 1));
@@ -863,6 +1033,8 @@ function drawRim(f) {
 const cutter = new Worker(new URL("./cut.worker.js", import.meta.url), { type: "module" });
 cutter.postMessage({ type: "tree", count: inf.count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms: data.n_synonyms });
 let cutView = "", cutting = false, cutId = 0;
+// (cuts asked for before this one were made of another layout: dropped)
+let cutFrom = 0;
 const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePerspective.checked, farOn(),
   innerWidth, innerHeight, labelType.grain, labelKind.value].join();
 // (a side's species in view, and where, as copies the worker can keep)
@@ -882,6 +1054,7 @@ function recut(force = false) {
 }
 cutter.onmessage = ({ data }) => {
   cutting = false;
+  if (data.id < cutFrom) { redraw(); return; }   // (the drawing asks for the next)
   labels = data.labels;
   backLabels = farOn() ? data.backLabels : null;
   redraw();
@@ -1016,8 +1189,8 @@ const greyGlobe = () => { globeField.disabled = lightField.disabled = projection
 projectionField.addEventListener("change", greyGlobe);
 globeField.addEventListener("change", (e) => ([globePerspective, globeFar].includes(e.target) ? recutNow() : redraw()));
 lightField.addEventListener("change", redraw);
-// The projection, the checkboxes, the labels' type and whether its panel and
-// the globe's are open: their defaults from settings.json, which the dev
+// The projection, the checkboxes, the labels' type and the elevation's
+// settings: their defaults from settings.json, which the dev
 // server writes as they change (vite.config.js: POST /settings/landscape),
 // so that they are kept with the page and published with it; over them,
 // what this browser kept (localStorage, "landscape:settings"), for a
@@ -1026,30 +1199,32 @@ const SETTINGS = "landscape:settings", boxes = { dots: showDots, labels: showLab
   perspective: globePerspective, farSide: globeFar, curved: globeCurved, foreshortened: globeForeshorten,
   lineDepth: globeLineDepth,
   shading: lightShading, rim: lightRim, shadow: lightShadow };
-const typePanel = document.getElementById("type-panel"), globePanel = document.getElementById("globe-panel");
-const saved = await fetch(new URL("settings.json", import.meta.url)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-try {
-  let own = {};
-  try { own = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}"); } catch { /* no storage */ }
-  const kept = { ...saved, ...own, type: { ...saved.type, ...own.type } };
-  const radio = projectionField.querySelector(`input[value="${kept.projection}"]`);
-  if (radio) radio.checked = true;
-  const kind = kindField.querySelector(`input[value="${kept.kind}"]`);
-  if (kind) kind.checked = true;
-  for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
-  for (const el of typeInputs) {
-    const v = kept.type?.[el.name];
+// (a panel's inputs set from kept values, those it has)
+function restoreInputs(inputs, values) {
+  for (const el of inputs) {
+    const v = values?.[el.name];
     if (v === undefined) continue;
     if (el.type === "checkbox") el.checked = Boolean(v);
     else if (el.type === "radio") el.checked = el.value === v;
     else if (el.tagName !== "SELECT" || [...el.options].some((o) => o.value === v)) el.value = v;
   }
-  if (typeof kept.typeOpen === "boolean") typePanel.open = kept.typeOpen;
-  if (typeof kept.globeOpen === "boolean") globePanel.open = kept.globeOpen;
+}
+const saved = await fetch(new URL("settings.json", import.meta.url)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+try {
+  let own = {};
+  try { own = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}"); } catch { /* no storage */ }
+  const kept = { ...saved, ...own, type: { ...saved.type, ...own.type }, lines: { ...saved.lines, ...own.lines } };
+  const radio = projectionField.querySelector(`input[value="${kept.projection}"]`);
+  if (radio) radio.checked = true;
+  const kind = kindField.querySelector(`input[value="${kept.kind}"]`);
+  if (kind) kind.checked = true;
+  for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
+  restoreInputs(typeInputs, kept.type);
+  restoreInputs(linesInputs, kept.lines);
 } catch { /* nothing kept, or no storage */ }
 let saving = 0;
 const keepSettings = () => {
-  const kept = { projection: projection.value, kind: labelKind.value, type: { ...labelType }, typeOpen: typePanel.open, globeOpen: globePanel.open };
+  const kept = { projection: projection.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines } };
   for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
   try { localStorage.setItem(SETTINGS, JSON.stringify(kept)); } catch { /* no storage */ }
   // to settings.json, once the panel has stood still a moment (a slider
@@ -1061,19 +1236,33 @@ const keepSettings = () => {
 projectionField.addEventListener("change", keepSettings);
 kindField.addEventListener("change", keepSettings);
 document.getElementById("show").addEventListener("change", keepSettings);
-typePanel.addEventListener("toggle", keepSettings);
-globePanel.addEventListener("toggle", keepSettings);
 globeField.addEventListener("change", keepSettings);
 lightField.addEventListener("change", keepSettings);
 greyGlobe();
 readType();
+// the elevation as kept (made again only if its smoothing is not the default's)
+readLines();
+if (lines.smoothing !== demSmoothing) dem = makeDem();
+levels = makeLevels();
+// a change of the elevation's settings drawn at once (once a frame at most)
+let relevel = 0;
+linesField.addEventListener("input", () => {
+  readLines();
+  keepSettings();
+  cancelAnimationFrame(relevel);
+  relevel = requestAnimationFrame(() => {
+    if (lines.smoothing !== demSmoothing) dem = makeDem();
+    levels = makeLevels();
+    redraw();
+  });
+});
 loadType();
 // (what this browser has, written to settings.json at once)
 keepSettings();
 // a change of type drawn at once; of the font, once it is fetched; of the
 // grain, the cut made again (once a frame at most)
 let regrain = 0;
-typeField.addEventListener("input", (e) => {
+const onType = (e) => {
   readType();
   typeVersion++;
   keepSettings();
@@ -1082,6 +1271,62 @@ typeField.addEventListener("input", (e) => {
     cancelAnimationFrame(regrain);
     regrain = requestAnimationFrame(() => recut(true));
   } else redraw();
+};
+typeField.addEventListener("input", onType);
+sizeField.addEventListener("input", (e) => { if (e.target.name === "sizing") onType(e); });
+// The layout menu, while developing, when the UMAP sweep has left layouts in
+// data/sweep/ (scripts/umap_sweep.sh; the dev server lists them at
+// /data/sweep/): each its tag, and under the menu how well it keeps the
+// taxonomy (data/landscape_umap.py: quality), its parameters in a tooltip.
+// Choosing one puts the species, the elevation and the cut where it has them,
+// the view as it is, and the URL's ?umap= with it.
+const layoutPanel = document.getElementById("layout-panel"), layoutField = document.getElementById("layout");
+const layoutChosen = () => layoutField.querySelector("input:checked")?.value ?? "";
+const layoutScore = document.getElementById("layout-score");
+let sweep = [], layoutLoad = 0;
+const share = (v) => `${Math.round(v * 100)}%`;
+function showScore() {
+  const run = sweep.find((r) => r.tag === layoutChosen()), q = run?.quality;
+  layoutScore.textContent = q ? `near kin: genus ${share(q.same_genus)}, family ${share(q.same_family)}, `
+    + `order ${share(q.same_order)}; family radius ${q.spread_family}°` : "";
+  layoutScore.title = run ? Object.entries(run.params).map(([k, v]) => `${k} ${v}`).join("\n") : "";
+}
+fetch("/data/sweep/").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
+  if (!Array.isArray(list) || !list.length) return;
+  sweep = list;
+  const choice = (tag, text) => {
+    const label = document.createElement("label");
+    label.append(Object.assign(document.createElement("input"), { type: "radio", name: "layout", value: tag, checked: tag === layoutTag }), text);
+    return label;
+  };
+  layoutField.replaceChildren(choice("", "current"), ...list.map((r) => choice(r.tag, r.tag)));
+  layoutPanel.hidden = false;
+  showScore();
+});
+layoutField.addEventListener("change", async () => {
+  const tag = layoutChosen(), id = ++layoutLoad;
+  showScore();
+  const xy = await fetchLayout(tag);
+  if (id !== layoutLoad) return;   // another chosen since
+  if (!xy) {
+    layoutScore.textContent = `${tag || "web_landscape"}.bin is missing or from another export`;
+    return;
+  }
+  layoutTag = tag;
+  placeSpecies(xy);
+  dem = makeDem(); levels = makeLevels();
+  cutter.postMessage({ type: "tree", count: inf.count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms: data.n_synonyms });
+  // the names of the last layout gone with it (each shown keeps its point,
+  // which this layout has elsewhere), and any cut of it on its way
+  shown[1].clear(); shown[-1].clear();
+  labels = backLabels = null;
+  cutFrom = cutId + 1;
+  cutView = "";
+  const url = new URL(location.href);
+  if (tag) url.searchParams.set("umap", tag); else url.searchParams.delete("umap");
+  history.replaceState(null, "", url);
+  document.title = tag ? `${tag} · ${TITLE}` : TITLE;
+  recutNow();
 });
 document.getElementById("count").textContent = `${new Intl.NumberFormat("en").format(species.length)} species`;
 // a first drawing to see what is in view, which asks for the first cut

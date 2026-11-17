@@ -130,6 +130,7 @@ const last = { front: null, back: null };
 onmessage = ({ data: m }) => {
   if (m.type === "tree") {
     ({ count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms } = m);
+    last.front = last.back = null;   // (a new layout: no cut of it yet to keep to)
     n = umapRows.length;
     leaves = new Float64Array(count);
     for (const i of umapRows) leaves[i] = 1;

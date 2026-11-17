@@ -1,0 +1,115 @@
+/* The settings' panels, shared by the pages (the dendrogram's and the
+   landscape's): a column of them floating over the drawing on the left, each
+   folding to its title (fold.js), its rows checkboxes, lists of choices and
+   sliders, drawn as hairlines and small squares; and the lines of context
+   over the drawing. The colors are the page's (--paper, --backing, --ink,
+   --ink-2 to --ink-4, --hover, --press). */
+/* the panels in two columns floating over the drawing, 14 px from the
+   window's edges, one panel under another in a
+   fixed order: on the left the settings, in the order they apply, on the
+   right the search, which holds what is looked at. Between the panels the drawing shows, and takes
+   the pointer */
+.column {
+  position: fixed; top: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 6px;
+  pointer-events: none;
+}
+.column > * { pointer-events: auto; }
+/* (the settings scroll when taller than the window) */
+#settings { left: 14px; width: 150px; overflow-y: auto; }
+/* a panel: its title, then what it holds, on a white backing (fold.js
+   adds the titles) */
+.panel {
+  flex: none; padding: 9px 12px 11px; background: var(--backing);
+  font: 10px "IBM Plex Sans", system-ui, sans-serif; color: var(--ink);
+}
+/* every title folds its panel to it, or unfolds it, by a click on it or
+   the sign after it; what it holds slides shut, or open, its row in the
+   panel's grid going from its height to none, the title's row kept to its
+   own height (not stretched, as it slides, by what the panel has to spare) */
+.panel header { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.panel header + * { margin-top: 12px; }
+.panel:has(> header) { display: grid; grid-template-rows: auto 1fr; align-content: start; transition: grid-template-rows 0.2s ease; }
+.panel.folded { grid-template-rows: auto 0fr; }
+.panel > header + section { min-height: 0; overflow: hidden; transition: margin-top 0.2s ease, visibility 0.2s; }
+.panel.folded > header + section { margin-top: 0; visibility: hidden; }
+/* (folded as another unfolds: at once; see panels.js) */
+.panel.snap, .panel.snap > section { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .panel, .panel > section { transition: none; }
+}
+.panel header .fold {
+  margin-left: auto; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
+}
+.panel h1 { margin: 0; font: inherit; font-weight: 600; }
+/* the rows: 10 px apart, but checkboxes one under another 2 px apart, as
+   a list's choices, so that every run of boxes has one rhythm */
+.panel .control + .control { margin-top: 10px; }
+.panel .check + .check { margin-top: 2px; }
+.panel input { margin: 0; }
+/* checkbox, and a list's choice: the box, then its label */
+.panel .check, .panel .choices label { display: flex; align-items: baseline; gap: 5px; }
+/* its text ticks the box too: the same pointer as the box */
+.panel .check label, .panel .choices label { cursor: pointer; }
+/* every checkbox drawn as an empty square on
+   the baseline, black when ticked and grey when not, its text grey too;
+   grey with black text when only some of what it stands for are ticked.
+   Radio buttons alike, as circles: black for the choice made, grey with
+   grey text for the others */
+.panel input[type="checkbox"], .panel input[type="radio"] {
+  appearance: none; -webkit-appearance: none; flex: none;
+  width: 6px; height: 6px; border: 0.75px solid var(--ink-3); border-radius: 0; background: none;
+  cursor: pointer;
+}
+.panel input[type="radio"] { border-radius: 50%; }
+.panel input:checked { border-color: var(--ink); }
+.panel label:has(> input[type="radio"]:not(:checked)),
+.panel label:has(> input[type="checkbox"]:not(:checked):not(:indeterminate)),
+.panel .check:has(> input[type="checkbox"]:not(:checked)) { color: var(--ink-3); }
+/* slider: label and value on one line, on one baseline, the slider full
+   width below */
+.panel .slider {
+  display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px;
+}
+.panel .slider input { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+/* the slider as the boxes: a hairline track, an empty black square to
+   drag along it, filled while dragged. Taller than it looks, to be
+   easier to catch, the margins taking back the extra height */
+.panel input[type="range"] {
+  appearance: none; -webkit-appearance: none; height: 16px; margin-block: -3px;
+  background: none; cursor: pointer;
+}
+.panel input[type="range"]:active::-webkit-slider-thumb { background: var(--ink); }
+.panel input[type="range"]:active::-moz-range-thumb { background: var(--ink); }
+.panel input[type="range"]::-webkit-slider-runnable-track { height: 0.75px; background: var(--ink-3); }
+.panel input[type="range"]::-moz-range-track { height: 0.75px; background: var(--ink-3); }
+.panel input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; box-sizing: border-box; width: 7px; height: 7px; margin-top: -3.125px;
+  border: 0.75px solid var(--ink); border-radius: 0; background: var(--paper);
+}
+.panel input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box; width: 7px; height: 7px;
+  border: 0.75px solid var(--ink); border-radius: 0; background: var(--paper);
+}
+.panel output { font: 9px "IBM Plex Mono", ui-monospace, monospace; color: var(--ink-2); }
+/* every figure in the text in 9 px mono (setText, util.js, wraps them), as the
+   ranks' counts */
+.num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
+/* a control that does nothing in the current layout: faded, not to be caught */
+.panel .control.off { opacity: 0.35; }
+.panel .control.off input, .panel .control.off label { cursor: default; }
+/* list: the label, then one choice per line */
+.panel .list > label { display: block; margin-bottom: 3px; color: var(--ink-2); }
+.panel .choices { display: flex; flex-direction: column; gap: 2px; }
+.panel .choices label { white-space: nowrap; }
+/* two lines of context in the middle, one over the circle (the view)
+   and one under it (WFO), on a white backing like the panels'; main.js
+   sets their tops and text */
+.context {
+  position: fixed; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  padding: 9px 8px; background: var(--backing);
+  font: 9px "IBM Plex Sans", system-ui, sans-serif; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--ink-2); pointer-events: none;
+}
+/* the DOI, a link: the one part to be caught */
+.context a { color: inherit; pointer-events: auto; text-underline-offset: 2px; }
+.context a:hover { color: var(--ink); }

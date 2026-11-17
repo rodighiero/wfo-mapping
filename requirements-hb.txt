@@ -1,0 +1,24 @@
+# The cluster's packages for `hb init`, as uv.lock pins them: uv export --no-hashes --no-header --no-emit-project --format requirements-txt
+certifi==2026.7.22
+charset-normalizer==3.5.2
+cloudpickle==3.1.2
+colorama==0.4.6 ; sys_platform == 'win32'
+idna==3.20
+joblib==1.6.0
+llvmlite==0.50.0
+narwhals==2.28.0
+numba==0.68.1
+numpy==2.5.4
+pandas==3.0.6
+pyarrow==26.0.0
+pynndescent==0.7.0
+python-dateutil==2.9.0.post0
+requests==2.34.2
+scikit-learn==1.9.1
+scipy==1.18.1
+six==1.17.0
+threadpoolctl==3.8.0
+tqdm==4.70.1
+tzdata==2026.5 ; sys_platform == 'emscripten' or sys_platform == 'win32'
+umap-learn==0.6.0
+urllib3==2.8.0
