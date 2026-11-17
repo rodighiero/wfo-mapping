@@ -40,7 +40,7 @@ import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "../data.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
-import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
+import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, flowAtSteps, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { buildControls } from "./panels.js";
 import { NONE, inspectorCells, traitLines } from "../inspector.js";
 import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
@@ -346,7 +346,7 @@ const update = () => {
     // major group hidden; the taxon flown to, the zoom keeping none in place)
     if (key !== structureOf) {
       if (fly) settleLater();
-      [structure, structureOf, focus, fly] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null];
+      [structure, structureOf, focus, fly, plan] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null, null];
       if (zoomedAt?.x >= 0) zoomedAt = { x: -1 };
       if (selected?.x !== undefined) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.clade) : null;
     }
@@ -460,7 +460,7 @@ function settleLater() {
 // zoomed out.
 const maxZoom = () => Math.max(200, deepest);
 function zoomAt(px, py, factor) {
-  fly = null;
+  fly = plan = null;
   const k = Math.max(1, Math.min(view.k * factor, Math.max(maxZoom(), view.k)));
   view.x = px - (px - view.x) * (k / view.k);
   view.y = py - (py - view.y) * (k / view.k);
@@ -489,7 +489,7 @@ canvas.addEventListener("pointerdown", (e) => {
   dragged = false;
   // (a flight cut short: the tree flows for the zoom it stopped at)
   if (fly) settleLater();
-  fly = null;
+  fly = plan = null;
   if (view.k === 1) return;
   canvas.setPointerCapture(e.pointerId);
   let moved = 0;
@@ -855,7 +855,22 @@ function flyFrame() {
   const h = canvas.clientHeight, m = FLY_MARGIN * Math.min(right - left, h);
   return { fx: (left + right) / 2, fy: h / 2, fw: Math.max(1, right - left - 2 * m), fh: Math.max(1, h - 2 * m) };
 }
+// The flight is planned over frames, PLAN_BUDGET ms of each at most (see
+// planFlight), as finding its zoom works out the tree's flow at a few
+// zooms, each hundreds of thousands of items deep in; it sets off once
+// planned. Another flight, or zooming, panning or a double-click, drops it.
+const PLAN_BUDGET = 4;   // ms
+let plan = null;          // the flight being planned (null: none)
 function flyTo(thing) {
+  const g = (plan = planFlight(thing));
+  (function step() {
+    if (plan !== g) return;
+    const end = performance.now() + PLAN_BUDGET;
+    do if (g.next().done) { plan = null; return; } while (performance.now() < end);
+    requestAnimationFrame(step);
+  })();
+}
+function* planFlight(thing) {
   const t = structure, w = canvas.clientWidth, h = canvas.clientHeight, R = circleRadius(w, h);
   const radii = ringRadii(presentRanks(data), t.rings);
   const layout = layoutOf(t, radii, R), room = screenRoom(R);
@@ -872,19 +887,27 @@ function flyTo(thing) {
     if (!rank) return;
     boxAt = rankBox(layout, rank.index, radii);
   }
-  // the box at zoom k, as the tree flows for it, and the furthest zoom it fits at
-  const boxOf = (k) => boxAt(openCount(layout, room, k)), fits = (k) => fit(boxOf(k)) >= k;
+  // the box at zoom k, as the tree flows for it (its flow worked out in
+  // steps first), and the furthest zoom it fits at
+  const boxOf = function* (k) {
+    const p = openCount(layout, room, k);
+    yield* flowAtSteps(layout, p);
+    return boxAt(p);
+  };
+  const fits = function* (k) { return fit(yield* boxOf(k)) >= k; };
   let k1 = 1, far = maxZoom();
-  if (fits(far)) k1 = far;
+  if (yield* fits(far)) k1 = far;
   // (in ratio, to within 5%)
   else {
     while (far / k1 > 1.05) {
       const k = Math.sqrt(k1 * far);
-      if (fits(k)) k1 = k;
+      if (yield* fits(k)) k1 = k;
       else far = k;
     }
   }
-  const b = boxOf(k1);
+  const b = yield* boxOf(k1);
+  // (the tree built again meanwhile: no flight)
+  if (kept !== layout || structure !== t) return;
   clearTimeout(flowTimer);
   [anchor, upright, moveNext, zoomedAt] = [null, false, false, { x }];
   fly = { x, k0: view.k, k1, start: performance.now(), s0: null,
@@ -1185,7 +1208,7 @@ function rankLines(rank) {
 }
 
 canvas.addEventListener("dblclick", () => {
-  selected = fly = null;
+  selected = fly = plan = null;
   clearTimeout(flowTimer);
   [view.k, view.x, view.y, view.rot, flowZoom, anchor, upright] = [1, 0, 0, 0, 1, null, false];
   update();

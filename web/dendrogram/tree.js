@@ -911,10 +911,26 @@ const FLOW = ["wt", "a0", "a1", "mid", "edge0", "edge1", "line"];
 export const newFlow = (t, keys = FLOW) =>
   Object.fromEntries(keys.map((key) => [key, new Float64Array(key === "line" ? t.ring.length : t.lo.length)]));
 // The flow of `layout` with its first p items open: its own, as many open,
-// else worked out into a spare one, kept on it.
+// else worked out into a spare one, kept on it, which says what it holds
+// (`spareAs`: as many open, of the same room and gaps), so that it is not
+// worked out again; flowAtSteps works it out in steps (see treeFlowSteps),
+// for a flight planned over frames (see main.js's flyTo).
+const spareKey = (layout, p) => `${p}|${layout.radii}|${settings.gapShare}`;
 export function flowAt(layout, p) {
   if (p === layout.p) return layout.flow;
-  return treeFlow(layout.structure, layout, p, (layout.spare ??= newFlow(layout.structure)));
+  const key = spareKey(layout, p);
+  if (layout.spareAs === key) return layout.spare;
+  layout.spareAs = null;
+  treeFlow(layout.structure, layout, p, (layout.spare ??= newFlow(layout.structure)));
+  layout.spareAs = key;
+  return layout.spare;
+}
+export function* flowAtSteps(layout, p) {
+  const key = spareKey(layout, p);
+  if (p === layout.p || layout.spareAs === key) return;
+  layout.spareAs = null;
+  yield* treeFlowSteps(layout.structure, layout, p, (layout.spare ??= newFlow(layout.structure)));
+  layout.spareAs = key;
 }
 // The tree part of the way, `e` (0 to 1), from how it flowed (`prev`, with
 // pOld items open, its angles turned by `shift` into the view's turn now)

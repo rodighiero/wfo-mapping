@@ -25,16 +25,7 @@
     "strong": 0.75,
     "opacity": 0.7
   },
-  "hiddenGroups": [
-    "Polypodiophyta",
-    "Pinophyta",
-    "Marchantiophyta",
-    "Lycopodiophyta",
-    "Ginkgophyta",
-    "Cycadophyta",
-    "Bryophyta",
-    "Anthocerotophyta"
-  ],
+  "hiddenGroups": [],
   "view": {
     "lon": 0.6069,
     "lat": 7.188,
