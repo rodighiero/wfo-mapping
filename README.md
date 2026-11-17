@@ -114,10 +114,17 @@ Scroll (or pinch) to zoom, drag to turn the sphere (the point grabbed stays unde
 pointer, and a swipe glides on), and double-click to see it as it was. The taxa named are
 those of Li & Abe's MDL tree cut of the species in view, which weighs where they lie on
 the screen too (so the names follow what is seen, alike in both projections), recut as
-the view settles; each is named where most of its species are, the larger first and in
+the view moves (in a worker, off the page's thread); each is named where most of its species are, the larger first and in
 larger type, as many as fit inside the frame. The panel at the top left
 projects the sphere as a globe or in Mercator's projection, and shows or hides the
-species, the labels and the elevation. Under it, "label type" sets the labels' font (IBM
+species, the labels and the elevation. The globe, as Giant Shoulders draws its own, can
+be seen in perspective (from five radii, the near side swelling), its far side showing
+through it (blurred, fainter, its names mirrored), its names lettered on it, curving
+with the surface and fading letter by letter over the rim, its species foreshortened,
+small flattened discs that shrink and dim towards the rim, and its elevation lines
+thinner and fainter as the surface turns away; and lit from the upper left,
+with shading, a lit rim and a shadow cast on the paper. Each has its checkbox, in the
+panel's "globe" section. Under it, "label type" sets the labels' font (IBM
 Plex Sans, Serif or Mono), weight, smallest and largest size, halo, spacing, grain (how
 close on the screen a taxon's parts may be before it is named by them instead) and
 genera and the ranks below in italic, each applied as it is changed. All are kept in the

@@ -19,6 +19,51 @@
     html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); overflow: hidden; }
     body { font: 13px/1.4 "IBM Plex Sans", system-ui, sans-serif; }
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    /* the names, over everything, drawn by WebGL; the pointer goes through */
+    #names { pointer-events: none; }
+    /* the globe's far side, seen through it: out of focus, fainter */
+    #far-side { filter: blur(0.6px); opacity: 0.9; }
+    /* The globe's light, from the upper left, as on Giant Shoulders' glass
+       globe (main.js: placeLight sets --x, --y the globe's centre, --r its
+       radius, --frame the frame's): its shading, over the far side and under
+       the near side's species — a highlight, the surface darkening towards
+       the edge, the side away from the light shadowed, and by night a faint
+       glow of its own, fading to the edge — clipped to the frame; and its
+       cast shadow on the paper, a disc of 1.06 radii offset 0.32 away from
+       the light, masked to outside the globe. */
+    :root {
+      --highlight: rgba(255, 255, 255, 0); --highlight-2: rgba(255, 255, 255, 0);
+      --edge: rgba(0, 0, 0, 0.06); --edge-2: rgba(0, 0, 0, 0.16); --away: rgba(0, 0, 0, 0.07);
+      --lift: rgba(255, 255, 255, 0); --lift-2: rgba(255, 255, 255, 0);
+      --cast: rgba(0, 0, 0, 0.12); --cast-2: rgba(0, 0, 0, 0.05);
+    }
+    :root[data-theme="dark"] {
+      --highlight: rgba(255, 255, 255, 0.16); --highlight-2: rgba(255, 255, 255, 0.05);
+      --edge: rgba(0, 0, 0, 0.16); --edge-2: rgba(0, 0, 0, 0.42); --away: rgba(0, 0, 0, 0.26);
+      --lift: rgba(255, 255, 255, 0.06); --lift-2: rgba(255, 255, 255, 0.025);
+      --cast: rgba(0, 0, 0, 0.6); --cast-2: rgba(0, 0, 0, 0.25);
+    }
+    #globe-shade, #globe-shadow { position: fixed; left: 0; top: 0; pointer-events: none; border-radius: 50%; }
+    #globe-shade[hidden], #globe-shadow[hidden] { display: none; }
+    #globe-shade {
+      width: calc(2 * var(--r)); height: calc(2 * var(--r));
+      transform: translate(calc(var(--x) - var(--r)), calc(var(--y) - var(--r)));
+      clip-path: circle(var(--frame) at 50% 50%);
+      background:
+        radial-gradient(circle at 33% 28%, var(--highlight), var(--highlight-2) 20%, rgba(255, 255, 255, 0) 45%),
+        radial-gradient(circle closest-side, rgba(0, 0, 0, 0) 58%, var(--edge) 82%, var(--edge-2) 100%),
+        radial-gradient(circle at 72% 78%, var(--away), rgba(0, 0, 0, 0) 60%),
+        radial-gradient(circle closest-side, var(--lift), var(--lift-2) 70%, rgba(255, 255, 255, 0) 100%);
+    }
+    #globe-shadow {
+      width: calc(2.12 * var(--r)); height: calc(2.12 * var(--r));
+      transform: translate(calc(var(--x) - var(--r) * 0.865), calc(var(--y) - var(--r) * 0.807));
+      background: radial-gradient(closest-side, var(--cast) 80%, var(--cast-2) 91%, rgba(0, 0, 0, 0) 100%);
+      -webkit-mask: radial-gradient(circle var(--r) at calc(var(--r) * 0.865) calc(var(--r) * 0.807),
+        transparent calc(100% - 1px), black calc(100% + 1px));
+      mask: radial-gradient(circle var(--r) at calc(var(--r) * 0.865) calc(var(--r) * 0.807),
+        transparent calc(100% - 1px), black calc(100% + 1px));
+    }
     header {
       position: fixed; top: 14px; left: 14px; padding: 8px 10px; background: var(--backing);
       display: flex; flex-direction: column; gap: 4px;
@@ -29,6 +74,11 @@
     legend { float: left; padding: 0; }
     fieldset label { display: flex; align-items: center; gap: 3px; cursor: pointer; }
     input[type="radio"], input[type="checkbox"] { margin: 0; accent-color: var(--ink); }
+    fieldset:disabled { color: var(--ink-2); }
+    /* the globe's options, two columns, its light under a heading */
+    fieldset.columns { display: grid; grid-template-columns: auto auto; gap: 3px 14px; justify-content: start; margin-top: 5px; }
+    fieldset.columns > span { grid-column: 1 / -1; color: var(--ink-2); margin-top: 2px; }
+    fieldset:disabled label { cursor: default; }
     /* the labels' type: a row per setting, its name, its control, its value */
     details { margin-top: 2px; }
     summary { cursor: pointer; width: max-content; }
@@ -40,8 +90,12 @@
   </style>
 </head>
 <body>
+  <div id="globe-shadow" hidden></div>
+  <canvas id="far-side"></canvas>
+  <div id="globe-shade" hidden></div>
   <canvas id="points"></canvas>
   <canvas id="labels"></canvas>
+  <canvas id="names"></canvas>
   <header>
     <h1>WFO Landscape</h1>
     <span id="count"></span>
@@ -56,6 +110,26 @@
       <label><input type="checkbox" id="show-labels" checked> labels</label>
       <label><input type="checkbox" id="show-elevation" checked> elevation</label>
     </fieldset>
+    <!-- the globe's: in perspective, its far side seen through it, its names
+         lettered on it, its species foreshortened (main.js: proj,
+         drawFarSide, curvedLabel, points); and its light (placeLight,
+         drawRim) -->
+    <details id="globe-panel" open>
+      <summary>globe</summary>
+      <fieldset id="globe-options" class="columns">
+        <label><input type="checkbox" id="globe-perspective" checked> perspective</label>
+        <label><input type="checkbox" id="globe-far" checked> far side</label>
+        <label><input type="checkbox" id="globe-curved" checked> curved names</label>
+        <label><input type="checkbox" id="globe-foreshorten" checked> foreshortened</label>
+        <label><input type="checkbox" id="globe-line-depth" checked> lines by depth</label>
+      </fieldset>
+      <fieldset id="globe-light" class="columns">
+        <span>light</span>
+        <label><input type="checkbox" id="light-shading" checked> shading</label>
+        <label><input type="checkbox" id="light-rim" checked> lit rim</label>
+        <label><input type="checkbox" id="light-shadow" checked> shadow</label>
+      </fieldset>
+    </details>
     <!-- the labels' type (main.js: labelType), applied as it is changed -->
     <details id="type-panel">
       <summary>label type</summary>
