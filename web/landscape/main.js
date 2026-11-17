@@ -1402,8 +1402,9 @@ function showScore() {
   layoutScore.title = run ? Object.entries(run.params).map(([k, v]) => `${k} ${v}`).join("\n") : "";
 }
 // (the page's own, web_landscape.bin, ticked as the sweep's layout it is a
-// copy of: the dev server says which)
-if (DEV) fetch("/data/sweep/").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
+// copy of: the dev server says which; the menu hidden unless the URL has
+// ?umap, even empty: /landscape/?umap=)
+if (DEV && new URLSearchParams(location.search).has("umap")) fetch("/data/sweep/").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
   if (!Array.isArray(list) || !list.length) return;
   sweep = list;
   const choice = (run) => {

@@ -75,7 +75,10 @@ them) on Hábrók, the University of Groningen's cluster, as Slurm jobs, through
 (github.com/rodighiero/habrok, its settings in `.hb`, its packages in
 `requirements-hb.txt`). Each writes `data/sweep/TAG.bin` and a `TAG.json` that measures how
 well it keeps the taxonomy; `--pull` brings them back and compares them
-(`scripts/umap_report.py`), and the landscape shows one at `/landscape/?umap=TAG`, or chosen under "UMAP layout" in its "Projection" panel (while developing):
+(`scripts/umap_report.py`), and the landscape shows one at `/landscape/?umap=TAG`, or chosen under "UMAP layout" in its "Projection" panel (while developing, and only
+with `?umap` in the URL: `/landscape/?umap=` shows the menu on the page's own layout).
+The page's layout, `data/web_landscape.bin`, is `repulsion0.5-e600`, from the second round
+(`scripts/umap_grid2.txt`), and `landscape_umap.py`'s defaults are its settings. To run a sweep:
 
 ```
 hb connect && hb init                         # once per 8 h / once

@@ -66,6 +66,11 @@ NEIGHBOURS = [8, 3, 2, 1, 1, 1]
 # 0.1 and 0.5, a sparser neighbourhood graph or a richer one, and three times
 # the repulsion, it drew the territories clearest)
 MIN_DIST = 0.0
+# half UMAP's repulsion, trained 600 epochs: the families kept together
+# (97% of near kin, against 59% at 1 and 100), the globe still mostly
+# covered (scripts/umap_grid2.txt: repulsion0.5-e600)
+REPULSION = 0.5
+EPOCHS = 600
 SEED = 0
 
 
@@ -166,12 +171,12 @@ def arguments() -> argparse.Namespace:
                    help="per scale, finest first: genus, family, order, class, phylum, anywhere")
     p.add_argument("--min-dist", type=float, default=MIN_DIST)
     p.add_argument("--spread", type=float, default=1.0, help="the scale of the layout, in radians")
-    p.add_argument("--repulsion", type=float, default=1.0, help="UMAP's repulsion_strength")
+    p.add_argument("--repulsion", type=float, default=REPULSION, help="UMAP's repulsion_strength")
     p.add_argument("--negative-sample-rate", type=int, default=5)
     p.add_argument("--learning-rate", type=float, default=1.0)
     p.add_argument("--mix", type=float, default=1.0, help="UMAP's set_op_mix_ratio: 1 union, 0 intersection")
     p.add_argument("--local-connectivity", type=float, default=1.0)
-    p.add_argument("--epochs", type=int, default=int(os.environ.get("EPOCHS", 100)))
+    p.add_argument("--epochs", type=int, default=int(os.environ.get("EPOCHS", EPOCHS)))
     p.add_argument("--seed", type=int, default=SEED, help="for the neighbours drawn")
     a = p.parse_args()
     a.neighbours = [int(x) for x in a.neighbours.split(",")]

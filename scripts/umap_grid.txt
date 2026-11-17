@@ -1,8 +1,9 @@
 # The layouts scripts/umap_sweep.sh runs on Hábrók: a tag, then the arguments
 # of data/landscape_umap.py (--help lists them). Each is one job; the
-# defaults are those of web_landscape.bin (neighbours 8,3,2,1,1,1, min-dist 0,
-# spread 1, repulsion 1, negative-sample-rate 5, epochs 100).
-base
+# defaults were then neighbours 8,3,2,1,1,1, min-dist 0, spread 1,
+# repulsion 1, negative-sample-rate 5, epochs 100 (base; now repulsion 0.5,
+# epochs 600: repulsion0.5-e600 of umap_grid2.txt, the page's layout).
+base           --repulsion 1 --epochs 100
 seed1          --seed 1
 epochs300      --epochs 300
 epochs600      --epochs 600
