@@ -19,6 +19,9 @@
     html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); overflow: hidden; }
     body { font: 13px/1.4 "IBM Plex Sans", system-ui, sans-serif; }
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    /* the search's column, on the right, ending over the menu between the
+       visualizations (nav.css), as the dendrogram's */
+    #lookup { right: 14px; width: 280px; bottom: 216px; }
     /* the names, over everything, drawn by WebGL; the pointer goes through */
     #names { pointer-events: none; }
     /* the globe's far side, seen through it: out of focus, fainter */
@@ -162,6 +165,30 @@
           <div class="control slider"><label for="type-grain">grain</label><input type="range" id="type-grain" name="grain" min="20" max="240" step="5" value="80"><output></output></div>
           <div class="control check"><input type="checkbox" id="type-italic" name="italic"><label for="type-italic">genera in italic</label></div>
       </section>
+    </div>
+  </div>
+  <!-- the search, on the right, as the dendrogram's (panels.css; main.js:
+       findTaxa, select, flyTo), and under it what is selected (showSelected) -->
+  <div class="column" id="lookup">
+    <div class="panel" id="search">
+      <div class="find">
+        <div class="field">
+          <input type="search" id="search-input" placeholder="loading names…" aria-label="search the landscape" autocomplete="off" spellcheck="false" disabled>
+          <!-- a crosshair: fly to the taxon selected -->
+          <button type="button" id="locate" title="fly to the selection" aria-label="fly to the selection" disabled>
+            <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="4"/><path d="M7 0.5v3 M7 10.5v3 M0.5 7h3 M10.5 7h3"/></svg>
+          </button>
+          <!-- a cross: empty the field, unselecting -->
+          <button type="button" id="clear" title="clear" aria-label="empty the field and unselect" disabled>
+            <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M4 4l6 6 M10 4l-6 6"/></svg>
+          </button>
+        </div>
+        <ol id="search-results" hidden></ol>
+      </div>
+      <!-- under the field, all of what is selected (main.js fills it) -->
+      <div id="inspector" hidden>
+        <div id="inspector-lines"></div>
+      </div>
     </div>
   </div>
   <nav class="views" aria-label="visualizations">

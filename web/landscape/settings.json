@@ -1,6 +1,6 @@
 {
   "projection": "globe",
-  "colors": "continents",
+  "colors": "none",
   "kind": "taxa",
   "type": {
     "sizing": "synonyms",
@@ -26,9 +26,9 @@
     "opacity": 0.7
   },
   "view": {
-    "lon": 20.2876,
-    "lat": 85.8548,
-    "zoom": 1
+    "lon": 19.4564,
+    "lat": 88.343,
+    "zoom": 8.446
   },
   "dots": true,
   "labels": true,

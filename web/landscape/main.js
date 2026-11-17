@@ -22,7 +22,10 @@ import { folding } from "../fold.js";
 import { PROJECTIONS, PERSPECTIVE, MAX_Z, turn, unturn, onScreen } from "./projections.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../dendrogram/colors.js";
 import { DATES } from "../dendrogram/settings.js";
-import { ladderOrder } from "../dendrogram/tree.js";
+import { MAIN_RANKS, ladderOrder } from "../dendrogram/tree.js";
+import { TURN, num } from "../dendrogram/util.js";
+import { NONE, inspectorCells } from "../inspector.js";
+import { field, findTaxa } from "../search.js";
 
 // The settings' panels (index.html), each folding to its title, as the
 // dendrogram's; folded at first those with data-folded, unless this browser
@@ -319,7 +322,7 @@ function loadType() {
 const BACK_NAME = 0.6, FADE = 300;
 // (what the names keep clear of: the panels shown, the menu, the count;
 // their boxes measured again only when one changes size, or the window)
-const overlays = [...document.querySelectorAll("#settings > .panel, nav.views, #count")];
+const overlays = [...document.querySelectorAll("#settings > .panel, #lookup > .panel, nav.views, #count")];
 let overlayBoxes = null;
 const remeasure = () => { overlayBoxes = null; };
 const overlaysWatch = new ResizeObserver(remeasure);
@@ -413,7 +416,10 @@ function drawLabels(f, list, side, placed, batch, dt) {
           if (lettered) {
             letters = lettered.letters;
             ok = guess && !lettered.cut && clear(lettered.box);
-            if (ok) placed.push(lettered.box);
+            if (ok) {
+              placed.push(lettered.box);
+              if (side > 0) labelHits.push([lettered.box, st.key]);
+            }
           }
         }
       }
@@ -422,7 +428,10 @@ function drawLabels(f, list, side, placed, batch, dt) {
       if (at) {
         const [x, y] = at, box = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
         ok = st.listed && fits(x, y, w, h) && clear(box);
-        if (ok) placed.push(box);
+        if (ok) {
+          placed.push(box);
+          if (side > 0) labelHits.push([box, st.key]);
+        }
         // letter by letter, left to right (behind, mirrored: right to left)
         const sgn = side < 0 ? -1 : 1;
         let u = -total / 2;
@@ -556,6 +565,7 @@ const points = (() => {
     uniform vec3 row0; uniform vec3 row1; uniform vec3 row2;
     uniform int mode; uniform float radius; uniform float frame; uniform vec2 window; uniform vec2 backShade;
     uniform vec2 pixel; uniform float size; uniform float shift; uniform float side; uniform float shaped; uniform vec2 centre;
+    uniform float fade;
     out vec4 tint; out vec2 dir; out float along; out float across; out float box;
     const float D = ${PERSPECTIVE.toFixed(1)}, MAX_Z = ${MAX_Z};
     // (x, y in device pixels, the shade, the depth; the shade 0 where hidden)
@@ -598,6 +608,7 @@ const points = (() => {
         gl_PointSize = size;
         tint = side > 0.0 ? vec4(color.rgb * s, 1.0) : vec4(color.rgb * s, s);
       }
+      tint *= fade;
     }`));
   gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `#version 300 es
     precision highp float;
@@ -632,7 +643,7 @@ const points = (() => {
   gl.enableVertexAttribArray(colorAt);
   gl.vertexAttribPointer(colorAt, 4, gl.UNSIGNED_BYTE, true, 0, 0);
   const u = Object.fromEntries(["row0", "row1", "row2", "mode", "radius", "frame", "window", "backShade",
-    "pixel", "size", "shift", "side", "shaped", "centre"].map((name) => [name, gl.getUniformLocation(program, name)]));
+    "pixel", "size", "shift", "side", "shaped", "centre", "fade"].map((name) => [name, gl.getUniformLocation(program, name)]));
   const MODES = { globe: 0, perspective: 1, mercator: 2 };
   let shownColors = null;
   return {
@@ -669,8 +680,17 @@ const points = (() => {
       gl.uniform2f(u.centre, d.cx, d.cy);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (side < 0 || shaped) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND);
-      if (showDots.checked) gl.drawArrays(gl.POINTS, 0, n);
+      // (a taxon selected: every species faded to DIM, then its own over
+      // them, as they are, its species being one run of umapRows)
+      const chosen = selected?.hi > selected?.lo ? selected : null;
+      gl.uniform1f(u.fade, chosen ? DIM : 1);
+      if (side < 0 || shaped || chosen) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND);
+      if (!showDots.checked) return;
+      gl.drawArrays(gl.POINTS, 0, n);
+      if (chosen) {
+        gl.uniform1f(u.fade, 1);
+        gl.drawArrays(gl.POINTS, chosen.lo, chosen.hi - chosen.lo);
+      }
     },
   };
 })();
@@ -1089,6 +1109,7 @@ function draw() {
   const front = [], back = [], now = performance.now(), dt = Math.min(100, now - fadedAt);
   fadedAt = now;
   let fading = false;
+  labelHits = [];
   if (showLabels.checked) {
     const placed = [];
     fading = drawLabels(f, labels, 1, placed, front, dt);
@@ -1238,6 +1259,7 @@ function inside(x, y) {
 // off the sphere, about the centre.
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
+  stopFlight();
   const zoom = Math.min(64, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.002)));
   if (zoom === view.zoom) return;
   const on = inside(e.clientX, e.clientY) && underPointer(e.clientX, e.clientY), grip = [0, 0, 0];
@@ -1288,7 +1310,7 @@ function viewBringing(g, t) {
 // GLIDE_TAU ms, until it is too slow to see; a new drag or a reset stops it.
 const SWIPE_WINDOW = 80, GLIDE_TAU = 400, GLIDE_MIN = 1e-5;   // radians per ms
 let drag = null, glide = 0;
-const stopGlide = () => { cancelAnimationFrame(glide); glide = 0; };
+const stopGlide = () => { cancelAnimationFrame(glide); glide = 0; stopFlight(); };
 canvas.addEventListener("pointerdown", (e) => {
   stopGlide();
   if (!inside(e.clientX, e.clientY)) return;
@@ -1300,7 +1322,8 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
-  canvas.style.cursor = drag ? "grabbing" : inside(e.clientX, e.clientY) ? "grab" : "default";
+  canvas.style.cursor = drag ? "grabbing" : labelAt(e.clientX, e.clientY) >= 0 ? "pointer"
+    : inside(e.clientX, e.clientY) ? "grab" : "default";
   if (!drag) return;
   const t = underPointer(e.clientX, e.clientY);
   if (!t) return;
@@ -1452,6 +1475,260 @@ const onType = (e) => {
 };
 typeField.addEventListener("input", onType);
 sizeField.addEventListener("input", (e) => { if (e.target.name === "sizing") onType(e); });
+// Search and selection, as the dendrogram's (../search.js, ../inspector.js).
+// The search, the panel on the right, lists as one types the taxa whose
+// names match, or the one of a whole WFO ID (see findTaxa; those with no
+// species on the sphere greyed, not to be picked); the arrow keys move
+// between them, Enter or a click picks one. A taxon picked, or clicked on the
+// sphere (a label, its taxon; else the species nearest the pointer, within
+// PICK px), is selected: its species stand out, the others faded to DIM (see
+// points), its name held in the field, all of it told under it (see
+// selectedLines). Picked in the search, or with the crosshair, the view
+// flies to it (see flyTo). The cross, Escape, or a click on nothing,
+// unselects; "/" goes to the field.
+const PICK = 6, DIM = 0.15;
+// Each row's clade's end, the row after its last: the rows are in tree
+// order, parents first, so that a clade's rows are one run, and its species
+// one run of umapRows (see speciesFrom).
+const cladeEnd = new Int32Array(inf.count);
+for (let i = 0; i < inf.count; i++) cladeEnd[i] = i + 1;
+for (let i = inf.count - 1; i > 0; i--) if (cladeEnd[i] > cladeEnd[parent[i]]) cladeEnd[parent[i]] = cladeEnd[i];
+// (the first place in umapRows of a row at or after r)
+function speciesFrom(r) {
+  let lo = 0, hi = n;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (umapRows[m] < r) lo = m + 1; else hi = m; }
+  return lo;
+}
+// What is selected: { x, its row; lo, hi: its species' places in umapRows,
+// those of its species for a taxon below one } (null: nothing).
+let selected = null;
+// (the labels drawn on the near side, [box, row] each, for clicking them)
+let labelHits = [];
+const labelAt = (x, y) => labelHits.find(([b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[1] ?? -1;
+// (the species nearest the point of the sphere under (x, y), as its row,
+// within PICK px of it on the screen; -1: none)
+function speciesAt(x, y) {
+  const t = inside(x, y) && underPointer(x, y);
+  if (!t) return -1;
+  const g = [0, 0, 0];
+  unturn(view, t[0], t[1], t[2], g);
+  let best = -1, most = -2;
+  for (let k = 0; k < n; k++) {
+    const d = ux[k] * g[0] + uy[k] * g[1] + uz[k] * g[2];
+    if (d > most) [best, most] = [k, d];
+  }
+  const at = best >= 0 && projectOne(frame(), ux[best], uy[best], uz[best]);
+  return at && Math.hypot(at[0] - x, at[1] - y) <= PICK ? umapRows[best] : -1;
+}
+function select(x, fly = false) {
+  if (x === null || x < 0) selected = null;
+  else {
+    let s = x;
+    while (level[s] > SPECIES) s = parent[s];
+    selected = { x, lo: speciesFrom(s), hi: speciesFrom(cladeEnd[s]) };
+  }
+  typing = false;
+  showSelected();
+  redraw();
+  if (fly && selected) flyTo(selected);
+}
+// A click, not a drag, selects what is under the pointer (a double-click,
+// which turns the view back, selects it too)
+let pressAt = null;
+canvas.addEventListener("pointerdown", (e) => { pressAt = [e.clientX, e.clientY]; });
+canvas.addEventListener("click", (e) => {
+  if (!pressAt || Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 4) return;
+  const x = labelAt(e.clientX, e.clientY);
+  select(x >= 0 ? x : speciesAt(e.clientX, e.clientY));
+});
+// Flying to what is selected: over FLY_TIME, slow at both ends, the sphere
+// turned to face its species' mean direction (of the two views that do, the
+// one nearer the view now, as dragging chooses), zoomed so that 90% of them,
+// by their angle from it, fill FLY_FIT of the window's smaller side (no
+// further than FLY_ZOOM); the zoom going out and back in on the way when the
+// way is long. Dragging, the wheel or a double-click stops it.
+const FLY_TIME = 900, FLY_FIT = 0.6, FLY_ZOOM = 32;
+let flight = 0;
+function stopFlight() { cancelAnimationFrame(flight); flight = 0; }
+function flyTo({ lo, hi }) {
+  if (hi <= lo) return;
+  stopGlide();
+  let mx = 0, my = 0, mz = 0;
+  for (let k = lo; k < hi; k++) { mx += ux[k]; my += uy[k]; mz += uz[k]; }
+  const len = Math.hypot(mx, my, mz) || 1;
+  [mx, my, mz] = [mx / len, my / len, mz / len];
+  const every = Math.max(1, Math.floor((hi - lo) / 4096)), angles = [];
+  for (let k = lo; k < hi; k += every) angles.push(Math.acos(Math.max(-1, Math.min(1, ux[k] * mx + uy[k] * my + uz[k] * mz))));
+  angles.sort((a, b) => a - b);
+  const spread = Math.max(1e-3, angles[Math.floor(0.9 * (angles.length - 1))]);
+  const p = proj(), side = Math.min(innerWidth, innerHeight) - 80;
+  const extent = projection.value === "mercator" ? spread : Math.sin(Math.min(Math.PI / 2, spread));
+  const zoom = Math.min(FLY_ZOOM, Math.max(1, (FLY_FIT * Math.min(innerWidth, innerHeight)) / 2 / (extent * p.scale(side) * p.centre)));
+  const lon0 = Math.atan2(my, mx), lat0 = Math.asin(mz);
+  let to = null;
+  for (const [lon, lat] of [[lon0, lat0], [lon0 + Math.PI, Math.PI - lat0]]) {
+    const L = lon + TURN * Math.round((view.lon - lon) / TURN), T = lat + TURN * Math.round((view.lat - lat) / TURN);
+    const cost = Math.abs(L - view.lon) + Math.abs(T - view.lat);
+    if (!to || cost < to.cost) to = { lon: L, lat: T, cost };
+  }
+  // (how far it goes, as an angle: out to a zoom that shows that much, and back)
+  const eye = [0, 0, 0];
+  unturn(view, 1, 0, 0, eye);
+  const way = Math.acos(Math.max(-1, Math.min(1, eye[0] * mx + eye[1] * my + eye[2] * mz)));
+  const from = { ...view }, out = Math.log(Math.max(1, Math.min(from.zoom, zoom, 1 / Math.max(way, 1e-3)))), start = performance.now();
+  const ease = (e) => (1 - Math.cos(Math.PI * e)) / 2;
+  const step = (now) => {
+    const e = Math.min(1, (now - start) / FLY_TIME), q = ease(e), w = Math.sin(Math.PI * e);
+    const straight = Math.log(from.zoom) + (Math.log(zoom) - Math.log(from.zoom)) * q;
+    view.lon = from.lon + (to.lon - from.lon) * q;
+    view.lat = from.lat + (to.lat - from.lat) * q;
+    view.zoom = Math.exp((1 - w) * straight + w * Math.min(straight, out));
+    moved();
+    draw();
+    flight = e < 1 ? requestAnimationFrame(step) : 0;
+  };
+  flight = requestAnimationFrame(step);
+}
+// What the inspector says of taxon x (see inspectorCells), as the
+// dendrogram's: its rank, its species on the sphere, its name's citation
+// (authorship, IPNI ID, where it was published) and its WFO ID, linked;
+// then its branch, a line per rank from the root out, each taxon linked,
+// to select it and fly there, then it.
+function selectedLines(x) {
+  const id = field(x, 1), ipni = field(x, 5), lines = [];
+  lines.push(["rank", inf.ranks[level[x]], ""]);
+  if (level[x] < SPECIES) lines.push(["species", num(selected.hi - selected.lo), ""]);
+  lines.push(["synonyms", data.n_synonyms[x] ? num(data.n_synonyms[x]) : "", ""]);
+  lines.push(["authorship", field(x, 2), ""]);
+  lines.push(["IPNI", ipni, "", `https://www.ipni.org/n/${ipni}`]);
+  lines.push(["published", field(x, 3), "published"]);
+  lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
+  lines.push("Branch");
+  const branch = [];
+  for (let g = parent[x]; g >= 0; g = g > 0 ? parent[g] : -1) if (field(g, 0)) branch.push([inf.ranks[level[g]], field(g, 0), "", g]);
+  branch.reverse().push([inf.ranks[level[x]], field(x, 0) || NONE, "self", null]);
+  lines.push(...branch.map((line) => [...line, MAIN_RANKS.includes(line[0])]));
+  return lines;
+}
+const searchInput = document.getElementById("search-input"), searchList = document.getElementById("search-results");
+const locate = document.getElementById("locate"), clear = document.getElementById("clear");
+const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
+let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
+let typing = false;              // the field holds what is typed in it, not the name selected
+// (a taxon with no species on the sphere, none under it: listed greyed)
+const outOf = (x) => (level[x] < SPECIES && !data.n_species[x] ? 1 : 0);
+// The field: what is typed in it, else the name selected (semibold), else
+// what to type.
+function showField() {
+  const held = selected ? field(selected.x, 0) : "";
+  if (!typing && searchInput.value !== held) searchInput.value = held;
+  searchInput.classList.toggle("held", !typing && held !== "");
+  const placeholder = names ? "Search a name or WFO ID" : "loading names…";
+  if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder;
+  clear.disabled = !searchInput.value && !selected;
+  locate.disabled = !(selected?.hi > selected?.lo);
+}
+// The field, and under it all of what is selected.
+function showSelected() {
+  showField();
+  inspector.hidden = !selected;
+  inspectorLines.replaceChildren(...(selected ? inspectorCells(selectedLines(selected.x)) : []));
+}
+// `results` listed, each with its rank, `active` underlined; "no taxa found"
+// when what is typed finds none.
+function showResults() {
+  const items = results.map((x, i) => {
+    const out = outOf(x), li = document.createElement("li");
+    li.className = out ? "out" : i === active ? "active" : "";
+    li.title = out ? "no species of it on the sphere" : [field(x, 0), field(x, 2)].filter(Boolean).join(" ");
+    li.append(Object.assign(document.createElement("span"), { className: "name", textContent: field(x, 0) }),
+      Object.assign(document.createElement("span"), { className: "rank", textContent: inf.ranks[level[x]] }));
+    if (!out) li.dataset.x = x;
+    return li;
+  });
+  if (!items.length && names && typing && searchInput.value.trim().length >= 2) {
+    items.push(Object.assign(document.createElement("li"), { className: "empty", textContent: "no taxa found" }));
+  }
+  searchList.replaceChildren(...items);
+  searchList.hidden = !items.length || document.activeElement !== searchInput;
+}
+// (the first of `results` to pick, from `from` on in `step`s, round; -1: none)
+function nextResult(from, step) {
+  for (let k = 0; k < results.length; k++) {
+    const i = (((from + step * k) % results.length) + results.length) % results.length;
+    if (!outOf(results[i])) return i;
+  }
+  return -1;
+}
+function searchAgain() {
+  results = typing ? findTaxa(searchInput.value, outOf) : [];
+  active = nextResult(0, 1);
+  showResults();
+}
+function pick(x) {
+  searchList.hidden = true;
+  searchInput.blur();
+  select(x, true);
+}
+searchInput.addEventListener("input", () => {
+  typing = true;
+  showField();
+  searchAgain();
+});
+searchInput.addEventListener("focus", () => {
+  if (!typing) searchInput.select();
+  searchAgain();
+});
+searchInput.addEventListener("blur", () => {
+  searchList.hidden = true;
+  if (typing && selected) {
+    typing = false;
+    showField();
+  }
+});
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    active = nextResult(active < 0 ? 0 : active + step, step);
+    showResults();
+  } else if (e.key === "Enter" && active >= 0) pick(results[active]);
+  else if (e.key === "Escape") {
+    // what is typed undone, else unselected, else the field left
+    e.stopPropagation();
+    e.preventDefault();
+    if (typing) {
+      typing = false;
+      showField();
+      searchAgain();
+    } else if (selected) select(null);
+    else searchInput.blur();
+  }
+});
+// (a press on the list keeps the field's focus, and so the list)
+searchList.addEventListener("mousedown", (e) => e.preventDefault());
+searchList.addEventListener("click", (e) => {
+  const row = e.target.closest?.("li[data-x]");
+  if (row) pick(Number(row.dataset.x));
+});
+// (the branch's taxa, linked: selected, and flown to)
+inspectorLines.addEventListener("click", (e) => {
+  const row = e.target.closest?.("[data-x]");
+  if (!row) return;
+  e.preventDefault();
+  select(Number(row.dataset.x), true);
+});
+locate.addEventListener("click", () => selected && flyTo(selected));
+clear.addEventListener("click", () => {
+  select(null);
+  searchInput.focus();
+});
+addEventListener("keydown", (e) => {
+  if (e.key === "/" && document.activeElement !== searchInput && !searchInput.disabled) {
+    e.preventDefault();
+    searchInput.focus();
+  } else if (e.key === "Escape" && document.activeElement !== searchInput) select(null);
+});
 // The layout menu, while developing, when the UMAP sweep has left layouts in
 // data/sweep/ (scripts/umap_sweep.sh; the dev server lists them at
 // /data/sweep/): each its tag, and under the menu how well it keeps the
@@ -1521,4 +1798,8 @@ document.getElementById("count").textContent = `${new Intl.NumberFormat("en").fo
 colors = speciesColors();
 showLegend();
 draw();
-loadNames().then(redraw);
+loadNames().then(() => {
+  searchInput.disabled = false;
+  showSelected();
+  redraw();
+});

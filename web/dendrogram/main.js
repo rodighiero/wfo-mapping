@@ -42,6 +42,8 @@ import { data, loadData, loadNames, names } from "../data.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
 import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { buildControls } from "./panels.js";
+import { NONE, inspectorCells } from "../inspector.js";
+import { field, findTaxa } from "../search.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest
@@ -648,78 +650,6 @@ function pointAt() {
   inspectorLines.replaceChildren(...(key === null ? [] : inspectorCells(rank ? rankLines(rank) : taxonLines(x))));
 }
 
-// The inspector's cells, from what it says (see taxonLines and rankLines):
-// a section's title, across the panel, over a hairline; and each line a
-// row across it, on the inspector's grid's columns, its label, then its
-// text. A label is its
-// text, or [text, row] linked; a line's text is a string, or a list, one
-// item per line, each its text or [text, page or row] linked; null, nothing
-// (not even the placeholder); or { bar: [share, color] }, a bar that long
-// in that color, the share after it. A line's fifth field, when there,
-// tells its label is a rank, main or not, shown as in the ranks' panel,
-// dots leading from it to the text.
-function inspectorCells(list) {
-  const el = (tag, className, text) => {
-    const e = document.createElement(tag);
-    if (className) e.className = className;
-    return text === undefined ? e : setText(e, text);
-  };
-  // (a link to a page, or to a taxon by its row: see pointable)
-  const link = (text, href) => {
-    if (typeof href !== "number") return setText(Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener" }), text);
-    const a = setText(Object.assign(document.createElement("a"), { href: "#", className: "pick" }), text);
-    a.dataset.x = href;
-    return a;
-  };
-  const bar = ([share, color]) => {
-    const value = el("div", "bar"), track = el("div", "track"), fill = el("div");
-    fill.style.width = `${Math.max(1, 100 * share)}%`;
-    fill.style.background = shownColor(color);
-    track.append(fill);
-    value.append(track, el("span", "num", `${Math.round(100 * share)}%`));
-    return value;
-  };
-  const cells = [];
-  for (const entry of list) {
-    if (typeof entry === "string") {
-      cells.push(el("div", "section", entry));
-      continue;
-    }
-    let [label, text, className, href, main] = entry;
-    let value;
-    if (text === null) value = el("div");
-    else if (text.bar) value = bar(text.bar);
-    // (nothing to say: the placeholder, unlinked)
-    else if (!text.length) value = el("div", "none", NONE);
-    else if (Array.isArray(text)) {
-      value = el("div", `items ${className}`);
-      value.append(...text.map((item) => (Array.isArray(item) ? link(...item) : el("div", "", item))));
-    } else {
-      value = href !== undefined && href !== null ? link(text, href) : el("div", "", text);
-      if (className) value.classList.add(className);
-    }
-    const labelCell = Array.isArray(label) ? el("div", "label") : el("div", "label", label);
-    if (Array.isArray(label)) labelCell.append(link(...label));
-    const row = el("div", "line");
-    row.append(labelCell, value);
-    // (a rank, as in the ranks' panel, dots leading from it to the text: see
-    // .leader)
-    if (main !== undefined) {
-      [labelCell, value].forEach((cell) => cell.classList.add("leader"));
-      if (main) labelCell.classList.add("main");
-    }
-    // (a line linked to one taxon, by its label or its text, a largest or a
-    // line of the branch, points at it and picks it whole, as a row of the
-    // ranks' panel)
-    const x = Array.isArray(label) ? label[1] : href;
-    if (typeof x === "number") row.dataset.x = x;
-    // (a list of more than one, set apart from the others: see .multi)
-    if (Array.isArray(text) && text.length > 1) row.classList.add("multi");
-    cells.push(row);
-  }
-  return cells;
-}
-
 // Searching the tree, in the panel at the top right: as one types, the taxa
 // whose names start with the text, then those with a word that does, then
 // those that hold it anywhere, coarser ranks and then larger clades first
@@ -733,10 +663,8 @@ function inspectorCells(list) {
 // it fly to what is selected (see flyTo), and empty the field, unselecting.
 // "/" goes to the field; Escape undoes what is typed, else unselects, else
 // leaves the field.
-const SEARCH_LIMIT = 12;   // taxa listed at most
 const searchInput = document.getElementById("search-input"), searchList = document.getElementById("search-results");
 const locate = document.getElementById("locate"), clear = document.getElementById("clear");
-let lowerNames = null;     // every row's name in lower case, for matching (made at the first search)
 let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
 // the name of what is selected and of what is pointed at, for the field ("":
 // none, see pointAt); whether the field holds what is typed in it instead
@@ -750,36 +678,6 @@ function showField() {
   const placeholder = hint || (names ? "Search a name or WFO ID" : "loading names…");
   if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder;
   clear.disabled = !searchInput.value && selected === null;
-}
-// The rows matching `query`, best first, at most SEARCH_LIMIT: none for less
-// than two letters, or before the names have loaded.
-function findTaxa(query) {
-  const q = query.trim().toLowerCase();
-  if (!names || q.length < 2) return [];
-  if (/^wfo-\d{10}$/.test(q)) {
-    const x = names.findIndex((line) => line.split("\t", 2)[1] === q);
-    return x >= 0 ? [x] : [];
-  }
-  lowerNames ??= names.map((line) => line.split("\t", 1)[0].toLowerCase());
-  const t = structure, { level, n_species } = data;
-  // how well a name matches (lower is better; -1: not at all)
-  const score = (name) => (name === q ? 0 : name.startsWith(q) ? 1 : name.includes(" " + q) ? 2 : name.includes(q) ? 3 : -1);
-  // a before b: the better match, in the tree, coarser, more species
-  const before = (a, b) => a.score - b.score || a.out - b.out || level[a.x] - level[b.x]
-    || n_species[b.x] - n_species[a.x] || a.x - b.x;
-  // the best so far, in order
-  const best = [];
-  for (let x = 0; x < lowerNames.length; x++) {
-    const s = score(lowerNames[x]);
-    if (s < 0) continue;
-    const m = { x, score: s, out: t.ring[x] < 0 ? 1 : 0 };
-    if (best.length === SEARCH_LIMIT && before(m, best[best.length - 1]) >= 0) continue;
-    let i = best.length;
-    while (i > 0 && before(m, best[i - 1]) < 0) i--;
-    best.splice(i, 0, m);
-    if (best.length > SEARCH_LIMIT) best.pop();
-  }
-  return best.map((m) => m.x);
 }
 // List `results`, each with its rank, `active` marked; "no taxa found" when
 // the text typed finds none; nothing while it is too short, or the field
@@ -815,7 +713,7 @@ function nextResult(from, step) {
   return -1;
 }
 function searchAgain() {
-  results = typing ? findTaxa(searchInput.value) : [];
+  results = typing ? findTaxa(searchInput.value, (x) => (structure.ring[x] < 0 ? 1 : 0)) : [];
   active = nextResult(0, 1);
   showResults();
 }
@@ -1100,7 +998,6 @@ function flyPlace(radii, R, cx, cy, e) {
   view.y = fly.s0[1] + (ey - fly.s0[1]) * f - py;
 }
 
-const NONE = "–";   // the inspector's text where there is nothing to say
 // (of the line drawn for taxon x, as the tree flows: see drawnHit)
 const drawnAngleOf = (x) => drawnAngle(kept, drawnHit(x).h);
 // (what keeps taxon x where it is as the tree flows again, see anchorTurn;
@@ -1293,18 +1190,6 @@ function traitLines(kind, h) {
   const lines = listed.map((k) => [inf[kind][k], { bar: [tally[k] / all, TRAIT_COLORS[kind][inf[kind][k]] ?? OTHER_GREY] }]);
   if (more) lines.push(["", `${more} more ${more > 1 ? kind : kind.slice(0, -1)}`, "note"]);
   return lines;
-}
-
-// Field i of node x's line in web_txt.txt.gz (see web_export.py): 0 its
-// name, 1 its WFO ID, 2 its authorship, 3 where it was published, 4 its
-// basionym, 5 its IPNI ID (less its prefix), 6 a page about it elsewhere
-// (* for POWO's for its IPNI ID); "" until the names have loaded, or if
-// none. The last line asked for is kept split.
-let fieldsOf = { x: -1, fields: [] };
-function field(x, i) {
-  if (!names) return "";
-  if (fieldsOf.x !== x) fieldsOf = { x, fields: names[x]?.split("\t") ?? [] };
-  return fieldsOf.fields[i] ?? "";
 }
 
 canvas.addEventListener("dblclick", () => {
