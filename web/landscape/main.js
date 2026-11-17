@@ -732,7 +732,7 @@ let lastMove = -Infinity, settle = 0;
 const moved = () => {
   lastMove = performance.now();
   clearTimeout(settle);
-  settle = setTimeout(redraw, MOVING + 20);
+  settle = setTimeout(() => { redraw(); keepSettings(); }, MOVING + 20);   // (the view kept where it stopped)
 };
 const LINES_FRONT = { alpha: [0.45, 1], size: [0.6, 1.2] }, LINES_BACK = { alpha: [0.9, 0.7], size: [0.6, 0.5] };
 // (a line through `pts`, x, y, … in pixels, into `path`: a centripetal
@@ -1285,7 +1285,7 @@ canvas.addEventListener("pointerup", (e) => {
   glide = requestAnimationFrame(step);
 });
 canvas.addEventListener("pointercancel", () => { drag = null; });
-canvas.addEventListener("dblclick", () => { stopGlide(); Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); });
+canvas.addEventListener("dblclick", () => { stopGlide(); Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); keepSettings(); });
 addEventListener("resize", redraw);
 projectionField.addEventListener("change", redraw);
 // the species, the labels and the elevation lines, each shown or hidden by
@@ -1318,8 +1318,8 @@ const greyGlobe = () => {
 projectionField.addEventListener("change", greyGlobe);
 globeField.addEventListener("change", (e) => ([globePerspective, globeFar].includes(e.target) ? recutNow() : redraw()));
 lightField.addEventListener("change", redraw);
-// The projection, the checkboxes, the labels' type and the elevation's
-// settings: their defaults from settings.json, which the dev
+// The projection, the checkboxes, the labels' type, the elevation's
+// settings and the view (where it last stopped): their defaults from settings.json, which the dev
 // server writes as they change (vite.config.js: POST /settings/landscape),
 // so that they are kept with the page and published with it; over them,
 // what this browser kept (localStorage, "landscape:settings"), for a
@@ -1350,10 +1350,13 @@ try {
   for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
   restoreInputs(typeInputs, kept.type);
   restoreInputs(linesInputs, kept.lines);
+  const { lon, lat, zoom } = kept.view ?? {};
+  if ([lon, lat, zoom].every(Number.isFinite)) Object.assign(view, { lon, lat, zoom: Math.min(64, Math.max(1, zoom)) });
 } catch { /* nothing kept, or no storage */ }
 let saving = 0;
 const keepSettings = () => {
-  const kept = { projection: projection.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines } };
+  const kept = { projection: projection.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines },
+    view: { lon: +view.lon.toFixed(4), lat: +view.lat.toFixed(4), zoom: +view.zoom.toFixed(3) } };
   for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
   try { localStorage.setItem(SETTINGS, JSON.stringify(kept)); } catch { /* no storage */ }
   // to settings.json, once the panel has stood still a moment (a slider

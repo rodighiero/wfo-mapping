@@ -24,6 +24,11 @@
     "strong": 0.75,
     "opacity": 0.7
   },
+  "view": {
+    "lon": 0,
+    "lat": 0,
+    "zoom": 1
+  },
   "dots": true,
   "labels": true,
   "elevation": true,
