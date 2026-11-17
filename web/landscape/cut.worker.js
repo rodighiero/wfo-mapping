@@ -1,8 +1,11 @@
 // The labels' cut, off the page's thread, so that it can be made again
 // while the globe turns without holding up its drawing: main.js sends the
 // tree and the species' places on the sphere once ("tree"), then, as the
-// view moves, which species are in view on each side and where on the
-// screen ("cut"), and gets back each side's labels (see clusters).
+// view moves, the view and its projection ("cut"), from which this finds
+// which species are in view on each side and where on the screen (see
+// projections.js), and gets back each side's labels (see clusters).
+
+import { PROJECTIONS, projectAll } from "./projections.js";
 
 let count, parent, level, SPECIES, umapRows, ux, uy, uz, n, leaves, synonyms;
 
@@ -127,6 +130,9 @@ function speciesLabels(mask, zoom) {
 
 // each side's last cut, its classes, for STICKY
 const last = { front: null, back: null };
+// which species are in view on the near side, which behind the globe, and
+// where on the screen (CSS pixels), for the cut being made
+let inFront, inBack, sx, sy;
 onmessage = ({ data: m }) => {
   if (m.type === "tree") {
     ({ count, parent, level, SPECIES, umapRows, synonyms } = m);
@@ -146,11 +152,15 @@ onmessage = ({ data: m }) => {
     }
     return;
   }
+  if (inFront?.length !== n) {
+    inFront = new Uint8Array(n); inBack = new Uint8Array(n); sx = new Float32Array(n); sy = new Float32Array(n);
+  }
+  projectAll(PROJECTIONS[m.projection], m.view, ux, uy, uz, inFront, m.far ? inBack : null, sx, sy);
   const side = (name) => {
-    const v = m[name];
-    if (!v) { last[name] = null; return null; }
-    if (m.kind === "species") return speciesLabels(v.mask, m.zoom);
-    const cutOf = mdlCut(v.mask, v.sx, v.sy, m.grain, last[name]), list = clusters(v.mask, cutOf, m.zoom);
+    const mask = name === "front" ? inFront : m.far ? inBack : null;
+    if (!mask) { last[name] = null; return null; }
+    if (m.kind === "species") return speciesLabels(mask, m.zoom);
+    const cutOf = mdlCut(mask, sx, sy, m.grain, last[name]), list = clusters(mask, cutOf, m.zoom);
     last[name] = new Set(list.map((l) => l.key));
     return list;
   };

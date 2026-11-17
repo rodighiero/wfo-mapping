@@ -2,7 +2,7 @@
   "projection": "globe",
   "kind": "taxa",
   "type": {
-    "sizing": "children",
+    "sizing": "synonyms",
     "font": "mono",
     "weight": 600,
     "small": 6,
@@ -25,9 +25,9 @@
     "opacity": 0.7
   },
   "view": {
-    "lon": -0.1237,
-    "lat": 2.1436,
-    "zoom": 2.121
+    "lon": -4.7175,
+    "lat": 34.1677,
+    "zoom": 1
   },
   "dots": true,
   "labels": true,
