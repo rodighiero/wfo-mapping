@@ -25,9 +25,9 @@
     "opacity": 0.7
   },
   "view": {
-    "lon": 0,
-    "lat": 0,
-    "zoom": 1
+    "lon": -0.1237,
+    "lat": 2.1436,
+    "zoom": 2.121
   },
   "dots": true,
   "labels": true,
