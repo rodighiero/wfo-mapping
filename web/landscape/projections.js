@@ -16,10 +16,19 @@
 // of the sphere x towards the viewer; `within(dx, dy, f)` whether a
 // point that far from the centre is inside the outline, `f` its half side
 // (see onScreen, which adds the window);
-// `outline(ctx, cx, cy, f)` the frame's path. Mercator: cut at the
-// latitude that makes it square (±85.05°, as web maps are), 2π a side, in
-// a square frame; its y, −ln tan(π/4 + φ/2), is −atanh(sin φ), the sine
-// being the point's z, and it is cut where that sine passes tanh(π).
+// `outline(ctx, cx, cy, f)` the frame's path. The maps (`flat`) say too
+// how wide they are (`halfWidth`, in its units: a line crossing the
+// antimeridian jumps across it), how tall their frame is for its width
+// (`aspect`), how much more they stretch than at the centre at worst,
+// within `Y` of it (`stretch(Y)`), and how far from the centre, an angle,
+// the sphere shows within X and Y of it (`reach(X, Y)`; see main.js's
+// viewReach). Mercator: cut at the latitude that makes it square (±85.05°,
+// as web maps are), 2π a side, in a square frame; its y, −ln tan(π/4 +
+// φ/2), is −atanh(sin φ), the sine being the point's z, and it is cut
+// where that sine passes tanh(π). Equal Earth (Šavrič, Patterson & Jenny,
+// 2018): equal-area, so that the species' density reads true everywhere,
+// its parallels straight, its meridians curving to the poles, which are
+// lines; in a frame as wide as it is, about half as tall.
 export const MAX_LAT = 2 * Math.atan(Math.exp(Math.PI)) - Math.PI / 2, MAX_Z = Math.tanh(Math.PI);
 const round = {
   within: (dx, dy, f) => dx * dx + dy * dy <= f * f,
@@ -69,14 +78,83 @@ function globe(D) {
     },
   };
 }
+// (the map's reach: the farthest of the points of the window's sides, the
+// corners and the middles, that are on the map; π when one is not)
+function sampledReach(p, X, Y) {
+  const out = [0, 0, 0];
+  let reach = 0;
+  for (const [x, y] of [[X, Y], [X, -Y], [-X, Y], [-X, -Y], [X, 0], [-X, 0], [0, Y], [0, -Y]]) {
+    if (!p.invert(x, y, out)) return Math.PI;
+    reach = Math.max(reach, Math.acos(Math.max(-1, Math.min(1, out[0]))));
+  }
+  return reach;
+}
+// Equal Earth's y, θ its parametric latitude (sin θ = √3/2 sin φ), and its
+// derivative, which its x divides by
+const EE = [1.340264, -0.081106, 0.000893, 0.003796], SQ3 = Math.sqrt(3);
+const eeY = (t) => { const t2 = t * t, t6 = t2 * t2 * t2; return t * (EE[0] + EE[1] * t2 + t6 * (EE[2] + EE[3] * t2)); };
+const eeDY = (t) => { const t2 = t * t, t6 = t2 * t2 * t2; return EE[0] + 3 * EE[1] * t2 + t6 * (7 * EE[2] + 9 * EE[3] * t2); };
+export const EE_X = (2 * SQ3 * Math.PI) / (3 * EE[0]), EE_Y = eeY(Math.PI / 3);
+const equalEarth = {
+  flat: true,
+  halfWidth: EE_X,
+  aspect: EE_Y / EE_X,
+  within: (dx, dy, f) => Math.abs(dx) <= f && Math.abs(dy) <= f * (EE_Y / EE_X),
+  // (its edges, the antimeridian either side, joined by the poles' lines)
+  outline(ctx, cx, cy, f) {
+    const k = f / EE_X, steps = 90, edge = (t) => (2 * SQ3 * Math.PI * Math.cos(t)) / (3 * eeDY(t));
+    for (let i = 0; i <= steps; i++) {
+      const t = Math.PI / 3 - (2 * Math.PI / 3) * (i / steps);
+      ctx[i ? "lineTo" : "moveTo"](cx + k * edge(t), cy - k * eeY(t));
+    }
+    for (let i = steps; i >= 0; i--) {
+      const t = Math.PI / 3 - (2 * Math.PI / 3) * (i / steps);
+      ctx.lineTo(cx - k * edge(t), cy - k * eeY(t));
+    }
+    ctx.closePath();
+  },
+  scale: (side) => side / (2 * EE_X),
+  centre: 1,
+  depth: () => 1,
+  stretch: () => 2,
+  reach(X, Y) { return sampledReach(this, X, Y); },
+  place(x, y, z, out) {
+    const t = Math.asin((SQ3 / 2) * Math.max(-1, Math.min(1, z)));
+    out[0] = (2 * SQ3 * Math.atan2(y, x) * Math.cos(t)) / (3 * eeDY(t)); out[1] = -eeY(t); out[2] = 1;
+    return 1;
+  },
+  // (θ found from y by Newton's method)
+  invert(X, Y, out) {
+    const y = -Y;
+    if (Math.abs(y) > EE_Y) return false;
+    let t = y / EE[0];
+    for (let i = 0; i < 8; i++) t = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, t - (eeY(t) - y) / eeDY(t)));
+    const lon = (3 * X * eeDY(t)) / (2 * SQ3 * Math.cos(t));
+    if (Math.abs(lon) > Math.PI) return false;
+    const lat = Math.asin(Math.max(-1, Math.min(1, (2 * Math.sin(t)) / SQ3)));
+    out[0] = Math.cos(lat) * Math.cos(lon); out[1] = Math.cos(lat) * Math.sin(lon); out[2] = Math.sin(lat);
+    return true;
+  },
+};
 export const PROJECTIONS = {
   globe: globe(Infinity),
   perspective: globe(PERSPECTIVE),
   mercator: {
     ...square,
+    flat: true,
+    halfWidth: Math.PI,
+    aspect: 1,
     scale: (side) => side / (2 * Math.PI),
     centre: 1,
     depth: () => 1,
+    stretch: (Y) => Math.cosh(Math.min(Math.PI, Y)),
+    // (a point (λ, φ) from the centre lies arccos(cos φ cos λ) from it:
+    // farthest at the window's corners, or, the window reaching past 90° of
+    // longitude, at its sides' middles)
+    reach(X, Y) {
+      const cosX = Math.cos(Math.min(Math.PI, X)), cosY = 1 / Math.cosh(Math.min(Math.PI, Y));
+      return Math.acos(cosX >= 0 ? cosX * cosY : cosX);
+    },
     place(x, y, z, out) {
       if (!(Math.abs(z) <= MAX_Z)) return 0;
       out[0] = Math.atan2(y, x); out[1] = -Math.atanh(z); out[2] = 1;
@@ -89,6 +167,7 @@ export const PROJECTIONS = {
       return true;
     },
   },
+  equalEarth,
 };
 // The sphere turned by `lon` about its axis and then tilted by `lat`
 // (radians), so that the point then at longitude and latitude 0 faces the

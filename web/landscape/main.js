@@ -1,6 +1,6 @@
 // The landscape: the species alone, one white point each, where
 // data/landscape_umap.py put them with UMAP from the taxonomy alone, on a
-// sphere, drawn as a globe or as a map in Mercator's projection (see
+// sphere, drawn as a globe or as a map, Mercator's or the equal-area Equal Earth (see
 // PROJECTIONS, where others can join), with elevation lines where the
 // species are dense (see dem and drawContours). The globe can be seen in
 // perspective, its far side showing through it (see drawFarSide), its names
@@ -19,7 +19,7 @@
 import { data, names, loadData, loadNames } from "../data.js";
 import { createGlyphs } from "./glyphs.js";
 import { folding } from "../fold.js";
-import { PROJECTIONS, PERSPECTIVE, MAX_Z, turn, unturn, onScreen } from "./projections.js";
+import { PROJECTIONS, PERSPECTIVE, MAX_Z, EE_X, EE_Y, turn, unturn, onScreen } from "./projections.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../dendrogram/colors.js";
 import { DATES } from "../dendrogram/settings.js";
 import { MAIN_RANKS, ladderOrder } from "../dendrogram/tree.js";
@@ -304,7 +304,7 @@ const labelFace = (italic) => ({
 function loadType() {
   const sample = [false, true].map((italic) => `${italic ? "italic " : ""}${labelType.weight} 16px ${FONTS[labelType.font] ?? FONTS.sans}`);
   Promise.all(sample.map((font) => document.fonts.load(font))).catch(() => {})
-    .then(() => { glyphs.reset(); widths.clear(); redraw(); });
+    .then(() => { glyphs.reset(); widths.clear(); typeVersion++; redraw(); });
 }
 // The labels set, steadily: each name, once shown, keeps its point on the
 // sphere and its size, and is set before the others, so that it stays as
@@ -399,7 +399,10 @@ function drawLabels(f, list, side, placed, batch, dt) {
   for (const st of order) {
     const text = labelName(st.key);
     const face = labelFace(labelType.italic && level[st.key] >= GENUS);
-    const { advances, total } = text ? lettersOf(face, st.size, text) : { advances: [], total: 0 };
+    // (its letters' advances, kept on it until its size or the type changes)
+    const lettersAs = `${st.size}|${typeVersion}`;
+    if (st.lettersAs !== lettersAs) [st.letters, st.lettersAs] = [text ? lettersOf(face, st.size, text) : { advances: [], total: 0 }, lettersAs];
+    const { advances, total } = st.letters;
     const w = total + 4, h = st.size * 1.3;
     // where it would be set, and whether it fits there
     let letters = null, ok = false;
@@ -544,7 +547,7 @@ const points = (() => {
     return sh;
   };
   // Each species projected here, on the GPU, as projections.js does it
-  // (`mode`: 0 the globe, 1 in perspective, 2 Mercator; the view's turn as
+  // (`mode`: 0 the globe, 1 in perspective, 2 Mercator, 3 Equal Earth; the view's turn as
   // its three rows), so that the page uploads nothing as the view moves:
   // x, y in device pixels from the top left, the shade (on the near side,
   // positive, the color's share, from 0.35 at the outline to 1; behind the
@@ -567,7 +570,8 @@ const points = (() => {
     uniform vec2 pixel; uniform float size; uniform float shift; uniform float side; uniform float shaped; uniform vec2 centre;
     uniform float fade;
     out vec4 tint; out vec2 dir; out float along; out float across; out float box;
-    const float D = ${PERSPECTIVE.toFixed(1)}, MAX_Z = ${MAX_Z};
+    const float D = ${PERSPECTIVE.toFixed(1)}, MAX_Z = ${MAX_Z}, EE_ASPECT = ${EE_Y / EE_X};
+    const float A1 = 1.340264, A2 = -0.081106, A3 = 0.000893, A4 = 0.003796;
     // (x, y in device pixels, the shade, the depth; the shade 0 where hidden)
     vec4 project() {
       vec3 t = vec3(dot(row0, sphere), dot(row1, sphere), dot(row2, sphere));
@@ -577,6 +581,12 @@ const points = (() => {
         if (abs(z) > MAX_Z) return vec4(0.0);
         o = vec2(atan(t.y, t.x), -0.5 * log((1.0 + z) / (1.0 - z)));
         depth = 1.0; near = true;
+      } else if (mode == 3) {
+        // (Equal Earth, see projections.js)
+        float th = asin(0.8660254 * clamp(t.z, -1.0, 1.0)), t2 = th * th, t6 = t2 * t2 * t2;
+        o = vec2(3.4641016 * atan(t.y, t.x) * cos(th) / (3.0 * (A1 + 3.0 * A2 * t2 + t6 * (7.0 * A3 + 9.0 * A4 * t2))),
+          -th * (A1 + A2 * t2 + t6 * (A3 + A4 * t2)));
+        depth = 1.0; near = true;
       } else if (mode == 0) {
         o = vec2(t.y, -t.z); depth = min(1.0, abs(t.x)); near = t.x > 0.0;
       } else {
@@ -585,7 +595,8 @@ const points = (() => {
       }
       vec2 d = radius * o;
       if (abs(d.x) > window.x || abs(d.y) > window.y) return vec4(0.0);
-      if (mode == 2 ? max(abs(d.x), abs(d.y)) > frame : dot(d, d) > frame * frame) return vec4(0.0);
+      if (mode == 2 ? max(abs(d.x), abs(d.y)) > frame : mode == 3 ? abs(d.x) > frame || abs(d.y) > frame * EE_ASPECT
+        : dot(d, d) > frame * frame) return vec4(0.0);
       float shade = near ? 0.35 + 0.65 * depth : -(backShade.x + (backShade.y - backShade.x) * depth);
       return vec4(centre + d + shift, shade, depth);
     }
@@ -644,7 +655,7 @@ const points = (() => {
   gl.vertexAttribPointer(colorAt, 4, gl.UNSIGNED_BYTE, true, 0, 0);
   const u = Object.fromEntries(["row0", "row1", "row2", "mode", "radius", "frame", "window", "backShade",
     "pixel", "size", "shift", "side", "shaped", "centre", "fade"].map((name) => [name, gl.getUniformLocation(program, name)]));
-  const MODES = { globe: 0, perspective: 1, mercator: 2 };
+  const MODES = { globe: 0, perspective: 1, mercator: 2, equalEarth: 3 };
   let shownColors = null;
   return {
     // the species' places on the sphere, once, and again when the layout changes
@@ -698,10 +709,17 @@ points.places();
 const view = { lon: 0, lat: 0, zoom: 1 };
 // the projection chosen among the radio buttons, as `projection.value`
 const projectionField = document.getElementById("projection");
-const projection = { get value() { return projectionField.querySelector("input:checked").value; } };
+// (read once per change, not at every call, as it is asked for per label
+// and per frame)
+const projection = { value: projectionField.querySelector("input:checked").value };
+const readProjection = () => { projection.value = projectionField.querySelector("input:checked").value; };
+projectionField.addEventListener("change", readProjection);
+// (the frame's width at zoom 1: the window's less a margin, or less, for
+// its height to fit, a map's frame its `aspect` as tall as wide)
+const frameSide = (p = proj()) => Math.min(innerWidth - 80, (innerHeight - 80) / (p.aspect ?? 1));
 function frame() {
-  const w = innerWidth, h = innerHeight, side = Math.min(w, h) - 80;
-  const r = proj().scale(side) * view.zoom;
+  const w = innerWidth, h = innerHeight, p = proj(), side = frameSide(p);
+  const r = p.scale(side) * view.zoom;
   return { lon: view.lon, lat: view.lat, r, cx: w / 2, cy: h / 2, frame: side / 2 * view.zoom, hw: w / 2, hh: h / 2 };
 }
 // A stroke `width` CSS pixels wide at `alpha`, set on `c` (drawn with the
@@ -724,7 +742,7 @@ function hairline(c, width, alpha) {
 // REFINE_TIMES finer over its box and a cell round it, the elevation
 // bicubic there (see gridElevation), so that it reads round. Each line
 // drawn as a smooth curve through its points (see smoothLine), cut where
-// it leaves the side drawn, the frame or (Mercator) crosses the
+// it leaves the side drawn, the frame or (a map) crosses the
 // antimeridian; one path per level, clipped to the frame, from lines.faint
 // at the lowest to lines.strong at the highest (all by lines.opacity), lines.width wide, every
 // lines.index-th lines.bold wide; into `c`, of the near side, or (side −1)
@@ -912,17 +930,12 @@ function significance(xyz) {
   return sig;
 }
 // (how far from the point facing the viewer, an angle, the sphere shows in
-// the window, past its edges by `margin` px (negative): on the globe, the
-// farthest of the window's corners, or the frame's, where nearer; π when
-// one is off the sphere. On the map, a point (λ, φ) from the centre lies
-// arccos(cos φ cos λ) from it: farthest at the window's corners, or, the
-// window reaching past 90° of longitude, at its sides' middles.)
+// the window, past its edges by `margin` px (negative), the frame's where
+// nearer: on the globe, at the farthest of the window's corners, π when
+// one is off the sphere; on a map, as it says, see projections.js)
 function viewReach(f, p, margin) {
-  const X = Math.min(f.hw - margin, f.frame) / f.r, Y = Math.min(f.hh - margin, f.frame) / f.r;
-  if (projection.value === "mercator") {
-    const cosX = Math.cos(Math.min(Math.PI, X)), cosY = 1 / Math.cosh(Math.min(Math.PI, Y));
-    return Math.acos(cosX >= 0 ? cosX * cosY : cosX);
-  }
+  const X = Math.min(f.hw - margin, f.frame) / f.r, Y = Math.min(f.hh - margin, f.frame * (p.aspect ?? 1)) / f.r;
+  if (p.reach) return p.reach(X, Y);
   const out = [0, 0, 0];
   return p.invert(X, Y, out) ? Math.acos(Math.max(-1, Math.min(1, out[0]))) : Math.PI;
 }
@@ -972,7 +985,7 @@ function sphereLines() {
 }
 function drawContours(f, c, side) {
   contourSet ??= sphereLines();
-  const p = proj(), mercator = projection.value === "mercator";
+  const p = proj(), flat = p.flat === true;
   const banded = projection.value === "globe" && globeLineDepth.checked, bands = banded ? DEPTH_BANDS : 1;
   const paths = levels.map(() => Array.from({ length: bands }, () => new Path2D()));
   const cl = Math.cos(f.lon), sl = Math.sin(f.lon), cp = Math.cos(f.lat), sp = Math.sin(f.lat);
@@ -982,13 +995,13 @@ function drawContours(f, c, side) {
   unturn(f, 1, 0, 0, eye);
   // (the horizon's angle from the eye: globe(5)'s at 1 / D)
   const horizon = Math.acos(projection.value === "globe" && globePerspective.checked ? 1 / PERSPECTIVE : 0);
-  const q = [0, 0, 0], margin = -0.1 * Math.min(f.hw, f.hh), wrap = f.r * Math.PI;
+  const q = [0, 0, 0], margin = -0.1 * Math.min(f.hw, f.hh), wrap = f.r * (p.halfWidth ?? Math.PI);
   // (the near side's lines culled by how far the window reaches; the points
   // kept by their significance, against SIMPLIFY px at the scale of the
-  // projection's centre, or (Mercator) of the highest latitude in view, where
-  // it stretches most)
+  // projection's centre, or (a map) where it stretches most within the
+  // window's height)
   const reach = side > 0 ? viewReach(f, p, margin) : Math.PI;
-  const stretch = mercator ? Math.cosh(Math.min(Math.PI, (f.hh - margin) / f.r)) : 1;
+  const stretch = p.stretch ? p.stretch((f.hh - margin) / f.r) : 1;
   const moving = performance.now() - lastMove < MOVING, thin2 = THIN * THIN;
   const tol = (moving ? SIMPLIFY_MOVING : SIMPLIFY) / (f.r * p.centre * stretch);
   const run = [];
@@ -999,7 +1012,7 @@ function drawContours(f, c, side) {
       const c0 = Math.max(-1, Math.min(1, eye[0] * line.cx + eye[1] * line.cy + eye[2] * line.cz));
       const t = Math.acos(c0);
       if (t - line.radius > reach) continue;
-      if (!mercator && (side > 0 ? t - line.radius > horizon : t + line.radius < horizon)) continue;
+      if (!flat && (side > 0 ? t - line.radius > horizon : t + line.radius < horizon)) continue;
       const xyz = line.xyz, sig = line.sig, m = xyz.length / 3;
       let band = -1, whole = true, px = 0;
       run.length = 0;
@@ -1025,7 +1038,7 @@ function drawContours(f, c, side) {
         const dx = f.r * q[0], dy = f.r * q[1];
         if (s !== side || !onScreen(p, f, dx, dy, margin)) { whole = false; flush(false); band = -1; continue; }
         const X = f.cx + dx, Y = f.cy + dy;
-        if (mercator && run.length && Math.abs(X - px) > wrap) { whole = false; flush(false); }
+        if (flat && run.length && Math.abs(X - px) > wrap) { whole = false; flush(false); }
         const b = banded ? Math.min(bands - 1, Math.floor(q[2] * bands)) : 0;
         if (b !== band && run.length) {
           run.push(X, Y);   // (the run reaches the next one's start, so none parts)
@@ -1430,6 +1443,7 @@ try {
   const kept = { ...saved, ...own, type: { ...saved.type, ...own.type }, lines: { ...saved.lines, ...own.lines } };
   const radio = projectionField.querySelector(`input[value="${kept.projection}"]`);
   if (radio) radio.checked = true;
+  readProjection();
   const scheme = coloringField.querySelector(`input[value="${kept.colors}"]`);
   if (scheme) scheme.checked = true;
   const kind = kindField.querySelector(`input[value="${kept.kind}"]`);
@@ -1609,8 +1623,8 @@ function flyTo({ lo, hi }) {
   for (let k = lo; k < hi; k += every) angles.push(Math.acos(Math.max(-1, Math.min(1, ux[k] * mx + uy[k] * my + uz[k] * mz))));
   angles.sort((a, b) => a - b);
   const spread = Math.max(1e-3, angles[Math.floor(0.9 * (angles.length - 1))]);
-  const p = proj(), side = Math.min(innerWidth, innerHeight) - 80;
-  const extent = projection.value === "mercator" ? spread : Math.sin(Math.min(Math.PI / 2, spread));
+  const p = proj(), side = frameSide(p);
+  const extent = p.flat ? spread : Math.sin(Math.min(Math.PI / 2, spread));
   const zoom = Math.min(FLY_ZOOM, Math.max(1, (FLY_FIT * Math.min(innerWidth, innerHeight)) / 2 / (extent * p.scale(side) * p.centre)));
   const lon0 = Math.atan2(my, mx), lat0 = Math.asin(mz);
   let to = null;
