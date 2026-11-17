@@ -105,6 +105,7 @@ const lines = {};
 const readLines = () => readInputs(linesInputs, lines);
 readLines();
 let demSmoothing;   // the smoothing the elevation was last made with
+let contourSet = null;   // the lines on the sphere, per level (see sphereLines)
 const DEM_LON = 720, DEM_LAT = 360;
 const cosLat = (j) => Math.cos((j + 0.5) * DEM_CELL - Math.PI / 2);
 const makeDem = () => {
@@ -141,6 +142,7 @@ const makeDem = () => {
   return out;
 };
 const makeLevels = () => {
+  contourSet = null;
   const order = Array.from(dem.keys()).sort((a, b) => dem[a] - dem[b]);
   const area = (c) => cosLat(Math.floor(c / DEM_LON));
   let total = 0, half = 0, median = 0;
@@ -158,8 +160,12 @@ let dem = makeDem(), levels = makeLevels();
 const catmullRom = (p0, p1, p2, p3, t) =>
   p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
 function elevation(px, py, pz) {
-  const x = (Math.atan2(py, px) + Math.PI) / DEM_CELL - 0.5;
-  const y = Math.max(0, Math.min(DEM_LAT - 1.001, (Math.asin(Math.max(-1, Math.min(1, pz))) + Math.PI / 2) / DEM_CELL - 0.5));
+  return gridElevation((Math.atan2(py, px) + Math.PI) / DEM_CELL - 0.5,
+    (Math.asin(Math.max(-1, Math.min(1, pz))) + Math.PI / 2) / DEM_CELL - 0.5);
+}
+// (the same at a point of the grid, x and y in cells from the first's centre)
+function gridElevation(x, y) {
+  y = Math.max(0, Math.min(DEM_LAT - 1.001, y));
   const i0 = Math.floor(x), j0 = Math.floor(y), fx = x - i0, fy = y - j0;
   const c0 = ((i0 - 1) % DEM_LON + DEM_LON) % DEM_LON, c1 = (c0 + 1) % DEM_LON, c2 = (c0 + 2) % DEM_LON, c3 = (c0 + 3) % DEM_LON;
   const row = (j) => {
@@ -672,28 +678,33 @@ function hairline(c, width, alpha) {
   c.lineWidth = px < 1 ? 1 / devicePixelRatio : width;
   c.globalAlpha = Math.min(1, alpha * Math.min(1, px));
 }
-// The elevation lines in view: the elevation sampled on a grid over the
-// frame, every few pixels (at most lines.detail a side), each node taken back
-// to the sphere through the projection's invert (none off the map), then
-// marching squares at each level, the lines interpolated along the cells'
-// sides, a saddle settled by the cell's mean; the cells' pieces joined, by
-// the sides they share, into lines, each drawn as a smooth curve through
-// their crossings (see smoothLine), so that a small ring round a
-// peak, a few cells across, reads round, not as a polygon; one path per level, clipped to
-// the frame, from lines.faint at the lowest to lines.strong at the highest,
-// lines.width wide, every lines.index-th lines.bold wide; into `c`,
-// of the near side, or (side −1) of the far one, fainter (BACK_LINES). On
-// the globe, by depth (when so checked), as Giant Shoulders shades its
-// grid: each cell's pieces in one of DEPTH_BANDS by how squarely the surface
-// faces the viewer there, thinner and fainter as it turns away (LINES_FRONT,
-// from the outline to the centre; LINES_BACK, behind, from the outline to
-// the far side's centre), so that the lines read as lying on a ball.
-// While the view moves (a drag, a glide, the wheel, within MOVING ms), on a
-// coarser grid (at most CONTOUR_GRID_MOVING), drawn again in full once it settles
-// (MOVING ms after it last moved: see moved).
-const CONTOUR_GRID_MOVING = 90, MOVING = 200, BACK_LINES = 0.5, DEPTH_BANDS = 6;
-let lastMove = -Infinity;
-let settle = 0;
+// The elevation lines: traced once on the sphere, on the elevation's own
+// grid (dem: its cells' centres, round the antimeridian), whenever the
+// elevation or its levels change (see sphereLines), and only projected as
+// the view moves, so that they keep to the globe as it turns, the same at
+// every frame, none flickering in or out as a grid fixed on the screen
+// would make them. Marching squares at each level, a saddle settled by the
+// cell's mean, the cells' pieces joined into lines (see traceLevel); a ring
+// at most REFINE cells across, round a summit, traced again on a grid
+// REFINE_TIMES finer over its box and a cell round it, the elevation
+// bicubic there (see gridElevation), so that it reads round. Each line
+// drawn as a smooth curve through its points (see smoothLine), cut where
+// it leaves the side drawn, the frame or (Mercator) crosses the
+// antimeridian; one path per level, clipped to the frame, from lines.faint
+// at the lowest to lines.strong at the highest, lines.width wide, every
+// lines.index-th lines.bold wide; into `c`, of the near side, or (side −1)
+// of the far one, fainter (BACK_LINES). On the globe, by depth (when so
+// checked), as Giant Shoulders shades its grid: each line's runs in one of
+// DEPTH_BANDS by how squarely the surface faces the viewer there, thinner
+// and fainter as it turns away (LINES_FRONT, from the outline to the
+// centre; LINES_BACK, behind, from the outline to the far side's centre),
+// so that the lines read as lying on a ball. A point within THIN px of the
+// last one kept is left out (most are, the globe seen whole), and while the
+// view moves (a drag, a glide, the wheel, within MOVING ms) the runs are
+// drawn straight from point to point, lighter to paint than curves, then
+// again as curves once it settles (MOVING ms after it last moved: see moved).
+const BACK_LINES = 0.5, DEPTH_BANDS = 6, REFINE = 4, REFINE_TIMES = 6, THIN = 1.5, MOVING = 200;
+let lastMove = -Infinity, settle = 0;
 const moved = () => {
   lastMove = performance.now();
   clearTimeout(settle);
@@ -739,24 +750,29 @@ function smoothLine(path, pts, ring) {
   }
   if (ring) path.closePath();
 }
-// (the elevation and the depth on a grid of nx × ny nodes `step` px apart
-// from (x0, y0) on the screen, NaN off the map)
-function sampleGrid(f, p, side, x0, y0, step, nx, ny) {
-  const v = new Float32Array(nx * ny), z = new Float32Array(nx * ny), s = [0, 0, 0], t = [0, 0, 0];
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const X = (x0 + i * step - f.cx) / f.r, Y = (y0 + j * step - f.cy) / f.r;
-    if (!p.invert(X, Y, s, side)) { v[j * nx + i] = NaN; continue; }
-    z[j * nx + i] = p.depth(s[0]);
-    unturn(f, s[0], s[1], s[2], t);
-    v[j * nx + i] = elevation(t[0], t[1], t[2]);
-  }
-  return { v, z };
-}
-// (the lines at elevation `lev` on such a grid: marching squares, the cells'
+// (the lines at elevation `lev` on a grid of nx × ny nodes `step` apart
+// from (x0, y0), its values g.v and depths g.z: marching squares, the cells'
 // pieces joined into lines by the sides they share; each { pts: x, y, …,
-// ring, band, and its box: x0, y0, x1, y1 })
-function traceLevel(g, x0, y0, step, nx, ny, lev, bands) {
+// ring, band, and its box: x0, y0, x1, y1 }. With `field(x, y)`, the
+// elevation between the nodes, each crossing found on it, by a few steps of
+// regula falsi along the cell's side from where the nodes' values put it,
+// rather than there: the lines then follow the smooth elevation, not the
+// grid's straight steps between its nodes.)
+function traceLevel(g, x0, y0, step, nx, ny, lev, bands, field = null) {
   const { v, z } = g;
+  // (how far from (ax, ay), its value va, towards (bx, by), vb, the side
+  // crosses lev, as a share of it)
+  const cross = (ax, ay, bx, by, va, vb) => {
+    let lo = 0, hi = 1, flo = va - lev, fhi = vb - lev, t = flo / (flo - fhi);
+    if (!field) return t;
+    for (let it = 0; it < 4; it++) {
+      const ft = field(ax + (bx - ax) * t, ay + (by - ay) * t) - lev;
+      if (ft === 0) return t;
+      if ((ft < 0) === (flo < 0)) { lo = t; flo = ft; fhi /= 2; } else { hi = t; fhi = ft; flo /= 2; }
+      t = lo + (hi - lo) * flo / (flo - fhi);
+    }
+    return t;
+  };
   // each piece's two ends, by the cell side each is on (2 × node: the side
   // to the right of the node, 2 × node + 1: the one below it), and its band
   const at1 = new Int32Array(2 * nx * ny).fill(-1), at2 = new Int32Array(2 * nx * ny).fill(-1);
@@ -769,10 +785,10 @@ function traceLevel(g, x0, y0, step, nx, ny, lev, bands) {
     const band = bands > 1 ? Math.min(bands - 1, Math.floor(((z[a] + z[a + 1] + z[b] + z[b + 1]) / 4) * bands)) : 0;
     const x = x0 + i * step, y = y0 + j * step;
     // the crossings on each side: top, right, bottom, left, each [side, x, y]
-    const top = () => [2 * a, x + step * (lev - tl) / (tr - tl), y];
-    const right = () => [2 * (a + 1) + 1, x + step, y + step * (lev - tr) / (br - tr)];
-    const bottom = () => [2 * b, x + step * (lev - bl) / (br - bl), y + step];
-    const left = () => [2 * a + 1, x, y + step * (lev - tl) / (bl - tl)];
+    const top = () => [2 * a, x + step * cross(x, y, x + step, y, tl, tr), y];
+    const right = () => [2 * (a + 1) + 1, x + step, y + step * cross(x + step, y, x + step, y + step, tr, br)];
+    const bottom = () => [2 * b, x + step * cross(x, y + step, x + step, y + step, bl, br), y + step];
+    const left = () => [2 * a + 1, x, y + step * cross(x, y, x, y + step, tl, bl)];
     const seg = (p, q) => {
       const [ea, ax, ay] = p(), [eb, bx, by] = q(), k = bandOf.length;
       ends.push(ea, eb); xy.push(ax, ay, bx, by); bandOf.push(band);
@@ -828,36 +844,117 @@ function traceLevel(g, x0, y0, step, nx, ny, lev, bands) {
   }
   return out;
 }
-// A ring at most REFINE_CELLS of the grid across (round a summit) traced
-// again on a grid REFINE times finer over its box and a cell round it, so
-// that it reads round whatever the detail; while the view is still, at most
-// REFINE_MAX a drawing.
-const REFINE_CELLS = 8, REFINE = 4, REFINE_MAX = 600;
-function drawContours(f, c, side) {
-  const moving = performance.now() - lastMove < MOVING;
-  const grid = moving ? Math.min(CONTOUR_GRID_MOVING, lines.detail) : lines.detail;
-  const p = proj(), step = Math.max(3, (2 * f.frame) / grid);
-  const banded = projection.value === "globe" && globeLineDepth.checked, bands = banded ? DEPTH_BANDS : 1;
-  const nx = Math.ceil((2 * f.frame) / step) + 1, x0 = f.cx - f.frame, y0 = f.cy - f.frame;
-  const g = sampleGrid(f, p, side, x0, y0, step, nx, nx);
-  const paths = levels.map(() => Array.from({ length: bands }, () => new Path2D()));
-  let refined = 0;
-  for (let l = 0; l < levels.length; l++) {
-    for (const line of traceLevel(g, x0, y0, step, nx, nx, levels[l], bands)) {
-      const small = line.ring && Math.max(line.x1 - line.x0, line.y1 - line.y0) < REFINE_CELLS * step;
-      if (small && !moving && refined < REFINE_MAX) {
-        refined++;
-        const fine = step / REFINE, sx = line.x0 - step, sy = line.y0 - step;
-        const mx = Math.ceil((line.x1 - line.x0 + 2 * step) / fine) + 1, my = Math.ceil((line.y1 - line.y0 + 2 * step) / fine) + 1;
-        const again = traceLevel(sampleGrid(f, p, side, sx, sy, fine, mx, my), sx, sy, fine, mx, my, levels[l], bands);
+// The lines on the sphere, per level: each { xyz: its points as unit
+// vectors, ring, and the cap holding it: its centre cx, cy, cz and the
+// cosine of its radius, cosR }; made again when the elevation or its levels
+// change (contourSet emptied by makeLevels).
+function sphereLines() {
+  const W = DEM_LON, H = DEM_LAT;
+  // (the grid with its first column again after its last, so that the
+  // lines run on across the antimeridian, cut there into two)
+  const v = new Float32Array((W + 1) * H);
+  for (let j = 0; j < H; j++) {
+    v.set(dem.subarray(j * W, (j + 1) * W), j * (W + 1));
+    v[j * (W + 1) + W] = dem[j * W];
+  }
+  const g = { v, z: null };
+  // (a point of the grid, in cells, to the sphere)
+  const toSphere = (pts) => {
+    const xyz = new Float32Array((pts.length / 2) * 3);
+    let sx = 0, sy = 0, sz = 0;
+    for (let q = 0, k = 0; q < pts.length; q += 2, k += 3) {
+      const lon = (pts[q] + 0.5) * DEM_CELL - Math.PI, lat = (pts[q + 1] + 0.5) * DEM_CELL - Math.PI / 2;
+      const x = Math.cos(lat) * Math.cos(lon), y = Math.cos(lat) * Math.sin(lon), z = Math.sin(lat);
+      xyz[k] = x; xyz[k + 1] = y; xyz[k + 2] = z;
+      sx += x; sy += y; sz += z;
+    }
+    const norm = Math.hypot(sx, sy, sz) || 1;
+    const cx = sx / norm, cy = sy / norm, cz = sz / norm;
+    let cosR = 1;
+    for (let k = 0; k < xyz.length; k += 3) cosR = Math.min(cosR, cx * xyz[k] + cy * xyz[k + 1] + cz * xyz[k + 2]);
+    return { xyz, cx, cy, cz, cosR };
+  };
+  return levels.map((lev) => {
+    const out = [];
+    for (const line of traceLevel(g, 0, 0, 1, W + 1, H, lev, 1, gridElevation)) {
+      let pts = line.pts, ring = line.ring;
+      if (ring && line.x1 - line.x0 < REFINE && line.y1 - line.y0 < REFINE) {
+        const step = 1 / REFINE_TIMES, sx = line.x0 - 1, sy = line.y0 - 1;
+        const mx = Math.ceil((line.x1 - line.x0 + 2) / step) + 1, my = Math.ceil((line.y1 - line.y0 + 2) / step) + 1;
+        const fine = new Float32Array(mx * my);
+        for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) fine[j * mx + i] = gridElevation(sx + i * step, sy + j * step);
+        const again = traceLevel({ v: fine, z: null }, sx, sy, step, mx, my, lev, 1, gridElevation);
         if (again.length && again.every((r) => r.ring)) {
-          for (const r of again) smoothLine(paths[l][r.band], r.pts, true);
+          for (const r of again) out.push({ ...toSphere(r.pts), ring: true });
           continue;
         }
       }
-      smoothLine(paths[l][line.band], line.pts, line.ring);
+      out.push({ ...toSphere(pts), ring });
     }
-  }
+    return out;
+  });
+}
+function drawContours(f, c, side) {
+  contourSet ??= sphereLines();
+  const p = proj(), mercator = projection.value === "mercator";
+  const banded = projection.value === "globe" && globeLineDepth.checked, bands = banded ? DEPTH_BANDS : 1;
+  const paths = levels.map(() => Array.from({ length: bands }, () => new Path2D()));
+  const cl = Math.cos(f.lon), sl = Math.sin(f.lon), cp = Math.cos(f.lat), sp = Math.sin(f.lat);
+  // the view's direction on the sphere (what faces the viewer), for culling
+  // a line whose cap is wholly on the other side of the globe's horizon
+  const eye = [0, 0, 0];
+  unturn(f, 1, 0, 0, eye);
+  const horizon = projection.value === "globe" && globePerspective.checked ? 1 / 5 : 0;   // (globe(5)'s, 1 / D)
+  const q = [0, 0, 0], margin = f.frame * 1.1, wrap = f.r * Math.PI;
+  const moving = performance.now() - lastMove < MOVING, thin2 = THIN * THIN;
+  const run = [];
+  contourSet.forEach((byLevel, l) => {
+    for (const line of byLevel) {
+      if (!mercator) {
+        // (the cap's nearest and farthest angles from the eye, against the horizon's)
+        const c0 = Math.max(-1, Math.min(1, eye[0] * line.cx + eye[1] * line.cy + eye[2] * line.cz));
+        const t = Math.acos(c0), r = Math.acos(Math.max(-1, Math.min(1, line.cosR))), h = Math.acos(horizon);
+        if (side > 0 ? t - r > h : t + r < h) continue;
+      }
+      const xyz = line.xyz, m = xyz.length / 3;
+      let band = -1, whole = true, px = 0;
+      run.length = 0;
+      const flush = (ring) => {
+        if (run.length >= 4) {
+          const path = paths[l][Math.max(0, band)];
+          if (!moving) smoothLine(path, run, ring);
+          else {
+            path.moveTo(run[0], run[1]);
+            for (let i = 2; i < run.length; i += 2) path.lineTo(run[i], run[i + 1]);
+            if (ring) path.closePath();
+          }
+        }
+        run.length = 0;
+      };
+      for (let k = 0; k < m; k++) {
+        const x = xyz[3 * k], y = xyz[3 * k + 1], z = xyz[3 * k + 2];
+        const a = x * cl + y * sl;
+        const s = p.place(a * cp + z * sp, -x * sl + y * cl, -a * sp + z * cp, q);
+        const dx = f.r * q[0], dy = f.r * q[1];
+        if (s !== side || !p.within(dx, dy, margin)) { whole = false; flush(false); band = -1; continue; }
+        const X = f.cx + dx, Y = f.cy + dy;
+        if (mercator && run.length && Math.abs(X - px) > wrap) { whole = false; flush(false); }
+        const b = banded ? Math.min(bands - 1, Math.floor(q[2] * bands)) : 0;
+        if (b !== band && run.length) {
+          run.push(X, Y);   // (the run reaches the next one's start, so none parts)
+          whole = false;
+          flush(false);
+        }
+        band = b;
+        // (close to the last point kept: left out, unless the line's last)
+        const n2 = run.length;
+        if (n2 && k < m - 1 && (X - run[n2 - 2]) ** 2 + (Y - run[n2 - 1]) ** 2 < thin2) continue;
+        run.push(X, Y);
+        px = X;
+      }
+      flush(line.ring && whole);
+    }
+  });
   c.save();
   c.beginPath();
   p.outline(c, f.cx, f.cy, f.frame);

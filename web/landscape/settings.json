@@ -22,8 +22,7 @@
     "width": 0.4,
     "bold": 0.8,
     "faint": 0.15,
-    "strong": 0.75,
-    "detail": 160
+    "strong": 0.75
   },
   "dots": false,
   "labels": false,
