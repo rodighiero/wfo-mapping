@@ -20,6 +20,9 @@ import { data, names, loadData, loadNames } from "../data.js";
 import { createGlyphs } from "./glyphs.js";
 import { folding } from "../fold.js";
 import { PROJECTIONS, PERSPECTIVE, MAX_Z, turn, unturn, onScreen } from "./projections.js";
+import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../dendrogram/colors.js";
+import { DATES } from "../dendrogram/settings.js";
+import { ladderOrder } from "../dendrogram/tree.js";
 
 // The settings' panels (index.html), each folding to its title, as the
 // dendrogram's; folded at first those with data-folded, unless this browser
@@ -53,13 +56,77 @@ if (!umapXY) {
   throw new Error(message);
 }
 
-// Each species' color, as [r, g, b, 255] at 4 × its place in umapRows: all
-// pure white (black by day, on white paper).
+// Each species' color, as [r, g, b, 255] at 4 × its place in umapRows, by
+// what the colors panel shows (`coloring`), as the dendrogram colors its
+// lines (../dendrogram/colors.js), each as the page's theme shows it: plain,
+// pure white (black by day, on white paper); its major group's (the
+// dendrogram's color for it); its biome's; its continent's, when its native
+// range is on one only (several: grey, as the dendrogram's mixed clades); or
+// its date added, changed, or year published, on the dendrogram's ramps.
+// Grey where it is not known.
+const groupColors = assignGroupColors(data, ladderOrder(data));
+const coloringField = document.getElementById("colors");
+const coloring = { get value() { return coloringField.querySelector("input:checked").value; } };
+function colorOfSpecies(kind) {
+  if (kind === "groups") return (row) => groupColors[data.group[row]] ?? OTHER_GREY;
+  if (kind === "biomes" || kind === "continents") {
+    const names = inf[kind], palette = TRAIT_COLORS[kind];
+    const colors = names.map((name) => palette[name] ?? OTHER_GREY);
+    if (kind === "biomes") return (row) => colors[data.biome[row]] ?? OTHER_GREY;
+    return (row) => {
+      const bits = data.continent[row];
+      return bits && !(bits & (bits - 1)) ? colors[31 - Math.clz32(bits)] ?? OTHER_GREY : OTHER_GREY;
+    };
+  }
+  if (kind in DATES) {
+    const day = data[DATES[kind].column], { step, colors } = dateScale(kind);
+    return (row) => (day[row] ? colors[step[day[row]]] : OTHER_GREY);
+  }
+  return null;
+}
 function speciesColors() {
-  const v = document.documentElement.dataset.theme === "dark" ? 255 : 0;
-  const out = new Uint8Array(umapRows.length * 4).fill(v);
-  for (let k = 0; k < umapRows.length; k++) out[4 * k + 3] = 255;
+  const out = new Uint8Array(n * 4), colorOf = colorOfSpecies(coloring.value);
+  if (!colorOf) {
+    out.fill(document.documentElement.dataset.theme === "dark" ? 255 : 0);
+    for (let k = 0; k < n; k++) out[4 * k + 3] = 255;
+    return out;
+  }
+  // (each color as the theme shows it, in bytes, once)
+  const bytes = new Map();
+  for (let k = 0; k < n; k++) {
+    const color = colorOf(umapRows[k]);
+    let rgb = bytes.get(color);
+    if (!rgb) bytes.set(color, (rgb = [1, 3, 5].map((i) => parseInt(shownColor(color).slice(i, i + 2), 16))));
+    out[4 * k] = rgb[0]; out[4 * k + 1] = rgb[1]; out[4 * k + 2] = rgb[2]; out[4 * k + 3] = 255;
+  }
   return out;
+}
+// The legend, under the choice, as the dendrogram's: each name in its color
+// (the major groups those colored, then the rest), then grey for what is
+// not known; for dates, the ramp, its first, middle and last years under it.
+const legendRow = document.getElementById("legend-row"), legend = document.getElementById("legend");
+function showLegend() {
+  const kind = coloring.value, swatch = (text, color) => Object.assign(document.createElement("span"),
+    { textContent: text, style: `color: ${shownColor(color)}` });
+  let items = [];
+  if (kind === "groups") {
+    items = inf.groups.map((name, g) => [name, groupColors[g]]).filter(([, color]) => color !== OTHER_GREY)
+      .map(([name, color]) => swatch(name, color));
+    items.push(swatch("other groups, or none", OTHER_GREY));
+  } else if (kind === "biomes" || kind === "continents") {
+    items = inf[kind].map((name) => swatch(name, TRAIT_COLORS[kind][name] ?? OTHER_GREY));
+    if (kind === "continents") items.push(swatch("several", OTHER_GREY));
+    items.push(swatch(kind === "biomes" ? "no biome known" : "no range known", OTHER_GREY));
+  } else if (kind in DATES) {
+    const { colors, labels } = dateScale(kind);
+    const bar = Object.assign(document.createElement("span"), { className: "ramp" });
+    bar.style.background = `linear-gradient(to right, ${colors.map(shownColor).join(", ")})`;
+    const ends = Object.assign(document.createElement("span"), { className: "ends" });
+    ends.append(...labels.map((y) => Object.assign(document.createElement("span"), { textContent: String(y) })));
+    items = [bar, ends, swatch(DATES[kind].years ? "no year known" : "no date known", OTHER_GREY)];
+  }
+  legend.replaceChildren(...items);
+  legendRow.hidden = !items.length;
 }
 
 // the labels of the near side and of the far one (see clusters)
@@ -1325,6 +1392,8 @@ try {
   const kept = { ...saved, ...own, type: { ...saved.type, ...own.type }, lines: { ...saved.lines, ...own.lines } };
   const radio = projectionField.querySelector(`input[value="${kept.projection}"]`);
   if (radio) radio.checked = true;
+  const scheme = coloringField.querySelector(`input[value="${kept.colors}"]`);
+  if (scheme) scheme.checked = true;
   const kind = kindField.querySelector(`input[value="${kept.kind}"]`);
   if (kind) kind.checked = true;
   for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
@@ -1335,7 +1404,7 @@ try {
 } catch { /* nothing kept, or no storage */ }
 let saving = 0;
 const keepSettings = () => {
-  const kept = { projection: projection.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines },
+  const kept = { projection: projection.value, colors: coloring.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines },
     view: { lon: +view.lon.toFixed(4), lat: +view.lat.toFixed(4), zoom: +view.zoom.toFixed(3) } };
   for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
   try { localStorage.setItem(SETTINGS, JSON.stringify(kept)); } catch { /* no storage */ }
@@ -1346,6 +1415,8 @@ const keepSettings = () => {
     body: JSON.stringify(kept) }).catch(() => {}), 500);
 };
 projectionField.addEventListener("change", keepSettings);
+// a change of colors: the species colored again, the legend with them
+coloringField.addEventListener("change", () => { colors = speciesColors(); showLegend(); redraw(); keepSettings(); });
 kindField.addEventListener("change", keepSettings);
 document.getElementById("show").addEventListener("change", keepSettings);
 globeField.addEventListener("change", keepSettings);
@@ -1448,5 +1519,6 @@ function setLayout(xy) {
 document.getElementById("count").textContent = `${new Intl.NumberFormat("en").format(species.length)} species`;
 // a first drawing to see what is in view, which asks for the first cut
 colors = speciesColors();
+showLegend();
 draw();
 loadNames().then(redraw);

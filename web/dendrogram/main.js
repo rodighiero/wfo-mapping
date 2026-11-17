@@ -39,7 +39,7 @@
 import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
 import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "../data.js";
-import { GROUP_PALETTE, OTHER_GREY, TRAIT_COLORS, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
+import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
 import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { buildControls } from "./panels.js";
 
@@ -311,31 +311,7 @@ const canvas = document.getElementById("tree");
 settings.hiddenRanks = new Set([...settings.hiddenRanks].filter((name) => data.inf.ranks.includes(name)));
 settings.hiddenGroups = new Set([...settings.hiddenGroups].filter((name) => data.inf.groups.includes(name)));
 if (settings.hiddenGroups.size === data.inf.groups.length) settings.hiddenGroups.clear();
-// Each major group's color (see GROUP_PALETTE): the groups in the order they
-// come round the circle (see ladderOrder), starting from the largest; past
-// the ninth largest (as many as GROUP_PALETTE has colors), grey. Indexed by
-// group, as in the data.
-function assignGroupColors(data) {
-  const { inf, group } = data;
-  const size = new Array(inf.groups.length).fill(0), order = [];
-  for (const i of ladderOrder(data)) {
-    const g = group[i];
-    if (g === inf.no_group) continue;
-    if (!size[g]) order.push(g);
-    size[g]++;
-  }
-  const bySize = [...order].sort((a, b) => size[b] - size[a]);
-  const colored = new Set(bySize.slice(0, GROUP_PALETTE.length));
-  const start = order.indexOf(bySize[0]);
-  const colors = new Array(inf.groups.length).fill(OTHER_GREY);
-  let slot = 0;
-  for (let k = 0; k < order.length; k++) {
-    const g = order[(start + k) % order.length];
-    if (colored.has(g)) colors[g] = GROUP_PALETTE[slot++];
-  }
-  return colors;
-}
-const groupColors = assignGroupColors(data);
+const groupColors = assignGroupColors(data, ladderOrder(data));
 
 // the tree over the shown ranks and groups, built again only when they change
 let structure, structureOf;

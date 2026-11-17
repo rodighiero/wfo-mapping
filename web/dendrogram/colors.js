@@ -59,6 +59,31 @@ export let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.ligh
 // shown). Groups past the ninth by size fold into grey.
 export const GROUP_PALETTE = ["#2171cc", "#ac5800", "#01856f", "#7a59c3", "#438502", "#a74696", "#867003", "#026071", "#bc3f53"];
 export const OTHER_GREY = "#7b7a78";
+// Each major group's color (see GROUP_PALETTE): the groups in the order they
+// come round the dendrogram's circle (`order`, tree.js's ladderOrder, so that
+// both pages give a group one color), starting from the largest; past
+// the ninth largest (as many as GROUP_PALETTE has colors), grey. Indexed by
+// group, as in the data.
+export function assignGroupColors(data, order) {
+  const { inf, group } = data;
+  const size = new Array(inf.groups.length).fill(0), round = [];   // the groups as they come round
+  for (const i of order) {
+    const g = group[i];
+    if (g === inf.no_group) continue;
+    if (!size[g]) round.push(g);
+    size[g]++;
+  }
+  const bySize = [...round].sort((a, b) => size[b] - size[a]);
+  const colored = new Set(bySize.slice(0, GROUP_PALETTE.length));
+  const start = round.indexOf(bySize[0]);
+  const colors = new Array(inf.groups.length).fill(OTHER_GREY);
+  let slot = 0;
+  for (let k = 0; k < round.length; k++) {
+    const g = round[(start + k) % round.length];
+    if (colored.has(g)) colors[g] = GROUP_PALETTE[slot++];
+  }
+  return colors;
+}
 // The dates' colors, oldest to newest: blue to red, the newest red, through
 // purple rather than a grey that would read as a date unknown, itself grey;
 // both ends at 3:1 or more against the page, for a hairline (see shown). Blended in

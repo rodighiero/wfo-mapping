@@ -117,6 +117,15 @@
         </fieldset>
       </section>
     </div>
+    <!-- what the species' colors show, as the dendrogram's lines' (main.js:
+         speciesColors; ../dendrogram/colors.js), and its legend under it
+         (showLegend) -->
+    <div class="panel" data-title="Colors">
+      <section id="coloring">
+          <div class="control list" id="colors"><span class="choices"><label><input type="radio" name="colors" value="none" checked>plain</label><label><input type="radio" name="colors" value="groups">major groups</label><label><input type="radio" name="colors" value="biomes">biomes</label><label><input type="radio" name="colors" value="continents">continents</label><label><input type="radio" name="colors" value="added">date added</label><label><input type="radio" name="colors" value="changed">date changed</label><label><input type="radio" name="colors" value="published">year published</label></span></div>
+          <div class="control list" id="legend-row" hidden><span class="choices" id="legend"></span></div>
+      </section>
+    </div>
     <!-- what the labels name (main.js: labelKind; cut.worker.js), and what
          their size shows (labelType.sizing) -->
     <div class="panel" data-title="Naming">

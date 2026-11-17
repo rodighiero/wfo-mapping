@@ -28,16 +28,6 @@
     /* every figure in the text in 9 px mono (setText, util.js, wraps them), as the
        ranks' counts */
     .num { font: 9px "IBM Plex Mono", ui-monospace, monospace; }
-    /* a ramp's legend: the ramp, a hairline's height times a few, three
-       hairline ticks under it (its left, middle and right), then its first,
-       middle and last years, under them */
-    .panel .choices .ramp { display: block; position: relative; height: 4px; margin-bottom: 3px; }
-    .panel .choices .ramp::after {
-      content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 3px;
-      border: solid var(--ink-3); border-width: 0 0.75px;
-      background: linear-gradient(var(--ink-3), var(--ink-3)) center / 0.75px 100% no-repeat;
-    }
-    .panel .choices .ends { display: flex; justify-content: space-between; color: var(--ink-2); }
     /* the search, the panel on the right, untitled: the field, a hairline
        under it as the sliders' track, black while typing in, and beside it
        the button that zooms to the taxon or rank selected, then the one
