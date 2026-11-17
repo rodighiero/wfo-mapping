@@ -147,7 +147,7 @@ with the surface and fading letter by letter over the rim, its species foreshort
 small flattened discs that shrink and dim towards the rim, and its elevation lines
 thinner and fainter as the surface turns away; and lit from the upper left,
 with shading, a lit rim and a shadow cast on the paper. Each has its checkbox, in the
-"Layers" panel, under "globe" and "light". "Elevation" sets how smooth the terrain is and how its lines are drawn,
+"Layers" panel, under "globe" and "light". "Elevation" sets how smooth the terrain is and how its lines are drawn (their opacity among them),
 and "Type" sets the labels' font (IBM
 Plex Sans, Serif or Mono), weight, smallest and largest size, halo, spacing, grain (how
 close on the screen a taxon's parts may be before it is named by them instead) and

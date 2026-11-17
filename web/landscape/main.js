@@ -715,7 +715,7 @@ function hairline(c, width, alpha) {
 // drawn as a smooth curve through its points (see smoothLine), cut where
 // it leaves the side drawn, the frame or (Mercator) crosses the
 // antimeridian; one path per level, clipped to the frame, from lines.faint
-// at the lowest to lines.strong at the highest, lines.width wide, every
+// at the lowest to lines.strong at the highest (all by lines.opacity), lines.width wide, every
 // lines.index-th lines.bold wide; into `c`, of the near side, or (side −1)
 // of the far one, fainter (BACK_LINES). On the globe, by depth (when so
 // checked), as Giant Shoulders shades its grid: each line's runs in one of
@@ -980,11 +980,12 @@ function drawContours(f, c, side) {
   c.clip();
   c.strokeStyle = getComputedStyle(document.body).getPropertyValue("--ink");
   c.lineJoin = c.lineCap = "round";
-  // fainter low, stronger high: the valleys whisper, the summits speak
+  // fainter low, stronger high: the valleys whisper, the summits speak; all
+  // by lines.opacity
   const range = side < 0 ? LINES_BACK : LINES_FRONT, cue = ([lo, hi], d) => lo + (hi - lo) * d;
   paths.forEach((byBand, l) => {
     const index = lines.index > 0 && (l + 1) % lines.index === 0, height = l / Math.max(1, levels.length - 1);
-    const alpha = Math.min(1, lines.faint + (lines.strong - lines.faint) * height + (index ? 0.15 : 0)) * (side < 0 ? BACK_LINES : 1);
+    const alpha = Math.min(1, lines.faint + (lines.strong - lines.faint) * height + (index ? 0.15 : 0)) * lines.opacity * (side < 0 ? BACK_LINES : 1);
     const width = index ? lines.bold : lines.width;
     byBand.forEach((path, band) => {
       const d = (band + 0.5) / bands;

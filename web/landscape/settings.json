@@ -3,7 +3,7 @@
   "kind": "taxa",
   "type": {
     "sizing": "children",
-    "font": "mono",
+    "font": "serif",
     "weight": 600,
     "small": 6,
     "large": 24,
@@ -21,7 +21,8 @@
     "width": 0.4,
     "bold": 0.8,
     "faint": 0.15,
-    "strong": 0.75
+    "strong": 0.75,
+    "opacity": 1
   },
   "dots": true,
   "labels": true,
