@@ -7,8 +7,8 @@
 // lettered on it (see curvedLabel), its species foreshortened (see points),
 // and lit as Giant Shoulders' glass globe is (see placeLight and drawRim),
 // each switched by a checkbox. Zoom with the wheel, about the pointer (the
-// whole sphere growing, past the window), turn it by dragging on it, double-click to see
-// it as it was.
+// whole sphere growing, past the window), turn it by dragging on it,
+// double-click to see it as it starts, its biggest cluster in front (home).
 // Named by the taxa of Li & Abe's MDL tree cut of the species in view, as
 // they lie on the screen, recut as the view moves, off the page's thread
 // (cut.worker.js): each taxon
@@ -164,6 +164,13 @@ const makeLevels = () => {
 // again when its smoothing changed (or, `again`, the species moved), the
 // levels when they or the elevation did; neither for how the lines are drawn.
 let dem = null, levels = [], levelsFor = null;
+// The biggest cluster, where the view starts: the elevation's peak, as the
+// (lon, lat) that turns it to face the viewer (see turn)
+function home() {
+  let top = 0;
+  for (let c = 1; c < dem.length; c++) if (dem[c] > dem[top]) top = c;
+  return { lon: (top % DEM_LON + 0.5) * DEM_CELL - Math.PI, lat: (Math.floor(top / DEM_LON) + 0.5) * DEM_CELL - Math.PI / 2 };
+}
 function remake(again = false) {
   if (again || lines.smoothing !== demSmoothing) dem = makeDem();
   const key = `${lines.count}|${lines.lowest}|${lines.spacing}`;
@@ -1285,7 +1292,7 @@ canvas.addEventListener("pointerup", (e) => {
   glide = requestAnimationFrame(step);
 });
 canvas.addEventListener("pointercancel", () => { drag = null; });
-canvas.addEventListener("dblclick", () => { stopGlide(); Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); });
+canvas.addEventListener("dblclick", () => { stopGlide(); Object.assign(view, home(), { zoom: 1 }); redraw(); });
 addEventListener("resize", redraw);
 projectionField.addEventListener("change", redraw);
 // the species, the labels and the elevation lines, each shown or hidden by
@@ -1372,6 +1379,7 @@ readType();
 // the elevation as kept
 readLines();
 remake();
+Object.assign(view, home());
 // a change of the elevation's settings drawn at once (once a frame at most)
 let relevel = 0;
 linesField.addEventListener("input", () => {
@@ -1455,6 +1463,7 @@ layoutField.addEventListener("change", async () => {
 function setLayout(xy) {
   placeSpecies(xy);
   remake(true);
+  Object.assign(view, home());   // (its own biggest cluster, at the zoom as it is)
   cutter.postMessage({ type: "places", ux, uy, uz });
   shown[1].clear(); shown[-1].clear();
   labels = backLabels = null;
