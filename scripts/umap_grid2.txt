@@ -1,0 +1,17 @@
+# Second round of the UMAP sweep (scripts/umap_sweep.sh scripts/umap_grid2.txt):
+# the first round's promising settings trained longer, two of them combined,
+# and the defaults at 1000 epochs to see where training levels off (the
+# defaults at 300 and 600 are the first round's epochs300 and epochs600).
+epochs1000                    --epochs 1000
+spread0.5-e300                --spread 0.5 --epochs 300
+spread0.5-e600                --spread 0.5 --epochs 600
+negative2-e300                --negative-sample-rate 2 --epochs 300
+negative2-e600                --negative-sample-rate 2 --epochs 600
+repulsion0.5-e300             --repulsion 0.5 --epochs 300
+repulsion0.5-e600             --repulsion 0.5 --epochs 600
+nb-rich-e300                  --neighbours 16,6,4,2,2,2 --epochs 300
+nb-rich-e600                  --neighbours 16,6,4,2,2,2 --epochs 600
+nb-broad-e300                 --neighbours 6,4,3,2,2,2 --epochs 300
+nb-broad-e600                 --neighbours 6,4,3,2,2,2 --epochs 600
+nb-broad_spread0.5-e600       --neighbours 6,4,3,2,2,2 --spread 0.5 --epochs 600
+spread0.5_repulsion0.5-e600   --spread 0.5 --repulsion 0.5 --epochs 600
