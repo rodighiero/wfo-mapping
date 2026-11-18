@@ -9,7 +9,7 @@
 #   scripts/umap_sweep.sh spread0.3 nb-rich   # some of it
 #   scripts/umap_sweep.sh --pull              # bring data/sweep/ back, and list it
 #
-# Then http://localhost:8000/landscape/?umap=TAG shows a layout, and
+# Then http://localhost:8000/globe/?umap=TAG shows a layout, and
 # scripts/umap_report.py compares them.
 set -euo pipefail
 cd "$(dirname "$0")/.."

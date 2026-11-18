@@ -1,4 +1,4 @@
-// The settings: what can be changed, their defaults (web/dendrogram/settings.json
+// The settings: what can be changed, their defaults (web/tree/settings.json
 // overriding them, see loadSettings), the panels' controls for them (see
 // CONTROLS and panels.js), and their saving as they change.
 
@@ -93,7 +93,7 @@ export const CONTROLS = [
 ];
 export const LOG_STEPS = 1000;     // slider positions of a log control
 
-// Defaults saved from the panel, if any: web/dendrogram/settings.json overrides the
+// Defaults saved from the panel, if any: web/tree/settings.json overrides the
 // values in `settings`; keys it lacks keep theirs, keys `settings` lacks are
 // ignored, and so is a value of the wrong kind (a slider's is kept in its
 // range, a choice's must be one of its options).
@@ -115,5 +115,5 @@ export async function loadSettings() {
 }
 
 // Save the current settings as the page's defaults (see defaultsSaver).
-const save = defaultsSaver("/settings");
+const save = defaultsSaver("/settings/tree");
 export const saveSettings = () => save(settings);

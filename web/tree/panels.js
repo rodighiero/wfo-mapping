@@ -8,7 +8,7 @@ import { DATES } from "../shared/taxa.js";
 import { OTHER_GREY, shown } from "../shared/colors.js";
 
 // (each panel folding to its title, its folds kept in this browser)
-const foldable = folding("wfo-folds");
+const foldable = folding("tree:folds");
 
 // The settings' panels, one under another in `column`, one per section of
 // `controls` (see CONTROLS), each with one row per control; each change saves

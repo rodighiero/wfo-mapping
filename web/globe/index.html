@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WFO Landscape</title>
+  <title>WFO Globe</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&family=IBM+Plex+Serif:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap">
   <link rel="stylesheet" href="../shared/nav.css">
-  <!-- the panels and the line of context, as the dendrogram's -->
+  <!-- the panels and the line of context, as the tree's -->
   <link rel="stylesheet" href="../shared/panels.css">
   <!-- day or night, as the system is (main.js reads it) -->
   <script>
@@ -20,7 +20,7 @@
     body { font: 13px/1.4 "IBM Plex Sans", system-ui, sans-serif; }
     canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
     /* the search's column, on the right, ending over the menu between the
-       visualizations (nav.css), as the dendrogram's */
+       visualizations (nav.css), as the tree's */
     #lookup { right: 14px; width: 280px; bottom: 216px; }
     /* the names, over everything, drawn by WebGL; the pointer goes through */
     #names { pointer-events: none; }
@@ -89,7 +89,7 @@
   <canvas id="names"></canvas>
   <!-- the species' count, over the drawing (main.js) -->
   <div class="context" id="count"></div>
-  <!-- the settings' panels, as the dendrogram's (panels.css; fold.js gives
+  <!-- the settings' panels, as the tree's (panels.css; fold.js gives
        each panel its title, data-title, folded at first with data-folded):
        what is drawn, then how -->
   <div class="column" id="settings">
@@ -120,7 +120,7 @@
         </fieldset>
       </section>
     </div>
-    <!-- what the species' colors show, as the dendrogram's lines' (main.js:
+    <!-- what the species' colors show, as the tree's lines' (main.js:
          speciesColors; ../shared/colors.js), and its legend under it
          (showLegend) -->
     <div class="panel" data-title="Colors">
@@ -129,7 +129,7 @@
           <div class="control list" id="legend-row" hidden><span class="choices" id="legend"></span></div>
       </section>
     </div>
-    <!-- the major groups shown, as the dendrogram's filter (main.js:
+    <!-- the major groups shown, as the tree's filter (main.js:
          visible), one checkbox each, built from the data -->
     <div class="panel" data-title="Groups" data-folded>
       <section>
@@ -174,13 +174,13 @@
       </section>
     </div>
   </div>
-  <!-- the search, on the right, as the dendrogram's (panels.css; main.js:
+  <!-- the search, on the right, as the tree's (panels.css; main.js:
        findTaxa, select, flyTo), and under it what is selected (showSelected) -->
   <div class="column" id="lookup">
     <div class="panel" id="search">
       <div class="find">
         <div class="field">
-          <input type="search" id="search-input" placeholder="loading names…" aria-label="search the landscape" autocomplete="off" spellcheck="false" disabled>
+          <input type="search" id="search-input" placeholder="loading names…" aria-label="search the globe" autocomplete="off" spellcheck="false" disabled>
           <!-- a crosshair: fly to the taxon selected -->
           <button type="button" id="locate" title="fly to the selection" aria-label="fly to the selection" disabled>
             <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="7" cy="7" r="4"/><path d="M7 0.5v3 M7 10.5v3 M0.5 7h3 M10.5 7h3"/></svg>
@@ -199,9 +199,9 @@
     </div>
   </div>
   <nav class="views" aria-label="visualizations">
-    <a href="./" aria-current="page">Landscape</a>
+    <a href="./" aria-current="page">Globe</a>
     <a href="../" class="home" title="home" aria-label="home"><svg viewBox="0 0 11 11" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M1.5 5.5L5.5 1.5L9.5 5.5M2.5 4.5V9.5H8.5V4.5"/></svg></a>
-    <a href="../dendrogram/">Dendrogram</a>
+    <a href="../tree/">Tree</a>
   </nav>
   <script type="module" src="main.js"></script>
 </body>

@@ -1,4 +1,4 @@
-// The search, shared by the pages (the dendrogram's and the landscape's):
+// The search, shared by the pages (the tree's and the globe's):
 // each taxon's fields from the names (data.js), the taxa whose names match
 // what is typed, the taxon selected kept in the URL, and the field itself
 // (searchField).

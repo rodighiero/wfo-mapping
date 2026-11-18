@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WFO Radial Tree</title>
+  <title>WFO Tree</title>
   <!-- IBM Plex Mono for the numbers, IBM Plex Sans for the rest -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,7 +11,7 @@
   <!-- day or night, before the page shows: as the system is, until main.js
        has the settings, which may say otherwise -->
   <link rel="stylesheet" href="../shared/nav.css">
-  <!-- the panels and the lines of context, shared with the landscape -->
+  <!-- the panels and the lines of context, shared with the globe -->
   <link rel="stylesheet" href="../shared/panels.css">
   <script>
     document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -77,9 +77,9 @@
     </div>
   </div>
   <nav class="views" aria-label="visualizations">
-    <a href="../landscape/">Landscape</a>
+    <a href="../globe/">Globe</a>
     <a href="../" class="home" title="home" aria-label="home"><svg viewBox="0 0 11 11" width="11" height="11" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round"><path d="M1.5 5.5L5.5 1.5L9.5 5.5M2.5 4.5V9.5H8.5V4.5"/></svg></a>
-    <a href="./" aria-current="page">Dendrogram</a>
+    <a href="./" aria-current="page">Tree</a>
   </nav>
   <script type="module" src="main.js"></script>
 </body>

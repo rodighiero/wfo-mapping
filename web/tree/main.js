@@ -16,7 +16,7 @@
 // pointer kept in place (see stepped). Gaps keep the major groups apart (see
 // treeLayout). Most parameters in `settings`
 // can be changed from the settings' panels on the left (which ranks are
-// hidden, only in web/settings.json); each change redraws the page.
+// hidden, only in web/tree/settings.json); each change redraws the page.
 // Taxa and ranks alike, pointing at one makes it stand out and names it,
 // clicking it selects it, standing out until something else is pointed at,
 // and tells all of it (see pointAt): a line or arc, its taxon's (or
@@ -29,10 +29,10 @@
 // selected, all of it told under the field, and the buttons beside it zoom
 // to it (see flyTo) or unselect it.
 // Each change to the settings saves them as the defaults
-// (web/dendrogram/settings.json).
+// (web/tree/settings.json).
 // The page's parts: settings.js (the settings, their controls and saving),
 // tree.js (the tree's structure, flow and drawing) and panels.js (the
-// settings' panels); and those shared with the landscape, in web/shared/: data.js
+// settings' panels); and those shared with the globe, in web/shared/: data.js
 // (the data), taxa.js, colors.js, search.js, inspector.js and util.js; this
 // file holds what the page shows and does with them: the drawing (see
 // draw), zooming and panning, pointing and selecting, the ranks' list, the
@@ -1017,10 +1017,10 @@ function taxonLines(h) {
     else lines.push(["page", `${site}${pathname}${search}`, "", page]);
   } else lines.push(["POWO", "", ""]);
   lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
-  // (on the landscape, a taxon with species there: one at or below a
+  // (on the globe, a taxon with species there: one at or below a
   // species, or above one with some)
   const onSphere = level[h] >= inf.ranks.indexOf("species") || data.n_species[h] > 0;
-  lines.push(["open in", onSphere ? "landscape" : "", "", `../landscape/?taxon=${encodeURIComponent(id)}`]);
+  lines.push(["open in", onSphere ? "globe" : "", "", `../globe/?taxon=${encodeURIComponent(id)}`]);
   lines.push(["added", data.created[h] ? dayText(data.created[h]) : "", ""]);
   lines.push(["changed", data.modified[h] ? dayText(data.modified[h]) : "", ""]);
   lines.push("Branch");

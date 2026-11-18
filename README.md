@@ -5,10 +5,10 @@ problem of *comprehending* plant taxonomy. Its sister project,
 [`physica-sacra`](https://github.com/rodighiero/physica-sacra), reads the historical
 images that first tried to.
 
-This repository holds an essay ([`CONCEPT.md`](CONCEPT.md)) and a **web landscape of the
+This repository holds an essay ([`CONCEPT.md`](CONCEPT.md)) and a **web globe of the
 World Flora Online taxonomy**: the species alone, laid out on a sphere by UMAP from their
 taxonomy, after Sewall Wright's adaptive landscapes, and drawn as a globe or a map. Python
-prepares the data offline; the browser draws and names the landscape.
+prepares the data offline; the browser draws and names the globe.
 Bibliography (books, papers, BibTeX) lives in Zotero, not in the repo.
 
 ## Layout
@@ -23,8 +23,8 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
           landscape_ landscape_umap.py → web_landscape.bin        (the species on a sphere, by UMAP)
 web/    the pages, reading data/'s web_ files through web/shared/data.js, a menu bottom right between them:
           index.html            home: the two visualizations to choose from (at /)
-          landscape/            the species on a sphere (at /landscape/)
-          dendrogram/           the radial tree (at /dendrogram/)
+          globe/                the species on a sphere (at /globe/)
+          tree/                 the radial tree (at /tree/)
           shared/               what both share: the data, search, inspector, colors, panels' styles
 ```
 
@@ -70,14 +70,14 @@ uv run data/web_export.py                     # → web_inf.json, web_int.bin, w
 uv run data/landscape_umap.py                 # → web_landscape.bin (~6 min)
 ```
 
-To tune the landscape's UMAP, `scripts/umap_sweep.sh` runs it once per line of
+To tune the globe's UMAP, `scripts/umap_sweep.sh` runs it once per line of
 `scripts/umap_grid.txt` (a tag and `data/landscape_umap.py`'s arguments; `--help` lists
 them) on Hábrók, the University of Groningen's cluster, as Slurm jobs, through `hb`
 (github.com/rodighiero/habrok, its settings in `.hb`, its packages in
 `requirements-hb.txt`). Each writes `data/sweep/TAG.bin` and a `TAG.json` that measures how
 well it keeps the taxonomy; `--pull` brings them back and compares them
-(`scripts/umap_report.py`), and the landscape shows one at `/landscape/?umap=TAG`, or chosen under "UMAP layout" in its "Projection" panel (while developing, and only
-with `?umap` in the URL: `/landscape/?umap=` shows the menu on the page's own layout).
+(`scripts/umap_report.py`), and the globe shows one at `/globe/?umap=TAG`, or chosen under "UMAP layout" in its "Projection" panel (while developing, and only
+with `?umap` in the URL: `/globe/?umap=` shows the menu on the page's own layout).
 The page's layout, `data/web_landscape.bin`, is `repulsion0.5-e600`, from the second round
 (`scripts/umap_grid2.txt`), and `landscape_umap.py`'s defaults are its settings. To run a sweep:
 
@@ -91,16 +91,16 @@ Run from anywhere inside the repo: uv finds `pyproject.toml` by walking up, and 
 scripts find their data files next to themselves.
 
 To view the page, install [Vite](https://vite.dev/) once with [Node](https://nodejs.org/)
-and start its dev server, then open http://localhost:8000/ (home; the landscape at
-/landscape/, the dendrogram at /dendrogram/); a page reloads itself whenever one of its files changes, and each change
-in the dendrogram's settings panels is saved to `web/dendrogram/settings.json`:
+and start its dev server, then open http://localhost:8000/ (home; the globe at
+/globe/, the tree at /tree/); a page reloads itself whenever one of its files changes, and each change
+in the tree's settings panels is saved to `web/tree/settings.json`:
 
 ```
 npm install                                   # once: Vite, into node_modules/
 npm run dev                                   # (or npm start) serves the pages and the data
 ```
 
-To check that a change to the dendrogram draws what it did, compare it with a commit (`HEAD`
+To check that a change to the tree draws what it did, compare it with a commit (`HEAD`
 unless another is given): the same scenario (zooms, the tree frozen part-way through its
 moves, lines pointed at and clicked, a pan, flights to a taxon and to a rank) is played on
 both in a headless Chrome or Brave, in a few settings, and every step's screenshot and text
@@ -121,13 +121,13 @@ npm run preview                               # serves dist/ at http://localhost
 ```
 
 `.github/workflows/pages.yml` builds `dist/` and publishes it on GitHub Pages, when run
-from the Actions tab. A published page cannot save the dendrogram's settings; its save icon
+from the Actions tab. A published page cannot save the tree's settings; its save icon
 downloads them as JSON instead.
 
 The home page offers the two visualizations; the menu in the bottom right corner of each
 switches to the other, its icon between them back home.
 
-On the page, every species is a white point, with elevation lines where they are dense.
+On the globe, every species is a white point, with elevation lines where they are dense.
 Scroll (or pinch) to zoom, drag to turn the sphere (the point grabbed stays under the
 pointer, and a swipe glides on), and double-click to see it as it was. The taxa named are
 those of Li & Abe's MDL tree cut of the species in view, which weighs where they lie on
@@ -137,9 +137,9 @@ larger type, as many as fit inside the frame. "Naming" switches to species alone
 small patch of the sphere the species with the most synonyms, larger the more it has. Under
 it, "size by" sets what a name's size shows: its species in view, its rank, its
 direct subtaxa, all the species under it, or its synonyms. Every change in the panel is kept: in the
-browser, and, through the dev server, in `web/landscape/settings.json`, which the page
+browser, and, through the dev server, in `web/globe/settings.json`, which the page
 loads as its defaults (published with it). The panels on the left, as the
-dendrogram's (`web/shared/panels.css`, `web/shared/fold.js`), each folding to its title,
+tree's (`web/shared/panels.css`, `web/shared/fold.js`), each folding to its title,
 project the sphere as a globe or in Mercator's projection, and shows or hides the
 species, the labels and the elevation. The globe, as Giant Shoulders draws its own, can
 be seen in perspective (from five radii, the near side swelling), its far side showing
@@ -155,7 +155,7 @@ close on the screen a taxon's parts may be before it is named by them instead) a
 genera and the ranks below in italic, each applied as it is changed. All are kept in the
 browser for the next visit.
 
-On the dendrogram, scroll with two fingers (or pinch) to zoom around the pointer, drag to
+On the tree, scroll with two fingers (or pinch) to zoom around the pointer, drag to
 pan, and double-click to return to the whole tree. Zooming in opens the merged branches
 into finer ones, without moving anything already drawn, down to a branch for every taxon.
 Pointing at a branch names its taxon and highlights its lineage from the centre;

@@ -1,5 +1,5 @@
-// The pages' defaults, shared by the pages (the dendrogram's and the
-// landscape's): each page's settings.json, read at startup, and saved back
+// The pages' defaults, shared by the pages (the tree's and the
+// globe's): each page's settings.json, read at startup, and saved back
 // through the dev server (see vite.config.js) as the settings change.
 
 // The defaults at `url` (a page's settings.json), as an object; null if

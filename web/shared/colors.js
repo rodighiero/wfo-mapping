@@ -60,7 +60,7 @@ export let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.ligh
 export const GROUP_PALETTE = ["#2171cc", "#ac5800", "#01856f", "#7a59c3", "#438502", "#a74696", "#867003", "#026071", "#bc3f53"];
 export const OTHER_GREY = "#7b7a78";
 // Each major group's color (see GROUP_PALETTE): the groups in the order they
-// come round the dendrogram's circle (`order`, taxa.js's ladderOrder, so that
+// come round the tree's circle (`order`, taxa.js's ladderOrder, so that
 // both pages give a group one color), starting from the largest; past
 // the ninth largest (as many as GROUP_PALETTE has colors), grey. Indexed by
 // group, as in the data.

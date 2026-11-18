@@ -1,5 +1,5 @@
 // The inspector, the panels' account of what is selected, shared by the
-// pages (the dendrogram's and the landscape's): its lines as cells of the
+// pages (the tree's and the globe's): its lines as cells of the
 // inspector's grid (panels.css: #inspector).
 
 import { data } from "./data.js";
@@ -8,8 +8,8 @@ import { OTHER_GREY, TRAIT_COLORS, shown as shownColor } from "./colors.js";
 import { TRAITS, speciesTallies } from "./taxa.js";
 
 export const NONE = "–";   // the inspector's text where there is nothing to say
-// The inspector's cells, from what it says (the dendrogram's taxonLines and
-// rankLines, the landscape's selectedLines):
+// The inspector's cells, from what it says (the tree's taxonLines and
+// rankLines, the globe's selectedLines):
 // a section's title, across the panel, over a hairline; and each line a
 // row across it, on the inspector's grid's columns, its label, then its
 // text. A label is its
@@ -84,7 +84,7 @@ export function inspectorCells(list) {
 }
 
 // The values of TRAITS[kind] of the species of `rows` (see speciesTallies:
-// a taxon's own row, or the dendrogram's run's children's), most
+// a taxon's own row, or the tree's run's children's), most
 // first, as the inspector's lines (see inspectorCells), each its name and a
 // bar of its share of the species with any, in its color; the first
 // TRAIT_TOP, the others only counted, in a note: "wet tropical" 72%,

@@ -1,5 +1,5 @@
-// What the data says of the taxa, shared by the pages (the dendrogram's and
-// the landscape's): the main ranks, the tree's drawing order (ladderOrder),
+// What the data says of the taxa, shared by the pages (the tree's and
+// the globe's): the main ranks, the tree's drawing order (ladderOrder),
 // the columns the colors can show (TRAITS, DATES) and the species' tallies of
 // a trait per clade (speciesTallies).
 

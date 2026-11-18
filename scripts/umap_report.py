@@ -33,4 +33,4 @@ for r in runs:
     q = r["quality"]
     print(f"{r['tag']:<{width}}  " + "  ".join(f"{q[c]:>7.3f}" if q[c] < 10 else f"{q[c]:>7.1f}" for c in COLUMNS)
           + f"  {r['seconds'] / 60:4.0f}")
-print("\nsee one: http://localhost:8000/landscape/?umap=TAG")
+print("\nsee one: http://localhost:8000/globe/?umap=TAG")

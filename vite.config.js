@@ -1,8 +1,8 @@
 // Vite: serves web/ while developing (npm run dev, reloading a page whenever
 // its files change) and builds it into dist/ for a static host (npm run
 // build). A home page at the root (web/index.html) to choose between the two
-// visualizations, the landscape at /landscape/ (web/landscape/) and the
-// dendrogram at /dendrogram/ (web/dendrogram/), both reading web/shared/data.js,
+// visualizations, the globe at /globe/ (web/globe/) and the
+// tree at /tree/ (web/tree/), both reading web/shared/data.js,
 // with a menu between them and home (web/shared/nav.css); what the two
 // share, code and styles, in web/shared/.
 //
@@ -13,12 +13,12 @@
 // relative, so dist/ works at any path, such as GitHub Pages' /wfo-visualization/.
 //
 // While developing, /data/sweep/TAG.bin serves a layout of the UMAP sweep
-// (data/sweep/, from scripts/umap_sweep.sh), which the landscape shows with
+// (data/sweep/, from scripts/umap_sweep.sh), which the globe shows with
 // ?umap=TAG; a build leaves them out.
 //
-// While developing, POST /settings saves the dendrogram's settings as
-// web/dendrogram/settings.json, and POST /settings/landscape the landscape's
-// as web/landscape/settings.json, which each loads at startup as its
+// While developing, POST /settings/tree saves the tree's settings as
+// web/tree/settings.json, and POST /settings/globe the globe's
+// as web/globe/settings.json, which each loads at startup as its
 // defaults.
 // Saving it does not reload the page. Only a JSON object sent as JSON from the
 // page's own origin is saved, and the server listens on this computer only, so
@@ -32,8 +32,8 @@ import { defineConfig } from "vite";
 
 const DATA = fileURLToPath(new URL("data/", import.meta.url));
 const SETTINGS = {
-  "/": fileURLToPath(new URL("web/dendrogram/settings.json", import.meta.url)),
-  "/landscape": fileURLToPath(new URL("web/landscape/settings.json", import.meta.url)),
+  "/tree": fileURLToPath(new URL("web/tree/settings.json", import.meta.url)),
+  "/globe": fileURLToPath(new URL("web/globe/settings.json", import.meta.url)),
 };
 const MAX_SETTINGS = 1 << 20; // bytes
 
@@ -136,8 +136,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         home: fileURLToPath(new URL("web/index.html", import.meta.url)),
-        landscape: fileURLToPath(new URL("web/landscape/index.html", import.meta.url)),
-        dendrogram: fileURLToPath(new URL("web/dendrogram/index.html", import.meta.url)),
+        globe: fileURLToPath(new URL("web/globe/index.html", import.meta.url)),
+        tree: fileURLToPath(new URL("web/tree/index.html", import.meta.url)),
       },
     },
     emptyOutDir: true,

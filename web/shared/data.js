@@ -1,4 +1,4 @@
-// The data, shared by the landscape and the dendrogram: the tree's columns (see load) and the taxa's names, fetched
+// The data, shared by the globe and the tree: the tree's columns (see load) and the taxa's names, fetched
 // once; `data` and `names` once there.
 
 // The data, from data/ at the repository's root (see vite.config.js: the

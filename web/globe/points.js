@@ -1,4 +1,4 @@
-// The species, drawn by WebGL as points on the landscape's canvas
+// The species, drawn by WebGL as points on the globe's canvas
 // (index.html: #points): each projected by the shader, as projections.js
 // does it, the species' places on the sphere uploaded once (`places`, and
 // again when the layout changes) and their colors when they change, so that

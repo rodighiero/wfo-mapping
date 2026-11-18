@@ -1,4 +1,4 @@
-// The landscape: the species alone, one white point each, where
+// The globe: the species alone, one white point each, where
 // data/landscape_umap.py put them with UMAP from the taxonomy alone, on a
 // sphere, drawn as a globe or as a map, Mercator's or the equal-area Equal Earth (see
 // PROJECTIONS, where others can join), with elevation lines where the
@@ -30,9 +30,9 @@ import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../shared/se
 import { defaultsSaver, readDefaults } from "../shared/defaults.js";
 
 // The settings' panels (index.html), each folding to its title, as the
-// dendrogram's; folded at first those with data-folded, unless this browser
+// tree's; folded at first those with data-folded, unless this browser
 // kept them otherwise.
-const foldable = folding("landscape:folds");
+const foldable = folding("globe:folds");
 for (const el of document.querySelectorAll("#settings > .panel")) foldable(el, el.dataset.title, "folded" in el.dataset);
 
 await loadData();
@@ -62,12 +62,12 @@ if (!umapXY) {
 }
 
 // Each species' color, as [r, g, b, 255] at 4 × its place in umapRows, by
-// what the colors panel shows (`coloring`), as the dendrogram colors its
+// what the colors panel shows (`coloring`), as the tree colors its
 // lines (../shared/colors.js), each as the page's theme shows it: plain,
 // pure white (black by day, on white paper); its major group's (the
-// dendrogram's color for it); its biome's; its continent's, when its native
-// range is on one only (several: grey, as the dendrogram's mixed clades); or
-// its date added, changed, or year published, on the dendrogram's ramps.
+// tree's color for it); its biome's; its continent's, when its native
+// range is on one only (several: grey, as the tree's mixed clades); or
+// its date added, changed, or year published, on the tree's ramps.
 // Grey where it is not known.
 const groupColors = assignGroupColors(data, ladderOrder(data));
 const coloringField = document.getElementById("colors");
@@ -106,7 +106,7 @@ function speciesColors() {
   }
   return out;
 }
-// The legend, under the choice, as the dendrogram's: each name in its color
+// The legend, under the choice, as the tree's: each name in its color
 // (the major groups those colored, then the rest), then grey for what is
 // not known; for dates, the ramp, its first, middle and last years under it.
 const legendRow = document.getElementById("legend-row"), legend = document.getElementById("legend");
@@ -984,11 +984,11 @@ globeField.addEventListener("change", (e) => ([globePerspective, globeFar].inclu
 lightField.addEventListener("change", redraw);
 // The projection, the checkboxes, the labels' type, the elevation's
 // settings and the view (where it last stopped): their defaults from settings.json, which the dev
-// server writes as they change (vite.config.js: POST /settings/landscape),
+// server writes as they change (vite.config.js: POST /settings/globe),
 // so that they are kept with the page and published with it; over them,
-// what this browser kept (localStorage, "landscape:settings"), for a
+// what this browser kept (localStorage, "globe:settings"), for a
 // visitor's own. Left as they are where neither is there.
-const SETTINGS = "landscape:settings", boxes = { dots: showDots, labels: showLabels, elevation: showElevation,
+const SETTINGS = "globe:settings", boxes = { dots: showDots, labels: showLabels, elevation: showElevation,
   perspective: globePerspective, farSide: globeFar, curved: globeCurved, foreshortened: globeForeshorten,
   lineDepth: globeLineDepth,
   shading: lightShading, rim: lightRim, shadow: lightShadow };
@@ -1024,7 +1024,7 @@ try {
   const { lon, lat, zoom } = kept.view ?? {};
   if ([lon, lat, zoom].every(Number.isFinite)) Object.assign(view, { lon, lat, zoom: Math.min(64, Math.max(1, zoom)) });
 } catch { /* nothing kept, or no storage */ }
-const saveDefaults = defaultsSaver("/settings/landscape");
+const saveDefaults = defaultsSaver("/settings/globe");
 const keepSettings = () => {
   const kept = { projection: projection.value, colors: coloring.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines },
     hiddenGroups: [...hiddenGroups].map((g) => inf.groups[g]),
@@ -1073,7 +1073,7 @@ const onType = (e) => {
 };
 typeField.addEventListener("input", onType);
 sizeField.addEventListener("input", (e) => { if (e.target.name === "sizing") onType(e); });
-// Search and selection, as the dendrogram's (../shared/search.js, ../shared/inspector.js).
+// Search and selection, as the tree's (../shared/search.js, ../shared/inspector.js).
 // The search, the panel on the right, lists as one types the taxa whose
 // names match, or the one of a whole WFO ID (see findTaxa; those with no
 // species on the sphere greyed, not to be picked); the arrow keys move
@@ -1223,7 +1223,7 @@ function flyTo({ lo, hi }) {
   flight = requestAnimationFrame(step);
 }
 // What the inspector says of taxon x (see inspectorCells), as the
-// dendrogram's: its rank, its species on the sphere, its name's citation
+// tree's: its rank, its species on the sphere, its name's citation
 // (authorship, IPNI ID, where it was published) and its WFO ID, linked;
 // then its branch, a line per rank from the root out, each taxon linked,
 // to select it and fly there, then it; then where its species live, their
@@ -1237,7 +1237,7 @@ function selectedLines(x) {
   lines.push(["IPNI", ipni, "", `https://www.ipni.org/n/${ipni}`]);
   lines.push(["published", field(x, 3), "published"]);
   lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
-  lines.push(["open in", "dendrogram", "", `../dendrogram/?taxon=${encodeURIComponent(id)}`]);
+  lines.push(["open in", "tree", "", `../tree/?taxon=${encodeURIComponent(id)}`]);
   lines.push("Branch");
   const branch = [];
   for (let g = parent[x]; g >= 0; g = g > 0 ? parent[g] : -1) if (field(g, 0)) branch.push([inf.ranks[level[g]], field(g, 0), "", g]);
@@ -1299,7 +1299,7 @@ function showScore() {
 }
 // (the page's own, web_landscape.bin, ticked as the sweep's layout it is a
 // copy of: the dev server says which; the menu hidden unless the URL has
-// ?umap, even empty: /landscape/?umap=)
+// ?umap, even empty: /globe/?umap=)
 if (DEV && new URLSearchParams(location.search).has("umap")) fetch("/data/sweep/").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
   if (!Array.isArray(list) || !list.length) return;
   sweep = list;
