@@ -2,9 +2,10 @@
 // controls, built from CONTROLS (see buildControls).
 
 import { folding } from "../fold.js";
-import { setText } from "./util.js";
-import { DATES, LOG_STEPS, saveSettings, settings } from "./settings.js";
-import { OTHER_GREY, shown } from "./colors.js";
+import { setText } from "../util.js";
+import { LOG_STEPS, saveSettings, settings } from "./settings.js";
+import { DATES } from "../taxa.js";
+import { OTHER_GREY, shown } from "../colors.js";
 
 // (each panel folding to its title, its folds kept in this browser)
 const foldable = folding("wfo-folds");

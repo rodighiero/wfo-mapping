@@ -3,10 +3,9 @@
 // inspector's grid (panels.css: #inspector).
 
 import { data } from "./data.js";
-import { setText } from "./dendrogram/util.js";
-import { OTHER_GREY, TRAIT_COLORS, shown as shownColor } from "./dendrogram/colors.js";
-import { TRAITS } from "./dendrogram/settings.js";
-import { speciesTallies } from "./dendrogram/tree.js";
+import { setText } from "./util.js";
+import { OTHER_GREY, TRAIT_COLORS, shown as shownColor } from "./colors.js";
+import { TRAITS, speciesTallies } from "./taxa.js";
 
 export const NONE = "–";   // the inspector's text where there is nothing to say
 // The inspector's cells, from what it says (the dendrogram's taxonLines and

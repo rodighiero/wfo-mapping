@@ -2,6 +2,8 @@
 // overriding them, see loadSettings), the panels' controls for them (see
 // CONTROLS and panels.js), and their saving as they change.
 
+import { DATES, TRAITS } from "../taxa.js";
+
 const SETTINGS = new URL("settings.json", import.meta.url);
 
 export const settings = {
@@ -43,27 +45,8 @@ const COLORINGS = [
   ["published", "year published"],
 ];
 
-// What the lines' colors can show of the species (see treeTraits), by
-// COLORINGS value: the column with each species' (an infraspecific taxon's,
-// its species'), and the list of the data that names them: one per species,
-// its index in the list, or with `mask`, as many as it has, a bit each.
-export const TRAITS = {
-  biomes: { column: "biome" },
-  continents: { column: "continent", mask: true },
-};
 // (whether the lines show one of TRAITS)
 export const traitShown = () => settings.colors in TRAITS;
-// What the lines' colors can show in time, by COLORINGS value: the column
-// with each taxon's date (see treeDates for a run's), in days, WFO's
-// record's, or with `years`, in years, its name's publication, the scale
-// starting no earlier than `from`. Those with the same `scale` share their
-// colors, so that a record changed reads no older than when it was added.
-export const DATES = {
-  added: { column: "created", scale: "record" },
-  changed: { column: "modified", scale: "record" },
-  // (botanical nomenclature starts in 1753, with Linnaeus' Species Plantarum)
-  published: { column: "year", scale: "years", years: true, from: 1753 },
-};
 export const dateShown = () => settings.colors in DATES;
 // A control with `options` is a row
 // of radio buttons, with `hides` a row of

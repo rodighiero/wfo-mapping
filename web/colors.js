@@ -3,8 +3,8 @@
 // shows it (see shown), and OKLCH to sRGB.
 
 import { below } from "./util.js";
-import { DATES, settings } from "./settings.js";
-import { data } from "../data.js";
+import { DATES } from "./taxa.js";
+import { data } from "./data.js";
 
 // The scale of each of DATES, worked out once per scale, over the known dates
 // of its kinds, in its unit, each no earlier than `from`: `step`, each date's
@@ -60,7 +60,7 @@ export let theme = THEMES[document.documentElement.dataset.theme] ?? THEMES.ligh
 export const GROUP_PALETTE = ["#2171cc", "#ac5800", "#01856f", "#7a59c3", "#438502", "#a74696", "#867003", "#026071", "#bc3f53"];
 export const OTHER_GREY = "#7b7a78";
 // Each major group's color (see GROUP_PALETTE): the groups in the order they
-// come round the dendrogram's circle (`order`, tree.js's ladderOrder, so that
+// come round the dendrogram's circle (`order`, taxa.js's ladderOrder, so that
 // both pages give a group one color), starting from the largest; past
 // the ninth largest (as many as GROUP_PALETTE has colors), grey. Indexed by
 // group, as in the data.
@@ -177,10 +177,10 @@ const CONTINENT_COLORS = {
   "Antarctic": "#a74696",
 };
 export const TRAIT_COLORS = { biomes: BIOME_COLORS, continents: CONTINENT_COLORS };
-// Day or night, as settings.night says (index.html starts as the system is,
+// Day or night, as `night` says (index.html starts as the system is,
 // before the settings load).
-export function showTheme() {
-  const name = settings.night ? "dark" : "light";
+export function showTheme(night) {
+  const name = night ? "dark" : "light";
   document.documentElement.dataset.theme = name;
   theme = THEMES[name];
 }

@@ -20,10 +20,9 @@ import { data, names, loadData, loadNames } from "../data.js";
 import { createGlyphs } from "./glyphs.js";
 import { folding } from "../fold.js";
 import { PROJECTIONS, PERSPECTIVE, MAX_Z, EE_X, EE_Y, turn, unturn, onScreen } from "./projections.js";
-import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../dendrogram/colors.js";
-import { DATES } from "../dendrogram/settings.js";
-import { MAIN_RANKS, ladderOrder } from "../dendrogram/tree.js";
-import { TURN, num } from "../dendrogram/util.js";
+import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../colors.js";
+import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
+import { TURN, num } from "../util.js";
 import { NONE, inspectorCells, traitLines } from "../inspector.js";
 import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
 
@@ -61,7 +60,7 @@ if (!umapXY) {
 
 // Each species' color, as [r, g, b, 255] at 4 × its place in umapRows, by
 // what the colors panel shows (`coloring`), as the dendrogram colors its
-// lines (../dendrogram/colors.js), each as the page's theme shows it: plain,
+// lines (../colors.js), each as the page's theme shows it: plain,
 // pure white (black by day, on white paper); its major group's (the
 // dendrogram's color for it); its biome's; its continent's, when its native
 // range is on one only (several: grey, as the dendrogram's mixed clades); or

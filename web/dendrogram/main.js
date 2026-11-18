@@ -28,19 +28,22 @@
 // and picking one selects it (see pick); its field holds the name of what is
 // selected, all of it told under the field, and the buttons beside it zoom
 // to it (see flyTo) or unselect it.
-// Each change to the settings saves them as the defaults (web/settings.json).
+// Each change to the settings saves them as the defaults
+// (web/dendrogram/settings.json).
 // The page's parts: settings.js (the settings, their controls and saving),
-// data.js (the data), colors.js, tree.js (the tree's structure, flow and
-// drawing), panels.js (the settings' panels) and util.js; this
+// tree.js (the tree's structure, flow and drawing) and panels.js (the
+// settings' panels); and those shared with the landscape, in web/: data.js
+// (the data), taxa.js, colors.js, search.js, inspector.js and util.js; this
 // file holds what the page shows and does with them: the drawing (see
 // draw), zooming and panning, pointing and selecting, the ranks' list, the
 // search, flights (see flyTo) and the inspector.
 
-import { TURN, dayText, ease, num, setText, turnFrom } from "./util.js";
-import { CONTROLS, DATES, TRAITS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
+import { TURN, dayText, ease, num, setText, turnFrom } from "../util.js";
+import { CONTROLS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames, names } from "../data.js";
-import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor, showTheme, theme } from "./colors.js";
-import { MAIN_RANKS, innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, flowAtSteps, ladderOrder, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, speciesTallies, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
+import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, showTheme, theme } from "../colors.js";
+import { innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, flowAtSteps, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
+import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
 import { buildControls } from "./panels.js";
 import { NONE, inspectorCells, traitLines } from "../inspector.js";
 import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
@@ -384,8 +387,8 @@ const legend = (kind, unknown) => [...data.inf[kind].map((name) => [name, TRAIT_
   ["mixed", OTHER_GREY], [unknown, OTHER_GREY]];
 const lists = { groups: data.inf.groups, colors: { groups: groupColors },
   biomes: legend("biomes", "no biome known"), continents: legend("continents", "no range known"), dates: Object.fromEntries(Object.keys(DATES).map((kind) => [kind, dateScale(kind)])) };
-showTheme();
-const refreshControls = buildControls(settingsColumn, CONTROLS, () => { showTheme(); update(); }, lists);
+showTheme(settings.night);
+const refreshControls = buildControls(settingsColumn, CONTROLS, () => { showTheme(settings.night); update(); }, lists);
 
 // The ranks' list, in its panel among the settings (see CONTROLS): one row
 // per rank present, each ending with the rank's taxa in the tree, as the
