@@ -1,6 +1,7 @@
-// The search's matching, shared by the pages (the dendrogram's and the
-// landscape's): each taxon's fields from the names (data.js), and the taxa
-// whose names match what is typed.
+// The search, shared by the pages (the dendrogram's and the landscape's):
+// each taxon's fields from the names (data.js), the taxa whose names match
+// what is typed, the taxon selected kept in the URL, and the field itself
+// (searchField).
 
 import { data, names } from "./data.js";
 
@@ -68,4 +69,132 @@ export function keepTaxon(id) {
     a.dataset.href ??= a.getAttribute("href");
     a.setAttribute("href", id ? `${a.dataset.href}?taxon=${encodeURIComponent(id)}` : a.dataset.href);
   }
+}
+
+// The search's field, shared by the pages: #search-input, its results under
+// it (#search-results) and the cross beside it (#clear). Typing lists the
+// taxa found (see findTaxa), each with its rank, the one Enter picks
+// underlined (↑ and ↓ move it); those `outOf(x)` leaves out of the page
+// (1; else 0) greyed, with `outWhy(x)` as their tooltip, and passed over.
+// Not typing, the field holds `held()`, the name of what is selected;
+// empty, it names `hint()`, what is pointed at, greyed, else what to type.
+// Entered by a click, it is marked whole (unless the press dragged over some
+// of it), so that typing replaces it. "/" goes to the field; Escape undoes
+// what is typed, else unselects (`unselect`), else leaves the field; the
+// cross unselects and empties it. Picking a result (Enter, or the page
+// calling `pick`, as its list's clicks do) leaves the field and hands the
+// row to `onPick`. `listed`, when given, is called once the list has
+// changed or gone. Returns { show, pick, endTyping, list }: `show` shows
+// the field again (held, hint or selection changed); `endTyping` gives up
+// what is typed for the name held (as selecting does).
+export function searchField({ outOf, outWhy, held, hint, hasSelected, onPick, unselect, listed = () => {} }) {
+  const input = document.getElementById("search-input"), list = document.getElementById("search-results");
+  const clear = document.getElementById("clear");
+  let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
+  let typing = false;              // the field holds what is typed in it, not the name held
+  function show() {
+    const name = held(), pointed = hint();
+    if (!typing && input.value !== name) input.value = name;
+    input.classList.toggle("held", !typing && name !== "");
+    input.classList.toggle("pointing", pointed !== "");
+    const placeholder = pointed || (names ? "Search a name or WFO ID" : "loading names…");
+    if (input.placeholder !== placeholder) input.placeholder = placeholder;
+    clear.disabled = !input.value && !hasSelected();
+  }
+  // "no taxa found" when what is typed finds none; nothing while it is too
+  // short, or the field holds a name
+  function showResults() {
+    const items = results.map((x, i) => {
+      const out = outOf(x), li = document.createElement("li");
+      li.className = out ? "out" : i === active ? "active" : "";
+      li.title = out ? outWhy(x) : [field(x, 0), field(x, 2)].filter(Boolean).join(" ");
+      li.append(Object.assign(document.createElement("span"), { className: "name", textContent: field(x, 0) }),
+        Object.assign(document.createElement("span"), { className: "rank", textContent: data.inf.ranks[data.level[x]] }));
+      if (!out) li.dataset.x = x;
+      return li;
+    });
+    if (!items.length && names && typing && input.value.trim().length >= 2) {
+      items.push(Object.assign(document.createElement("li"), { className: "empty", textContent: "no taxa found" }));
+    }
+    list.replaceChildren(...items);
+    list.hidden = !items.length || document.activeElement !== input;
+    listed();
+  }
+  // (the first of `results` to pick, from `from` on in `step`s, round; -1: none)
+  function nextResult(from, step) {
+    for (let k = 0; k < results.length; k++) {
+      const i = (((from + step * k) % results.length) + results.length) % results.length;
+      if (!outOf(results[i])) return i;
+    }
+    return -1;
+  }
+  function searchAgain() {
+    results = typing ? findTaxa(input.value, outOf) : [];
+    active = nextResult(0, 1);
+    showResults();
+  }
+  function pick(x) {
+    list.hidden = true;
+    input.blur();
+    onPick(x);
+  }
+  input.addEventListener("input", () => {
+    typing = true;
+    show();
+    searchAgain();
+  });
+  // (entered by a press, the field is marked once it is let go: the press
+  // places the caret, unless it dragged over some of the name)
+  let entering = false;
+  input.addEventListener("mousedown", () => (entering = document.activeElement !== input));
+  input.addEventListener("click", () => {
+    if (entering && !typing && input.selectionStart === input.selectionEnd) input.select();
+    entering = false;
+  });
+  input.addEventListener("focus", () => {
+    if (!typing) input.select();
+    searchAgain();
+  });
+  input.addEventListener("blur", () => {
+    list.hidden = true;
+    listed();
+    if (typing && hasSelected()) {
+      typing = false;
+      show();
+    }
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      // (the list goes down from the field, the best nearest it)
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      active = nextResult(active < 0 ? 0 : active + step, step);
+      showResults();
+    } else if (e.key === "Enter" && active >= 0) pick(results[active]);
+    else if (e.key === "Escape") {
+      // (not to unselect as well, as Escape does elsewhere, nor to empty the
+      // field, as it does in a search field)
+      e.stopPropagation();
+      e.preventDefault();
+      if (input.value !== held()) {
+        typing = false;
+        show();
+        searchAgain();
+      } else if (hasSelected()) unselect();
+      else input.blur();
+    }
+  });
+  // (a press on the list keeps the field's focus, and so the list)
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  clear.addEventListener("click", () => {
+    unselect();
+    input.focus();
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key === "/" && document.activeElement !== input && !input.disabled) {
+      e.preventDefault();
+      input.focus();
+    }
+  });
+  return { show, pick, list, endTyping: () => { typing = false; } };
 }

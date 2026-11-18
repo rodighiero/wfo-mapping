@@ -40,13 +40,13 @@
 
 import { TURN, dayText, ease, num, setText, turnFrom } from "../util.js";
 import { CONTROLS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
-import { data, loadData, loadNames, names } from "../data.js";
+import { data, loadData, loadNames } from "../data.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, showTheme, theme } from "../colors.js";
 import { innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, flowAtSteps, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
 import { buildControls } from "./panels.js";
 import { NONE, inspectorCells, traitLines } from "../inspector.js";
-import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
+import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../search.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest
@@ -313,7 +313,7 @@ await Promise.all([loadSettings(), loadData()]);
 // the tree is drawn and flows as it is drawn: see the crosshair's)
 loadNames().then(() => {
   shown = null;
-  searchInput.disabled = false;
+  document.getElementById("search-input").disabled = false;
   const x = rowOfId(taxonInUrl());
   if (x >= 0) {
     (function go() {
@@ -519,7 +519,7 @@ canvas.addEventListener("click", (e) => {
 // single taxon), the view left where it is; in the search's results, a
 // taxon in the tree. What is pointed at stands out (see drawTree), its row
 // underlined in its list, and the search's field, while empty, names it,
-// greyed (see showField). Clicking it selects it: it stands out, the field
+// greyed (see searchField). Clicking it selects it: it stands out, the field
 // holds its name, and the inspector, under the field, tells all of it, its
 // IDs linked to their pages; until it is clicked again (in the tree, what
 // is drawn for it), or nothing in the tree is, a double-click, Escape or
@@ -596,12 +596,12 @@ const same = (a, b) => a === b || (a !== null && b !== null
 // drawn as the same item (two in one bundle are)
 const drawnAlike = (a, b) => a === b || (a !== null && b !== null
   && (a.rank !== undefined ? a.rank === b.rank : a.hit.h === b.hit?.h));
-// (the field giving up what is typed for it: see showField)
+// (the field giving up what is typed for it: see searchField)
 function select(thing) {
   selected = thing;
   // (a taxon in the URL, by its node, for a bundle clicked; a rank, none)
   keepTaxon(thing?.x !== undefined ? field(thing.node, 1) : null);
-  typing = false;
+  search.endTyping();
   pointAt();
   update();
 }
@@ -656,7 +656,7 @@ function pointAt() {
   // its name in the field: what is selected held, what is pointed at greyed
   const full = selected !== null, name = rank ? rank.name : x >= 0 ? field(x, 0) : "";
   [held, hint] = full ? [name, ""] : ["", name];
-  showField();
+  search.show();
   // under it, all of what is selected (a rank's on the tree, its taxa on
   // screen as they were drawn, that count kept up in place as the view
   // changes; a taxon's lineage as the tree has it); nothing while it is only
@@ -677,7 +677,7 @@ function pointAt() {
 // those that hold it anywhere, coarser ranks and then larger clades first
 // within each (see findTaxa); or, for a whole WFO ID, its taxon. Picking one,
 // by a click or Enter (the arrow keys move between them), selects it (see
-// pick). A taxon left out of the tree, its rank or major group hidden, is
+// searchField). A taxon left out of the tree, its rank or major group hidden, is
 // listed greyed, not to be picked. The field holds the name of what is
 // selected, as of any taxon or rank selected, all of it marked as the field
 // is entered, for what is typed to replace it, and back when what is typed
@@ -685,124 +685,22 @@ function pointAt() {
 // it fly to what is selected (see flyTo), and empty the field, unselecting.
 // "/" goes to the field; Escape undoes what is typed, else unselects, else
 // leaves the field.
-const searchInput = document.getElementById("search-input"), searchList = document.getElementById("search-results");
-const locate = document.getElementById("locate"), clear = document.getElementById("clear");
-let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
+const locate = document.getElementById("locate");
 // the name of what is selected and of what is pointed at, for the field ("":
-// none, see pointAt); whether the field holds what is typed in it instead
-let held = "", hint = "", typing = false;
-// The field: what is typed in it, else the name held; empty, the name
-// pointed at, greyed, else what to type in it.
-function showField() {
-  if (!typing && searchInput.value !== held) searchInput.value = held;
-  searchInput.classList.toggle("held", !typing && held !== "");
-  searchInput.classList.toggle("pointing", hint !== "");
-  const placeholder = hint || (names ? "Search a name or WFO ID" : "loading names…");
-  if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder;
-  clear.disabled = !searchInput.value && selected === null;
-}
-// List `results`, each with its rank, `active` marked; "no taxa found" when
-// the text typed finds none; nothing while it is too short, or the field
-// holds a name.
-function showResults() {
-  const items = results.map((x, i) => {
-    const out = structure.ring[x] < 0, li = document.createElement("li");
-    li.className = out ? "out" : i === active ? "active" : "";
-    li.title = out ? "left out of the tree: its rank or major group is hidden" : [field(x, 0), field(x, 2)].filter(Boolean).join(" ");
-    li.append(Object.assign(document.createElement("span"), { className: "name", textContent: field(x, 0) }),
-      Object.assign(document.createElement("span"), { className: "rank", textContent: data.inf.ranks[data.level[x]] }));
-    if (!out) li.dataset.x = x;
-    return li;
-  });
-  if (!items.length && names && typing && searchInput.value.trim().length >= 2) {
-    items.push(Object.assign(document.createElement("li"), { className: "empty", textContent: "no taxa found" }));
-  }
-  searchList.replaceChildren(...items);
-  searchList.hidden = !items.length || document.activeElement !== searchInput;
-  pointAt();
-}
+// none, see pointAt)
+let held = "", hint = "";
+// (a taxon picked, only those in the tree offered, is selected, standing out
+// as what is drawn for it (see drawnHit), wherever the view is; as the zoom
+// changes, what is drawn for it then: see pointAt)
+const search = searchField({
+  outOf: (x) => (structure.ring[x] < 0 ? 1 : 0),
+  outWhy: () => "left out of the tree: its rank or major group is hidden",
+  held: () => held, hint: () => hint, hasSelected: () => selected !== null,
+  onPick: (x) => select(taxon(x)), unselect: () => select(null), listed: pointAt,
+});
 // Pointing at a result in the tree makes it stand out, as an inspector's
-// link does; a click picks it (a press keeping the field's focus, and so
-// the list).
-pointable(searchList, "li[data-x]", taxonOf, pick);
-searchList.addEventListener("mousedown", (e) => e.preventDefault());
-// the first of `results` in the tree, from `from` on in `step`s, wrapping round (-1: none)
-function nextResult(from, step) {
-  for (let k = 0; k < results.length; k++) {
-    const i = (((from + step * k) % results.length) + results.length) % results.length;
-    if (structure.ring[results[i]] >= 0) return i;
-  }
-  return -1;
-}
-function searchAgain() {
-  results = typing ? findTaxa(searchInput.value, (x) => (structure.ring[x] < 0 ? 1 : 0)) : [];
-  active = nextResult(0, 1);
-  showResults();
-}
-searchInput.addEventListener("input", () => {
-  typing = true;
-  showField();
-  searchAgain();
-});
-// (entered by a press, the field is marked once it is let go: the press
-// places the caret, unless it dragged over some of the name)
-let entering = false;
-searchInput.addEventListener("mousedown", () => (entering = document.activeElement !== searchInput));
-searchInput.addEventListener("click", () => {
-  if (entering && !typing && searchInput.selectionStart === searchInput.selectionEnd) searchInput.select();
-  entering = false;
-});
-searchInput.addEventListener("focus", () => {
-  if (!typing) searchInput.select();
-  searchAgain();
-});
-searchInput.addEventListener("blur", () => {
-  searchList.hidden = true;
-  pointAt();
-  if (typing && selected !== null) {
-    typing = false;
-    showField();
-  }
-});
-searchInput.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    // (the list goes down from the field, the best nearest it)
-    const step = e.key === "ArrowDown" ? 1 : -1;
-    active = nextResult(active < 0 ? 0 : active + step, step);
-    showResults();
-  } else if (e.key === "Enter" && active >= 0) pick(taxon(results[active]));
-  else if (e.key === "Escape") {
-    // (not to unselect as well, as Escape does elsewhere, nor to empty the
-    // field, as it does in a search field)
-    e.stopPropagation();
-    e.preventDefault();
-    if (searchInput.value !== held) {
-      typing = false;
-      showField();
-      searchAgain();
-    } else if (selected !== null) select(null);
-    else searchInput.blur();
-  }
-});
-clear.addEventListener("click", () => {
-  select(null);
-  searchInput.focus();
-});
-window.addEventListener("keydown", (e) => {
-  if (e.key === "/" && document.activeElement !== searchInput && !searchInput.disabled) {
-    e.preventDefault();
-    searchInput.focus();
-  }
-});
-// Pick a taxon in the search (only those in the tree are offered: see
-// showResults and nextResult): select it, standing out as what is drawn for
-// it (see drawnHit), wherever the view is; as the zoom changes, what is
-// drawn for it then (see pointAt).
-function pick(thing) {
-  searchInput.blur();
-  select(thing);
-}
+// link does; a click picks it.
+pointable(search.list, "li[data-x]", taxonOf, (thing) => search.pick(thing.x));
 // The item drawn for item x at the zoom the tree flows for, as a hit (see
 // treeAt): its own line, once the items it is in are open, or the bundle's
 // that holds it, the first of them not open; a run open, which has no line,

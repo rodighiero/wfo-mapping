@@ -24,7 +24,7 @@ import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownC
 import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
 import { TURN, num } from "../util.js";
 import { NONE, inspectorCells, traitLines } from "../inspector.js";
-import { field, findTaxa, keepTaxon, rowOfId, taxonInUrl } from "../search.js";
+import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../search.js";
 
 // The settings' panels (index.html), each folding to its title, as the
 // dendrogram's; folded at first those with data-folded, unless this browser
@@ -1556,7 +1556,7 @@ function taxonOf(x) {
 // at by its label standing out in the selection's place (see lit; a
 // species pointed at, one point among many, does not, as the rest would
 // fade and come back at every species the pointer crosses), its name in
-// the field while empty, greyed (see showField). The labels name what the
+// the field while empty, greyed (see searchField). The labels name what the
 // selection holds, the cut made of its species alone (see recut).
 let selected = null, hovered = null;
 const lit = () => {
@@ -1581,7 +1581,7 @@ function hoverNow() {
   if ((hovered?.x ?? -1) === x && (hovered?.label ?? false) === label) return;
   const was = lit();
   hovered = x >= 0 ? { ...taxonOf(x), label } : null;
-  showField();
+  search.show();
   if (lit() !== was) redrawPoints();
 }
 canvas.addEventListener("pointerleave", () => hoverAt(null));
@@ -1607,7 +1607,7 @@ function speciesAt(x, y) {
 function select(x, fly = false) {
   selected = x === null || x < 0 ? null : taxonOf(x);
   keepTaxon(selected && field(selected.x, 1));
-  typing = false;
+  search.endTyping();
   showSelected();
   redraw();
   if (fly && selected) flyTo(selected);
@@ -1695,110 +1695,27 @@ function selectedLines(x) {
   lines.push("Continents", ...traitLines("continents", [x]));
   return lines;
 }
-const searchInput = document.getElementById("search-input"), searchList = document.getElementById("search-results");
-const locate = document.getElementById("locate"), clear = document.getElementById("clear");
+const locate = document.getElementById("locate");
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
-let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
-let typing = false;              // the field holds what is typed in it, not the name selected
 // (a taxon with no species on the sphere, none under it: listed greyed)
 const outOf = (x) => (level[x] < SPECIES && !data.n_species[x] ? 1 : hiddenGroups.has(data.group[x]) ? 1 : 0);
-// The field: what is typed in it, else the name selected (semibold), else
-// what to type.
-function showField() {
-  const held = selected ? field(selected.x, 0) : "";
-  if (!typing && searchInput.value !== held) searchInput.value = held;
-  searchInput.classList.toggle("held", !typing && held !== "");
-  const hint = hovered ? field(hovered.x, 0) : "";
-  searchInput.classList.toggle("pointing", hint !== "");
-  const placeholder = hint || (names ? "Search a name or WFO ID" : "loading names…");
-  if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder;
-  clear.disabled = !searchInput.value && !selected;
-  locate.disabled = !(selected?.hi > selected?.lo);
-}
+// (picked, selected and flown to)
+const search = searchField({
+  outOf, outWhy: (x) => (hiddenGroups.has(data.group[x]) ? "its major group is hidden" : "no species of it on the sphere"),
+  held: () => (selected ? field(selected.x, 0) : ""), hint: () => (hovered ? field(hovered.x, 0) : ""),
+  hasSelected: () => Boolean(selected), onPick: (x) => select(x, true), unselect: () => select(null),
+});
+search.list.addEventListener("click", (e) => {
+  const row = e.target.closest?.("li[data-x]");
+  if (row) search.pick(Number(row.dataset.x));
+});
 // The field, and under it all of what is selected.
 function showSelected() {
-  showField();
+  search.show();
+  locate.disabled = !(selected?.hi > selected?.lo);
   inspector.hidden = !selected;
   inspectorLines.replaceChildren(...(selected ? inspectorCells(selectedLines(selected.x)) : []));
 }
-// `results` listed, each with its rank, `active` underlined; "no taxa found"
-// when what is typed finds none.
-function showResults() {
-  const items = results.map((x, i) => {
-    const out = outOf(x), li = document.createElement("li");
-    li.className = out ? "out" : i === active ? "active" : "";
-    li.title = !out ? [field(x, 0), field(x, 2)].filter(Boolean).join(" ")
-      : hiddenGroups.has(data.group[x]) ? "its major group is hidden" : "no species of it on the sphere";
-    li.append(Object.assign(document.createElement("span"), { className: "name", textContent: field(x, 0) }),
-      Object.assign(document.createElement("span"), { className: "rank", textContent: inf.ranks[level[x]] }));
-    if (!out) li.dataset.x = x;
-    return li;
-  });
-  if (!items.length && names && typing && searchInput.value.trim().length >= 2) {
-    items.push(Object.assign(document.createElement("li"), { className: "empty", textContent: "no taxa found" }));
-  }
-  searchList.replaceChildren(...items);
-  searchList.hidden = !items.length || document.activeElement !== searchInput;
-}
-// (the first of `results` to pick, from `from` on in `step`s, round; -1: none)
-function nextResult(from, step) {
-  for (let k = 0; k < results.length; k++) {
-    const i = (((from + step * k) % results.length) + results.length) % results.length;
-    if (!outOf(results[i])) return i;
-  }
-  return -1;
-}
-function searchAgain() {
-  results = typing ? findTaxa(searchInput.value, outOf) : [];
-  active = nextResult(0, 1);
-  showResults();
-}
-function pick(x) {
-  searchList.hidden = true;
-  searchInput.blur();
-  select(x, true);
-}
-searchInput.addEventListener("input", () => {
-  typing = true;
-  showField();
-  searchAgain();
-});
-searchInput.addEventListener("focus", () => {
-  if (!typing) searchInput.select();
-  searchAgain();
-});
-searchInput.addEventListener("blur", () => {
-  searchList.hidden = true;
-  if (typing && selected) {
-    typing = false;
-    showField();
-  }
-});
-searchInput.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    const step = e.key === "ArrowDown" ? 1 : -1;
-    active = nextResult(active < 0 ? 0 : active + step, step);
-    showResults();
-  } else if (e.key === "Enter" && active >= 0) pick(results[active]);
-  else if (e.key === "Escape") {
-    // what is typed undone, else unselected, else the field left
-    e.stopPropagation();
-    e.preventDefault();
-    if (typing) {
-      typing = false;
-      showField();
-      searchAgain();
-    } else if (selected) select(null);
-    else searchInput.blur();
-  }
-});
-// (a press on the list keeps the field's focus, and so the list)
-searchList.addEventListener("mousedown", (e) => e.preventDefault());
-searchList.addEventListener("click", (e) => {
-  const row = e.target.closest?.("li[data-x]");
-  if (row) pick(Number(row.dataset.x));
-});
 // (the branch's taxa, linked: selected, and flown to)
 inspectorLines.addEventListener("click", (e) => {
   const row = e.target.closest?.("[data-x]");
@@ -1807,15 +1724,9 @@ inspectorLines.addEventListener("click", (e) => {
   select(Number(row.dataset.x), true);
 });
 locate.addEventListener("click", () => selected && flyTo(selected));
-clear.addEventListener("click", () => {
-  select(null);
-  searchInput.focus();
-});
+// (Escape, out of the field, unselects; in it, see searchField)
 addEventListener("keydown", (e) => {
-  if (e.key === "/" && document.activeElement !== searchInput && !searchInput.disabled) {
-    e.preventDefault();
-    searchInput.focus();
-  } else if (e.key === "Escape" && document.activeElement !== searchInput) select(null);
+  if (e.key === "Escape" && document.activeElement?.id !== "search-input") select(null);
 });
 // The layout menu, while developing, when the UMAP sweep has left layouts in
 // data/sweep/ (scripts/umap_sweep.sh; the dev server lists them at
@@ -1935,7 +1846,7 @@ nameGroups();
 draw();
 // (then the taxon the URL names, if any, selected and flown to)
 loadNames().then(() => {
-  searchInput.disabled = false;
+  document.getElementById("search-input").disabled = false;
   const x = rowOfId(taxonInUrl());
   if (x >= 0) select(x, true);
   showSelected();
