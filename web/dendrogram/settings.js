@@ -3,6 +3,7 @@
 // CONTROLS and panels.js), and their saving as they change.
 
 import { DATES, TRAITS } from "../taxa.js";
+import { defaultsSaver, readDefaults } from "../defaults.js";
 
 const SETTINGS = new URL("settings.json", import.meta.url);
 
@@ -97,15 +98,8 @@ export const LOG_STEPS = 1000;     // slider positions of a log control
 // ignored, and so is a value of the wrong kind (a slider's is kept in its
 // range, a choice's must be one of its options).
 export async function loadSettings() {
-  let saved;
-  try {
-    const response = await fetch(SETTINGS);
-    if (!response.ok) return;
-    saved = await response.json();
-  } catch {
-    return;
-  }
-  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
+  const saved = await readDefaults(SETTINGS);
+  if (!saved) return;
   for (let [key, value] of Object.entries(saved)) {
     if (!(key in settings)) continue;
     const current = settings[key], control = CONTROLS.find((c) => c.key === key);
@@ -120,16 +114,6 @@ export async function loadSettings() {
   }
 }
 
-// Save the current settings as the page's defaults, through the dev server
-// (see vite.config.js), once they have stopped changing for a moment (a
-// slider changes them as it is dragged). Without it (a built page, on a
-// static host), they are not saved.
-let saving;
-export function saveSettings() {
-  clearTimeout(saving);
-  saving = setTimeout(() => {
-    // the Sets as arrays
-    const json = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
-    fetch("/settings", { method: "POST", body: json, headers: { "Content-Type": "application/json" } }).catch(() => {});
-  }, 500);
-}
+// Save the current settings as the page's defaults (see defaultsSaver).
+const save = defaultsSaver("/settings");
+export const saveSettings = () => save(settings);

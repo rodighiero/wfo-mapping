@@ -25,6 +25,7 @@ import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
 import { TURN, num } from "../util.js";
 import { NONE, inspectorCells, traitLines } from "../inspector.js";
 import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../search.js";
+import { defaultsSaver, readDefaults } from "../defaults.js";
 
 // The settings' panels (index.html), each folding to its title, as the
 // dendrogram's; folded at first those with data-folded, unless this browser
@@ -1447,7 +1448,7 @@ function restoreInputs(inputs, values) {
     else el.value = v;
   }
 }
-const saved = await fetch(new URL("settings.json", import.meta.url)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+const saved = (await readDefaults(new URL("settings.json", import.meta.url))) ?? {};
 try {
   let own = {};
   try { own = JSON.parse(localStorage.getItem(SETTINGS) ?? "{}"); } catch { /* no storage */ }
@@ -1469,18 +1470,15 @@ try {
   const { lon, lat, zoom } = kept.view ?? {};
   if ([lon, lat, zoom].every(Number.isFinite)) Object.assign(view, { lon, lat, zoom: Math.min(64, Math.max(1, zoom)) });
 } catch { /* nothing kept, or no storage */ }
-let saving = 0;
+const saveDefaults = defaultsSaver("/settings/landscape");
 const keepSettings = () => {
   const kept = { projection: projection.value, colors: coloring.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines },
     hiddenGroups: [...hiddenGroups].map((g) => inf.groups[g]),
     view: { lon: +view.lon.toFixed(4), lat: +view.lat.toFixed(4), zoom: +view.zoom.toFixed(3) } };
   for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
   try { localStorage.setItem(SETTINGS, JSON.stringify(kept)); } catch { /* no storage */ }
-  // to settings.json, once the panel has stood still a moment (a slider
-  // sends many); a built page, on a static host, has nowhere to send them
-  clearTimeout(saving);
-  saving = setTimeout(() => fetch("/settings/landscape", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(kept) }).catch(() => {}), 500);
+  // and to settings.json (see defaultsSaver)
+  saveDefaults(kept);
 };
 projectionField.addEventListener("change", keepSettings);
 // a change of colors: the species colored again, the legend with them
