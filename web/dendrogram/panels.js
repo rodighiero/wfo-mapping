@@ -1,11 +1,11 @@
 // The settings' panels: each folding to its title (see fold.js), and their
 // controls, built from CONTROLS (see buildControls).
 
-import { folding } from "../fold.js";
-import { setText } from "../util.js";
+import { folding } from "../shared/fold.js";
+import { setText } from "../shared/util.js";
 import { LOG_STEPS, saveSettings, settings } from "./settings.js";
-import { DATES } from "../taxa.js";
-import { OTHER_GREY, shown } from "../colors.js";
+import { DATES } from "../shared/taxa.js";
+import { OTHER_GREY, shown } from "../shared/colors.js";
 
 // (each panel folding to its title, its folds kept in this browser)
 const foldable = folding("wfo-folds");

@@ -21,10 +21,11 @@ data/   the whole pipeline, each script beside its outputs, grouped by prefix:
           tree_      tree_build.py     → tree_dataset.parquet
           web_       web_export.py     → web_inf.json, web_int.bin, web_txt.txt.gz
           landscape_ landscape_umap.py → web_landscape.bin        (the species on a sphere, by UMAP)
-web/    the pages, reading data/'s web_ files through web/data.js, a menu bottom right between them:
+web/    the pages, reading data/'s web_ files through web/shared/data.js, a menu bottom right between them:
           index.html            home: the two visualizations to choose from (at /)
           landscape/            the species on a sphere (at /landscape/)
           dendrogram/           the radial tree (at /dendrogram/)
+          shared/               what both share: the data, search, inspector, colors, panels' styles
 ```
 
 - **`wfo_`**: the source. The WFO Plant List, June 2026 release (Zenodo record
@@ -138,7 +139,7 @@ it, "size by" sets what a name's size shows: its species in view, its rank, its
 direct subtaxa, all the species under it, or its synonyms. Every change in the panel is kept: in the
 browser, and, through the dev server, in `web/landscape/settings.json`, which the page
 loads as its defaults (published with it). The panels on the left, as the
-dendrogram's (`web/panels.css`, `web/fold.js`), each folding to its title,
+dendrogram's (`web/shared/panels.css`, `web/shared/fold.js`), each folding to its title,
 project the sphere as a globe or in Mercator's projection, and shows or hides the
 species, the labels and the elevation. The globe, as Giant Shoulders draws its own, can
 be seen in perspective (from five radii, the near side swelling), its far side showing

@@ -2,8 +2,9 @@
 // its files change) and builds it into dist/ for a static host (npm run
 // build). A home page at the root (web/index.html) to choose between the two
 // visualizations, the landscape at /landscape/ (web/landscape/) and the
-// dendrogram at /dendrogram/ (web/dendrogram/), both reading web/data.js,
-// with a menu between them and home (web/nav.css).
+// dendrogram at /dendrogram/ (web/dendrogram/), both reading web/shared/data.js,
+// with a menu between them and home (web/shared/nav.css); what the two
+// share, code and styles, in web/shared/.
 //
 // The pages find their data with new URL("../data/…", import.meta.url): in
 // development the server below serves the web_ files from data/ at /data/, and

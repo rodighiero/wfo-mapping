@@ -2,8 +2,8 @@
 // overriding them, see loadSettings), the panels' controls for them (see
 // CONTROLS and panels.js), and their saving as they change.
 
-import { DATES, TRAITS } from "../taxa.js";
-import { defaultsSaver, readDefaults } from "../defaults.js";
+import { DATES, TRAITS } from "../shared/taxa.js";
+import { defaultsSaver, readDefaults } from "../shared/defaults.js";
 
 const SETTINGS = new URL("settings.json", import.meta.url);
 

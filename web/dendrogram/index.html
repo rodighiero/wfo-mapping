@@ -10,15 +10,15 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <!-- day or night, before the page shows: as the system is, until main.js
        has the settings, which may say otherwise -->
-  <link rel="stylesheet" href="../nav.css">
+  <link rel="stylesheet" href="../shared/nav.css">
   <!-- the panels and the lines of context, shared with the landscape -->
-  <link rel="stylesheet" href="../panels.css">
+  <link rel="stylesheet" href="../shared/panels.css">
   <script>
     document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   </script>
   <style>
     /* the colors: panels.css's, by day (light) and by night (dark; see the
-       night mode setting, settings.js, and THEMES, ../colors.js) */
+       night mode setting, settings.js, and THEMES, ../shared/colors.js) */
     html, body { margin: 0; height: 100%; background: var(--paper); }
     /* the drawing fills the window, so the canvas starts at the window's
        top-left corner (main.js relies on it) */

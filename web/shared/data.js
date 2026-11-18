@@ -1,11 +1,12 @@
 // The data, shared by the landscape and the dendrogram: the tree's columns (see load) and the taxa's names, fetched
 // once; `data` and `names` once there.
 
-// The data, from data/ (see vite.config.js: the build copies them, hashed).
+// The data, from data/ at the repository's root (see vite.config.js: the
+// build copies them, hashed).
 const DATA = {
-  inf: new URL("../data/web_inf.json", import.meta.url),
-  int: new URL("../data/web_int.bin", import.meta.url),
-  txt: new URL("../data/web_txt.txt.gz", import.meta.url),
+  inf: new URL("../../data/web_inf.json", import.meta.url),
+  int: new URL("../../data/web_int.bin", import.meta.url),
+  txt: new URL("../../data/web_txt.txt.gz", import.meta.url),
 };
 // The tree's columns. A page loaded while web_export.py replaces the two
 // files, or from a stale cache, could pair a binary with another export's

@@ -32,21 +32,21 @@
 // (web/dendrogram/settings.json).
 // The page's parts: settings.js (the settings, their controls and saving),
 // tree.js (the tree's structure, flow and drawing) and panels.js (the
-// settings' panels); and those shared with the landscape, in web/: data.js
+// settings' panels); and those shared with the landscape, in web/shared/: data.js
 // (the data), taxa.js, colors.js, search.js, inspector.js and util.js; this
 // file holds what the page shows and does with them: the drawing (see
 // draw), zooming and panning, pointing and selecting, the ranks' list, the
 // search, flights (see flyTo) and the inspector.
 
-import { TURN, dayText, ease, num, setText, turnFrom } from "../util.js";
+import { TURN, dayText, ease, num, setText, turnFrom } from "../shared/util.js";
 import { CONTROLS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
-import { data, loadData, loadNames } from "../data.js";
-import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, showTheme, theme } from "../colors.js";
+import { data, loadData, loadNames } from "../shared/data.js";
+import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, showTheme, theme } from "../shared/colors.js";
 import { innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, flowAtSteps, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
-import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
+import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
 import { buildControls } from "./panels.js";
-import { NONE, inspectorCells, traitLines } from "../inspector.js";
-import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../search.js";
+import { NONE, inspectorCells, traitLines } from "../shared/inspector.js";
+import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest

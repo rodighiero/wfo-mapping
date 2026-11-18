@@ -5,11 +5,11 @@
 // (treeBranches, drawTree); the view and the part of it in the window
 // (viewWindow), and the taxa on screen (onScreen).
 
-import { TURN, below, ease, easeOut, turnFrom } from "../util.js";
+import { TURN, below, ease, easeOut, turnFrom } from "../shared/util.js";
 import { settings } from "./settings.js";
-import { data } from "../data.js";
-import { DATES, MAIN_RANKS, TRAITS, childLists, ladderOrder, speciesTallies } from "../taxa.js";
-import { OTHER_GREY, isNeutral, shown, theme } from "../colors.js";
+import { data } from "../shared/data.js";
+import { DATES, MAIN_RANKS, TRAITS, childLists, ladderOrder, speciesTallies } from "../shared/taxa.js";
+import { OTHER_GREY, isNeutral, shown, theme } from "../shared/colors.js";
 
 // Ranks present in the data, coarse → fine, with how many taxa each holds,
 // whether it is a main rank (one of MAIN_RANKS), whether it is hidden, and

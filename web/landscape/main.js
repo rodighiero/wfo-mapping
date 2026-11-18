@@ -16,18 +16,18 @@
 // larger first and larger, as many as fit inside the frame without
 // overlapping (see drawLabels); alike in every projection.
 
-import { data, names, loadData, loadNames } from "../data.js";
+import { data, names, loadData, loadNames } from "../shared/data.js";
 import { createGlyphs } from "./glyphs.js";
 import { createPoints } from "./points.js";
 import { demLevels, makeDem, smoothLine, sphereLines } from "./elevation.js";
-import { folding } from "../fold.js";
+import { folding } from "../shared/fold.js";
 import { PROJECTIONS, PERSPECTIVE, turn, unturn, onScreen } from "./projections.js";
-import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../colors.js";
-import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
-import { TURN, num } from "../util.js";
-import { NONE, inspectorCells, traitLines } from "../inspector.js";
-import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../search.js";
-import { defaultsSaver, readDefaults } from "../defaults.js";
+import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../shared/colors.js";
+import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
+import { TURN, num } from "../shared/util.js";
+import { NONE, inspectorCells, traitLines } from "../shared/inspector.js";
+import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
+import { defaultsSaver, readDefaults } from "../shared/defaults.js";
 
 // The settings' panels (index.html), each folding to its title, as the
 // dendrogram's; folded at first those with data-folded, unless this browser
@@ -63,7 +63,7 @@ if (!umapXY) {
 
 // Each species' color, as [r, g, b, 255] at 4 × its place in umapRows, by
 // what the colors panel shows (`coloring`), as the dendrogram colors its
-// lines (../colors.js), each as the page's theme shows it: plain,
+// lines (../shared/colors.js), each as the page's theme shows it: plain,
 // pure white (black by day, on white paper); its major group's (the
 // dendrogram's color for it); its biome's; its continent's, when its native
 // range is on one only (several: grey, as the dendrogram's mixed clades); or
@@ -1073,7 +1073,7 @@ const onType = (e) => {
 };
 typeField.addEventListener("input", onType);
 sizeField.addEventListener("input", (e) => { if (e.target.name === "sizing") onType(e); });
-// Search and selection, as the dendrogram's (../search.js, ../inspector.js).
+// Search and selection, as the dendrogram's (../shared/search.js, ../shared/inspector.js).
 // The search, the panel on the right, lists as one types the taxa whose
 // names match, or the one of a whole WFO ID (see findTaxa; those with no
 // species on the sphere greyed, not to be picked); the arrow keys move
