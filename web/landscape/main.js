@@ -2,7 +2,7 @@
 // data/landscape_umap.py put them with UMAP from the taxonomy alone, on a
 // sphere, drawn as a globe or as a map, Mercator's or the equal-area Equal Earth (see
 // PROJECTIONS, where others can join), with elevation lines where the
-// species are dense (see dem and drawContours). The globe can be seen in
+// species are dense (see elevation.js and drawContours). The globe can be seen in
 // perspective, its far side showing through it (see drawFarSide), its names
 // lettered on it (see curvedLabel), its species foreshortened (see points),
 // and lit as Giant Shoulders' glass globe is (see placeLight and drawRim),
@@ -18,8 +18,10 @@
 
 import { data, names, loadData, loadNames } from "../data.js";
 import { createGlyphs } from "./glyphs.js";
+import { createPoints } from "./points.js";
+import { demLevels, makeDem, smoothLine, sphereLines } from "./elevation.js";
 import { folding } from "../fold.js";
-import { PROJECTIONS, PERSPECTIVE, MAX_Z, EE_X, EE_Y, turn, unturn, onScreen } from "./projections.js";
+import { PROJECTIONS, PERSPECTIVE, turn, unturn, onScreen } from "./projections.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../colors.js";
 import { DATES, MAIN_RANKS, ladderOrder } from "../taxa.js";
 import { TURN, num } from "../util.js";
@@ -156,21 +158,10 @@ const shows = (k) => !visible || visible[k] === 1;
 // (the groups hidden, by index in inf.groups; bumped at each change, for the cut)
 const hiddenGroups = new Set();
 let groupsVersion = 0;
-// The elevation: the species' density on the sphere, as Sewall Wright's
-// landscapes rise where the forms are many: each species a Gaussian bump of
-// lines.smoothing (an angle, in degrees) about it, summed on a grid of DEM_CELL (longitude by
-// latitude). Separable: first along each parallel, the bump as wide in
-// longitude as the parallel is short (round the antimeridian; near the poles
-// the whole parallel), then along the meridians (none past the poles). No
-// share of a cell's area enters, so the small cells near the poles make no
-// false peaks. Its lines (lines.count of them) rise geometrically, or
-// evenly (lines.spacing), from lines.lowest × the median elevation, by area
-// (lower, wider hills that run into each other), to the highest, every
-// lines.index-th an index line (none at 0). Those and how the lines are drawn
-// (see drawContours) are the elevation panel's (index.html: #lines), read
+// The elevation (see elevation.js) and how its lines are drawn (see
+// drawContours): the elevation panel's settings (index.html: #lines), read
 // into `lines` as they change: the elevation made again when the smoothing
 // changes, the levels when their count, lowest or spacing does.
-const DEM_CELL = Math.PI / 360;
 // (a panel's inputs read into `into`: a number, a checkbox's state or a
 // checked radio's value; each value shown in its <output>)
 function readInputs(inputs, into) {
@@ -186,85 +177,21 @@ const readLines = () => readInputs(linesInputs, lines);
 readLines();
 let demSmoothing;   // the smoothing the elevation was last made with
 let contourSet = null;   // the lines on the sphere, per level (see sphereLines)
-const DEM_LON = 720, DEM_LAT = 360;
-const cosLat = (j) => Math.cos((j + 0.5) * DEM_CELL - Math.PI / 2);
-const makeDem = () => {
-  demSmoothing = lines.smoothing;
-  const sigma = lines.smoothing * Math.PI / 180;
-  const count = new Float64Array(DEM_LON * DEM_LAT);
-  for (let k = 0; k < n; k++) {
-    if (!shows(k)) continue;
-    const i = Math.min(DEM_LON - 1, Math.floor((Math.atan2(uy[k], ux[k]) + Math.PI) / DEM_CELL));
-    const j = Math.min(DEM_LAT - 1, Math.floor((Math.asin(Math.max(-1, Math.min(1, uz[k]))) + Math.PI / 2) / DEM_CELL));
-    count[j * DEM_LON + i]++;
-  }
-  // (a Gaussian of `sigma` cells, its peak 1, at most `max` cells either side)
-  const bump = (sigma, max) => {
-    const r = Math.min(max, Math.ceil(3 * sigma));
-    return Float64Array.from({ length: 2 * r + 1 }, (_, t) => Math.exp(-0.5 * ((t - r) / sigma) ** 2));
-  };
-  const along = new Float64Array(DEM_LON * DEM_LAT);
-  for (let j = 0; j < DEM_LAT; j++) {
-    const w = bump(sigma / DEM_CELL / Math.max(1e-3, cosLat(j)), (DEM_LON - 1) / 2 | 0), r = (w.length - 1) / 2;
-    const row = j * DEM_LON;
-    for (let i = 0; i < DEM_LON; i++) {
-      const c = count[row + i];
-      if (!c) continue;
-      for (let t = -r; t <= r; t++) along[row + ((i + t) % DEM_LON + DEM_LON) % DEM_LON] += c * w[t + r];
-    }
-  }
-  const out = new Float32Array(DEM_LON * DEM_LAT), w = bump(sigma / DEM_CELL, DEM_LAT), r = (w.length - 1) / 2;
-  for (let j = 0; j < DEM_LAT; j++) for (let t = -r; t <= r; t++) {
-    const jj = j + t;
-    if (jj < 0 || jj >= DEM_LAT) continue;
-    const wt = w[t + r];
-    for (let i = 0; i < DEM_LON; i++) out[j * DEM_LON + i] += wt * along[jj * DEM_LON + i];
-  }
-  return out;
-};
-// (the elevation's median, by area, and its top: once per elevation)
-let demRange = null;
-const makeLevels = () => {
-  contourSet = null;
-  if (demRange?.of !== dem) {
-    const order = Array.from(dem.keys()).sort((a, b) => dem[a] - dem[b]);
-    const area = (c) => cosLat(Math.floor(c / DEM_LON));
-    let total = 0, half = 0, median = 0;
-    for (const c of order) total += area(c);
-    for (const c of order) if ((half += area(c)) >= total / 2) { median = dem[c]; break; }
-    demRange = { of: dem, median, top: dem[order[order.length - 1]] };
-  }
-  const { median, top } = demRange, low = Math.min(top * 0.99, Math.max(lines.lowest * median, top * 1e-3));
-  const steps = lines.count, even = lines.spacing === "even";
-  return Array.from({ length: steps }, (_, t) => (even ? low + (top - low) * (t / steps) : low * (top / low) ** (t / steps)));
-};
 // The elevation and its levels as the panel has them: the elevation made
 // again when its smoothing changed (or, `again`, the species moved), the
 // levels when they or the elevation did; neither for how the lines are drawn.
 let dem = null, levels = [], levelsFor = null;
 function remake(again = false) {
-  if (again || lines.smoothing !== demSmoothing) dem = makeDem();
+  if (again || lines.smoothing !== demSmoothing) {
+    demSmoothing = lines.smoothing;
+    dem = makeDem(ux, uy, uz, shows, lines.smoothing);
+  }
   const key = `${lines.count}|${lines.lowest}|${lines.spacing}`;
-  if (levelsFor?.dem !== dem || levelsFor.key !== key) { levels = makeLevels(); levelsFor = { dem, key }; }
-}
-// (the elevation, bicubic between the cells'
-// centres, Catmull-Rom on the 4 × 4 round it: smooth across the cells'
-// sides, so that the lines do not bend at each, as bilinear ones do when
-// zoomed in; round the antimeridian, held at the poles' rows)
-const catmullRom = (p0, p1, p2, p3, t) =>
-  p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-// (at a point of the grid, x and y in cells from the first cell's centre)
-function gridElevation(x, y) {
-  y = Math.max(0, Math.min(DEM_LAT - 1.001, y));
-  const i0 = Math.floor(x), j0 = Math.floor(y), fx = x - i0, fy = y - j0;
-  const c0 = ((i0 - 1) % DEM_LON + DEM_LON) % DEM_LON, c1 = (c0 + 1) % DEM_LON, c2 = (c0 + 2) % DEM_LON, c3 = (c0 + 3) % DEM_LON;
-  return catmullRom(demRow(j0 - 1, c0, c1, c2, c3, fx), demRow(j0, c0, c1, c2, c3, fx),
-    demRow(j0 + 1, c0, c1, c2, c3, fx), demRow(j0 + 2, c0, c1, c2, c3, fx), fy);
-}
-// (along row j, held at the poles' rows, between columns c1 and c2)
-function demRow(j, c0, c1, c2, c3, fx) {
-  const r = Math.max(0, Math.min(DEM_LAT - 1, j)) * DEM_LON;
-  return catmullRom(dem[r + c0], dem[r + c1], dem[r + c2], dem[r + c3], fx);
+  if (levelsFor?.dem !== dem || levelsFor.key !== key) {
+    levels = demLevels(dem, lines);
+    contourSet = null;
+    levelsFor = { dem, key };
+  }
 }
 // The projection drawn (see projections.js): the one chosen among the radio
 // buttons, the globe in perspective when so checked, by name and as itself;
@@ -548,175 +475,7 @@ if (!gl) {
   document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
   throw new Error(message);
 }
-const points = (() => {
-  const shader = (type, source) => {
-    const sh = gl.createShader(type);
-    gl.shaderSource(sh, source);
-    gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
-    return sh;
-  };
-  // Each species projected here, on the GPU, as projections.js does it
-  // (`mode`: 0 the globe, 1 in perspective, 2 Mercator, 3 Equal Earth; the view's turn as
-  // its three rows), so that the page uploads nothing as the view moves:
-  // x, y in device pixels from the top left, the shade (on the near side,
-  // positive, the color's share, from 0.35 at the outline to 1; behind the
-  // globe, negative, its opacity, BACK_SHADE; 0 hides: off the map, the
-  // frame or the window), and how squarely the surface faces the viewer
-  // there (1 facing, 0 edge-on). Each side drawn on its own (`side`, 1 or −1).
-  // Square points of `size` pixels (`shift` the half of it that centres
-  // them); or, `shaped`, foreshortened, as if
-  // lying on the globe, as Giant Shoulders' stars are: discs `size` across
-  // at the depth of 1 (FORESHORTEN: from 1.2 × facing to 0.6 × edge-on;
-  // behind, 0.5 × to 0.6 ×), squashed along the line to the globe's centre
-  // by the depth (never under SQUASH_MIN), soft at the edge, the smallest
-  // spread over the pixels they straddle by their area, so that they
-  // dim as they shrink.
-  const program = gl.createProgram();
-  gl.attachShader(program, shader(gl.VERTEX_SHADER, `#version 300 es
-    in vec3 sphere; in vec4 color;
-    uniform vec3 row0; uniform vec3 row1; uniform vec3 row2;
-    uniform int mode; uniform float radius; uniform float frame; uniform vec2 window; uniform vec2 backShade;
-    uniform vec2 pixel; uniform float size; uniform float shift; uniform float side; uniform float shaped; uniform vec2 centre;
-    uniform float fade;
-    out vec4 tint; out vec2 dir; out float along; out float across; out float box;
-    const float D = ${PERSPECTIVE.toFixed(1)}, MAX_Z = ${MAX_Z}, EE_ASPECT = ${EE_Y / EE_X};
-    const float A1 = 1.340264, A2 = -0.081106, A3 = 0.000893, A4 = 0.003796;
-    // (x, y in device pixels, the shade, the depth; the shade 0 where hidden)
-    vec4 project() {
-      vec3 t = vec3(dot(row0, sphere), dot(row1, sphere), dot(row2, sphere));
-      vec2 o; float depth; bool near;
-      if (mode == 2) {
-        float z = clamp(t.z, -1.0, 1.0);
-        if (abs(z) > MAX_Z) return vec4(0.0);
-        o = vec2(atan(t.y, t.x), -0.5 * log((1.0 + z) / (1.0 - z)));
-        depth = 1.0; near = true;
-      } else if (mode == 3) {
-        // (Equal Earth, see projections.js)
-        float th = asin(0.8660254 * clamp(t.z, -1.0, 1.0)), t2 = th * th, t6 = t2 * t2 * t2;
-        o = vec2(3.4641016 * atan(t.y, t.x) * cos(th) / (3.0 * (A1 + 3.0 * A2 * t2 + t6 * (7.0 * A3 + 9.0 * A4 * t2))),
-          -th * (A1 + A2 * t2 + t6 * (A3 + A4 * t2)));
-        depth = 1.0; near = true;
-      } else if (mode == 0) {
-        o = vec2(t.y, -t.z); depth = min(1.0, abs(t.x)); near = t.x > 0.0;
-      } else {
-        o = sqrt(D * D - 1.0) / (D - t.x) * vec2(t.y, -t.z);
-        depth = min(1.0, abs(D * t.x - 1.0) / sqrt(1.0 + D * D - 2.0 * D * t.x)); near = t.x > 1.0 / D;
-      }
-      vec2 d = radius * o;
-      if (abs(d.x) > window.x || abs(d.y) > window.y) return vec4(0.0);
-      if (mode == 2 ? max(abs(d.x), abs(d.y)) > frame : mode == 3 ? abs(d.x) > frame || abs(d.y) > frame * EE_ASPECT
-        : dot(d, d) > frame * frame) return vec4(0.0);
-      float shade = near ? 0.35 + 0.65 * depth : -(backShade.x + (backShade.y - backShade.x) * depth);
-      return vec4(centre + d + shift, shade, depth);
-    }
-    void main() {
-      vec4 place = project();
-      float s = place.z * side;
-      dir = vec2(1.0, 0.0); along = 0.0; across = 0.0; box = 1.0;
-      // (a species of a group hidden: its color's alpha 0)
-      if (color.a <= 0.0) s = 0.0;
-      if (s <= 0.0) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); gl_PointSize = 1.0; tint = vec4(0.0); return; }
-      gl_Position = vec4(place.x * pixel.x - 1.0, 1.0 - place.y * pixel.y, 0.0, 1.0);
-      if (shaped > 0.0) {
-        across = size * (side > 0.0 ? mix(0.6, 1.2, place.w) : mix(0.6, 0.5, place.w)) / 2.0;
-        along = across * max(0.3, place.w);
-        vec2 v = place.xy - centre;
-        float len = length(v);
-        if (len > 0.0) dir = v / len;
-        box = ceil(2.0 * across) + 2.0;
-        gl_PointSize = box;
-        tint = vec4(color.rgb * s, s);
-      } else {
-        gl_PointSize = size;
-        tint = side > 0.0 ? vec4(color.rgb * s, 1.0) : vec4(color.rgb * s, s);
-      }
-      tint *= fade;
-    }`));
-  gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `#version 300 es
-    precision highp float;
-    uniform float shaped;
-    in vec4 tint; in vec2 dir; in float along; in float across; in float box;
-    out vec4 outColor;
-    void main() {
-      if (shaped <= 0.0) { outColor = tint; return; }
-      vec2 p = (gl_PointCoord - 0.5) * box;
-      float a = dot(p, dir), b = dot(p, vec2(-dir.y, dir.x)), cover;
-      if (along < 1.0) {
-        vec2 t = max(vec2(0.0), 1.0 - abs(p));
-        cover = min(1.0, 3.14159 * along * across) * t.x * t.y;
-      } else {
-        cover = clamp((1.0 - length(vec2(a / along, b / across))) * along + 0.5, 0.0, 1.0);
-      }
-      if (cover <= 0.0) discard;
-      outColor = tint * cover;
-    }`));
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
-  gl.useProgram(program);
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
-  const sphereBuf = gl.createBuffer(), colorBuf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, sphereBuf);
-  const sphereAt = gl.getAttribLocation(program, "sphere");
-  gl.enableVertexAttribArray(sphereAt);
-  gl.vertexAttribPointer(sphereAt, 3, gl.FLOAT, false, 0, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, colorBuf);
-  const colorAt = gl.getAttribLocation(program, "color");
-  gl.enableVertexAttribArray(colorAt);
-  gl.vertexAttribPointer(colorAt, 4, gl.UNSIGNED_BYTE, true, 0, 0);
-  const u = Object.fromEntries(["row0", "row1", "row2", "mode", "radius", "frame", "window", "backShade",
-    "pixel", "size", "shift", "side", "shaped", "centre", "fade"].map((name) => [name, gl.getUniformLocation(program, name)]));
-  const MODES = { globe: 0, perspective: 1, mercator: 2, equalEarth: 3 };
-  let shownColors = null;
-  return {
-    // the species' places on the sphere, once, and again when the layout changes
-    places() {
-      const xyz = new Float32Array(3 * n);
-      for (let k = 0; k < n; k++) { xyz[3 * k] = ux[k]; xyz[3 * k + 1] = uy[k]; xyz[3 * k + 2] = uz[k]; }
-      gl.bindBuffer(gl.ARRAY_BUFFER, sphereBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, xyz, gl.STATIC_DRAW);
-    },
-    // one side, in view `d` (device pixels): the near one opaque, the far one
-    // blended, its points translucent; foreshortened (`shaped`), both blended
-    draw(W, H, pointSize, side, shaped, d, name) {
-      if (shownColors !== colors) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, colorBuf);
-        gl.bufferData(gl.ARRAY_BUFFER, colors, gl.STATIC_DRAW);
-        shownColors = colors;
-      }
-      const cl = Math.cos(d.lon), sl = Math.sin(d.lon), cp = Math.cos(d.lat), sp = Math.sin(d.lat);
-      gl.uniform3f(u.row0, cl * cp, sl * cp, sp);
-      gl.uniform3f(u.row1, -sl, cl, 0);
-      gl.uniform3f(u.row2, -cl * sp, -sl * sp, cp);
-      gl.uniform1i(u.mode, MODES[name]);
-      gl.uniform1f(u.radius, d.r);
-      gl.uniform1f(u.frame, d.frame);
-      gl.uniform2f(u.window, d.hw, d.hh);
-      gl.uniform2f(u.backShade, BACK_SHADE[0], BACK_SHADE[1]);
-      gl.viewport(0, 0, W, H);
-      gl.uniform2f(u.pixel, 2 / W, 2 / H);
-      gl.uniform1f(u.size, pointSize);
-      gl.uniform1f(u.shift, shaped ? 0 : pointSize / 2);
-      gl.uniform1f(u.side, side);
-      gl.uniform1f(u.shaped, shaped ? 1 : 0);
-      gl.uniform2f(u.centre, d.cx, d.cy);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      // (a taxon selected: every species faded to DIM, then its own over
-      // them, as they are, its species being one run of umapRows)
-      const chosen = lit();
-      gl.uniform1f(u.fade, chosen ? DIM : 1);
-      if (side < 0 || shaped || chosen) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND);
-      if (!showDots.checked) return;
-      gl.drawArrays(gl.POINTS, 0, n);
-      if (chosen) {
-        gl.uniform1f(u.fade, 1);
-        gl.drawArrays(gl.POINTS, chosen.lo, chosen.hi - chosen.lo);
-      }
-    },
-  };
-})();
+const points = createPoints(gl, ux, uy, uz, { colorsOf: () => colors, dotsShown: () => showDots.checked, lit: () => lit() });
 points.places();
 const view = { lon: 0, lat: 0, zoom: 1 };
 // the projection chosen among the radio buttons, as `projection.value`
@@ -749,8 +508,8 @@ function hairline(c, width, alpha) {
 // the view moves, so that they keep to the globe as it turns, the same at
 // every frame, none flickering in or out as a grid fixed on the screen
 // would make them. Marching squares at each level, a saddle settled by the
-// cell's mean, the cells' pieces joined into lines (see traceLevel); a ring
-// at most REFINE cells across, round a summit, traced again on a grid
+// cell's mean, the cells' pieces joined into lines (see elevation.js:
+// traceLevel); a ring at most REFINE cells across, round a summit, traced again on a grid
 // REFINE_TIMES finer over its box and a cell round it, the elevation
 // bicubic there (see gridElevation), so that it reads round. Each line
 // drawn as a smooth curve through its points (see smoothLine), cut where
@@ -773,7 +532,7 @@ function hairline(c, width, alpha) {
 // view moves (a drag, a glide, the wheel, within MOVING ms) the runs are
 // drawn straight from point to point, lighter to paint than curves, then
 // again as curves once it settles (MOVING ms after it last moved: see moved).
-const BACK_LINES = 0.5, DEPTH_BANDS = 6, REFINE = 4, REFINE_TIMES = 6, THIN = 1.5, MOVING = 200, SIMPLIFY = 0.25, SIMPLIFY_MOVING = 0.75;
+const BACK_LINES = 0.5, DEPTH_BANDS = 6, THIN = 1.5, MOVING = 200, SIMPLIFY = 0.25, SIMPLIFY_MOVING = 0.75;
 let lastMove = -Infinity, settle = 0;
 const moved = () => {
   lastMove = performance.now();
@@ -781,166 +540,6 @@ const moved = () => {
   settle = setTimeout(() => { redraw(); keepSettings(); }, MOVING + 20);   // (the view kept where it stopped)
 };
 const LINES_FRONT = { alpha: [0.45, 1], size: [0.6, 1.2] }, LINES_BACK = { alpha: [0.9, 0.7], size: [0.6, 0.5] };
-// (a line through `pts`, x, y, … in pixels, into `path`: a centripetal
-// Catmull-Rom spline through every point, as cubic Béziers, which keeps to
-// the crossings, rounds a ring of a few of them, and neither loops nor
-// overshoots where they bunch, as they do at the cells' corners; points
-// closer than half a pixel to the one before dropped. A ring closed.)
-function smoothLine(path, pts, ring) {
-  const x = [], y = [];
-  for (let k = 0; k < pts.length; k += 2) {
-    const n = x.length;
-    if (n && Math.hypot(pts[k] - x[n - 1], pts[k + 1] - y[n - 1]) < 0.5) continue;
-    x.push(pts[k]); y.push(pts[k + 1]);
-  }
-  if (ring) while (x.length > 2 && Math.hypot(x[0] - x[x.length - 1], y[0] - y[y.length - 1]) < 0.5) { x.pop(); y.pop(); }
-  const m = x.length;
-  if (m < 2) return;
-  path.moveTo(x[0], y[0]);
-  if (m < 3) { path.lineTo(x[1], y[1]); return; }
-  // (the point k, round a ring, held at an end of a line)
-  const at = (k) => (ring ? ((k % m) + m) % m : Math.max(0, Math.min(m - 1, k)));
-  const last = ring ? m : m - 1;
-  for (let k = 0; k < last; k++) {
-    const i0 = at(k - 1), i1 = at(k), i2 = at(k + 1), i3 = at(k + 2);
-    const d1 = Math.sqrt(Math.hypot(x[i1] - x[i0], y[i1] - y[i0])), d2 = Math.sqrt(Math.hypot(x[i2] - x[i1], y[i2] - y[i1]));
-    const d3 = Math.sqrt(Math.hypot(x[i3] - x[i2], y[i3] - y[i2]));
-    let c1x = x[i1], c1y = y[i1], c2x = x[i2], c2y = y[i2];
-    if (d1 > 1e-6) {
-      const a = 2 * d1 * d1 + 3 * d1 * d2 + d2 * d2, b = 3 * d1 * (d1 + d2);
-      c1x = (d1 * d1 * x[i2] - d2 * d2 * x[i0] + a * x[i1]) / b;
-      c1y = (d1 * d1 * y[i2] - d2 * d2 * y[i0] + a * y[i1]) / b;
-    }
-    if (d3 > 1e-6) {
-      const a = 2 * d3 * d3 + 3 * d3 * d2 + d2 * d2, b = 3 * d3 * (d3 + d2);
-      c2x = (d3 * d3 * x[i1] - d2 * d2 * x[i3] + a * x[i2]) / b;
-      c2y = (d3 * d3 * y[i1] - d2 * d2 * y[i3] + a * y[i2]) / b;
-    }
-    path.bezierCurveTo(c1x, c1y, c2x, c2y, x[i2], y[i2]);
-  }
-  if (ring) path.closePath();
-}
-// (the lines at elevation `lev` on a grid of nx × ny nodes `step` apart
-// from (x0, y0), its values `v`: marching squares, the cells' pieces joined
-// into lines by the sides they share; each { pts: x, y, …, ring, and its
-// box: x0, y0, x1, y1 }. Each crossing found on `field(x, y)`, the
-// elevation between the nodes, by a few steps of regula falsi along the
-// cell's side from where the nodes' values put it: the lines then follow
-// the smooth elevation, not the grid's straight steps between its nodes.)
-function traceLevel(v, x0, y0, step, nx, ny, lev, field) {
-  // (how far from (ax, ay), its value va, towards (bx, by), vb, the side
-  // crosses lev, as a share of it)
-  const cross = (ax, ay, bx, by, va, vb) => {
-    let lo = 0, hi = 1, flo = va - lev, fhi = vb - lev, t = flo / (flo - fhi);
-    for (let it = 0; it < 4; it++) {
-      const ft = field(ax + (bx - ax) * t, ay + (by - ay) * t) - lev;
-      if (ft === 0) return t;
-      if ((ft < 0) === (flo < 0)) { lo = t; flo = ft; fhi /= 2; } else { hi = t; fhi = ft; flo /= 2; }
-      t = lo + (hi - lo) * flo / (flo - fhi);
-    }
-    return t;
-  };
-  // each piece's two ends, by the cell side each is on (2 × node: the side
-  // to the right of the node, 2 × node + 1: the one below it)
-  const at1 = new Int32Array(2 * nx * ny).fill(-1), at2 = new Int32Array(2 * nx * ny).fill(-1);
-  const ends = [], xy = [];
-  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    const a = j * nx + i, b = a + nx;
-    const tl = v[a], tr = v[a + 1], bl = v[b], br = v[b + 1];
-    const c = (tl >= lev ? 8 : 0) | (tr >= lev ? 4 : 0) | (br >= lev ? 2 : 0) | (bl >= lev ? 1 : 0);
-    if (c === 0 || c === 15 || Number.isNaN(tl + tr + bl + br)) continue;
-    const x = x0 + i * step, y = y0 + j * step;
-    // the crossings on each side: top, right, bottom, left, each [side, x, y]
-    const top = () => [2 * a, x + step * cross(x, y, x + step, y, tl, tr), y];
-    const right = () => [2 * (a + 1) + 1, x + step, y + step * cross(x + step, y, x + step, y + step, tr, br)];
-    const bottom = () => [2 * b, x + step * cross(x, y + step, x + step, y + step, bl, br), y + step];
-    const left = () => [2 * a + 1, x, y + step * cross(x, y, x, y + step, tl, bl)];
-    const seg = (p, q) => {
-      const [ea, ax, ay] = p(), [eb, bx, by] = q(), k = ends.length / 2;
-      ends.push(ea, eb); xy.push(ax, ay, bx, by);
-      if (at1[ea] < 0) at1[ea] = k; else at2[ea] = k;
-      if (at1[eb] < 0) at1[eb] = k; else at2[eb] = k;
-    };
-    const high = (tl + tr + bl + br) / 4 >= lev;
-    switch (c) {
-      case 1: case 14: seg(left, bottom); break;
-      case 2: case 13: seg(bottom, right); break;
-      case 3: case 12: seg(left, right); break;
-      case 4: case 11: seg(top, right); break;
-      case 6: case 9: seg(top, bottom); break;
-      case 7: case 8: seg(left, top); break;
-      case 5: if (high) { seg(left, top); seg(bottom, right); } else { seg(left, bottom); seg(top, right); } break;
-      case 10: if (high) { seg(top, right); seg(left, bottom); } else { seg(left, top); seg(bottom, right); } break;
-    }
-  }
-  // from each piece not yet taken, onwards through the side it ends on to
-  // the piece across it, and back from its start
-  // likewise; a line that comes back to its start is a ring
-  const pieces = ends.length / 2, out = [], taken = new Uint8Array(pieces);
-  const across = (k, e) => { const o = at1[e] === k ? at2[e] : at1[e]; return o >= 0 && !taken[o] ? o : -1; };
-  for (let k0 = 0; k0 < pieces; k0++) {
-    if (taken[k0]) continue;
-    taken[k0] = 1;
-    const fwd = [xy[4 * k0], xy[4 * k0 + 1], xy[4 * k0 + 2], xy[4 * k0 + 3]], back = [];
-    let ring = false;
-    for (let k = k0, e = ends[2 * k0 + 1]; ;) {
-      const o = across(k, e);
-      if (o < 0) { ring = k !== k0 && e === ends[2 * k0]; break; }
-      taken[o] = 1;
-      const far = ends[2 * o] === e ? 1 : 0;   // (its other end)
-      fwd.push(xy[4 * o + 2 * far], xy[4 * o + 2 * far + 1]);
-      e = ends[2 * o + far]; k = o;
-    }
-    if (!ring) {
-      for (let k = k0, e = ends[2 * k0]; ;) {
-        const o = across(k, e);
-        if (o < 0) break;
-        taken[o] = 1;
-        const far = ends[2 * o] === e ? 1 : 0;
-        back.push(xy[4 * o + 2 * far + 1], xy[4 * o + 2 * far]);   // (y, x: reversed below)
-        e = ends[2 * o + far]; k = o;
-      }
-    }
-    const pts = back.length ? [...back.reverse(), ...fwd] : fwd;
-    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-    for (let q = 0; q < pts.length; q += 2) {
-      bx0 = Math.min(bx0, pts[q]); bx1 = Math.max(bx1, pts[q]); by0 = Math.min(by0, pts[q + 1]); by1 = Math.max(by1, pts[q + 1]);
-    }
-    out.push({ pts, ring, x0: bx0, y0: by0, x1: bx1, y1: by1 });
-  }
-  return out;
-}
-// The lines on the sphere, per level: each { xyz: its points as unit
-// vectors, ring, and the cap holding it: its centre cx, cy, cz and its
-// radius, an angle }; made again when the elevation or its levels
-// change (contourSet emptied by makeLevels).
-// (each point of a line, `xyz`, its significance: how far, in radians, the
-// line strays from the chord that Douglas–Peucker draws in its stead, never
-// more than the point's that split the line before it, so that the points
-// at or above a tolerance are what Douglas–Peucker keeps at it; the ends
-// always kept)
-function significance(xyz) {
-  const m = xyz.length / 3, sig = new Float32Array(m);
-  sig[0] = sig[m - 1] = Infinity;
-  const stack = [0, m - 1, Infinity];
-  while (stack.length) {
-    const cap = stack.pop(), b = stack.pop(), a = stack.pop();
-    if (b - a < 2) continue;
-    const ax = xyz[3 * a], ay = xyz[3 * a + 1], az = xyz[3 * a + 2];
-    const dx = xyz[3 * b] - ax, dy = xyz[3 * b + 1] - ay, dz = xyz[3 * b + 2] - az, len2 = dx * dx + dy * dy + dz * dz;
-    let far = -1, at = a + 1;
-    for (let k = a + 1; k < b; k++) {
-      const px = xyz[3 * k] - ax, py = xyz[3 * k + 1] - ay, pz = xyz[3 * k + 2] - az;
-      const t = len2 > 0 ? Math.max(0, Math.min(1, (px * dx + py * dy + pz * dz) / len2)) : 0;
-      const ex = px - t * dx, ey = py - t * dy, ez = pz - t * dz, d2 = ex * ex + ey * ey + ez * ez;
-      if (d2 > far) { far = d2; at = k; }
-    }
-    const d = Math.min(cap, Math.sqrt(far));
-    sig[at] = d;
-    stack.push(a, at, d, at, b, d);
-  }
-  return sig;
-}
 // (how far from the point facing the viewer, an angle, the sphere shows in
 // the window, past its edges by `margin` px (negative), the frame's where
 // nearer: on the globe, at the farthest of the window's corners, π when
@@ -951,52 +550,8 @@ function viewReach(f, p, margin) {
   const out = [0, 0, 0];
   return p.invert(X, Y, out) ? Math.acos(Math.max(-1, Math.min(1, out[0]))) : Math.PI;
 }
-function sphereLines() {
-  const W = DEM_LON, H = DEM_LAT;
-  // (the grid with its first column again after its last, so that the
-  // lines run on across the antimeridian, cut there into two)
-  const v = new Float32Array((W + 1) * H);
-  for (let j = 0; j < H; j++) {
-    v.set(dem.subarray(j * W, (j + 1) * W), j * (W + 1));
-    v[j * (W + 1) + W] = dem[j * W];
-  }
-  // (a point of the grid, in cells, to the sphere)
-  const toSphere = (pts) => {
-    const xyz = new Float32Array((pts.length / 2) * 3);
-    let sx = 0, sy = 0, sz = 0;
-    for (let q = 0, k = 0; q < pts.length; q += 2, k += 3) {
-      const lon = (pts[q] + 0.5) * DEM_CELL - Math.PI, lat = (pts[q + 1] + 0.5) * DEM_CELL - Math.PI / 2;
-      const x = Math.cos(lat) * Math.cos(lon), y = Math.cos(lat) * Math.sin(lon), z = Math.sin(lat);
-      xyz[k] = x; xyz[k + 1] = y; xyz[k + 2] = z;
-      sx += x; sy += y; sz += z;
-    }
-    const norm = Math.hypot(sx, sy, sz) || 1;
-    const cx = sx / norm, cy = sy / norm, cz = sz / norm;
-    let cosR = 1;
-    for (let k = 0; k < xyz.length; k += 3) cosR = Math.min(cosR, cx * xyz[k] + cy * xyz[k + 1] + cz * xyz[k + 2]);
-    return { xyz, sig: significance(xyz), cx, cy, cz, radius: Math.acos(Math.max(-1, cosR)) };
-  };
-  return levels.map((lev) => {
-    const out = [];
-    for (const line of traceLevel(v, 0, 0, 1, W + 1, H, lev, gridElevation)) {
-      if (line.ring && line.x1 - line.x0 < REFINE && line.y1 - line.y0 < REFINE) {
-        const step = 1 / REFINE_TIMES, sx = line.x0 - 1, sy = line.y0 - 1;
-        const mx = Math.ceil((line.x1 - line.x0 + 2) / step) + 1, my = Math.ceil((line.y1 - line.y0 + 2) / step) + 1;
-        const fine = new Float32Array(mx * my);
-        for (let j = 0; j < my; j++) for (let i = 0; i < mx; i++) fine[j * mx + i] = gridElevation(sx + i * step, sy + j * step);
-        const again = traceLevel(fine, sx, sy, step, mx, my, lev, gridElevation);
-        if (again.length && again.every((r) => r.ring)) {
-          for (const r of again) out.push({ ...toSphere(r.pts), ring: true });
-          continue;
-        }
-      }
-      out.push({ ...toSphere(line.pts), ring: line.ring });
-    }
-    return out;
-  });
-}
 function drawContours(f, c, side) {
-  contourSet ??= sphereLines();
+  contourSet ??= sphereLines(dem, levels);
   const p = proj(), flat = p.flat === true;
   const banded = projection.value === "globe" && globeLineDepth.checked, bands = banded ? DEPTH_BANDS : 1;
   const paths = levels.map(() => Array.from({ length: bands }, () => new Path2D()));
@@ -1090,13 +645,12 @@ function drawContours(f, c, side) {
 }
 // The far side, as Giant Shoulders shows it through its glass globe: the
 // species behind the globe where they show through it, translucent, from
-// BACK_SHADE[0] at the outline (faintest there, where the far side, seen
+// BACK_SHADE[0] (points.js) at the outline (faintest there, where the far side, seen
 // edge-on, piles up) to BACK_SHADE[1] at the far side's centre, then its elevation lines and (see drawLabels) its names, on a
 // canvas of its own under the near side's, blurred and faded by its CSS
 // (index.html), so that the far side reads as out of focus behind the near.
 // The species are drawn by WebGL and copied onto it, before the near side
 // is drawn there.
-const BACK_SHADE = [0.08, 0.16];
 function drawFarSide(f, W, H, size, shaped, d) {
   if (showDots.checked) {
     points.draw(W, H, size, -1, shaped, d, projName());
@@ -1210,7 +764,7 @@ function drawOutline(f, W, H, dpr) {
 // lines break into dots.
 const RIM = { width: 0.4, alpha: 0.85 }, RIM_MIN = { width: 0.3, alpha: 0.06 };
 const GLOW = [[1, 0.22], [2.5, 0.12], [4.5, 0.07], [7.5, 0.04], [12, 0.02]];
-const RIM_LIGHT = Math.atan2(0.28 - 0.5, 0.33 - 0.5), RIM_SEGMENTS = 180, RIM_LEVELS = 12;
+const RIM_LIGHT = Math.atan2(0.28 - 0.5, 0.33 - 0.5), RIM_SEGMENTS = 180;
 // (how squarely the outline faces the light at angle a: 1 facing it, 0
 // opposite; squared, so that most of the rim stays quiet)
 const litAt = (a) => ((1 + Math.cos(a - RIM_LIGHT)) / 2) ** 2;
@@ -1526,11 +1080,11 @@ sizeField.addEventListener("input", (e) => { if (e.target.name === "sizing") onT
 // between them, Enter or a click picks one. A taxon picked, or clicked on the
 // sphere (a label, its taxon; else the species nearest the pointer, within
 // PICK px), is selected: its species stand out, the others faded to DIM (see
-// points), its name held in the field, all of it told under it (see
+// points.js), its name held in the field, all of it told under it (see
 // selectedLines). Picked in the search, or with the crosshair, the view
 // flies to it (see flyTo). The cross, Escape, or a click on nothing,
 // unselects; "/" goes to the field.
-const PICK = 6, DIM = 0.15;
+const PICK = 6;
 // Each row's clade's end, the row after its last: the rows are in tree
 // order, parents first, so that a clade's rows are one run, and its species
 // one run of umapRows (see speciesFrom).
