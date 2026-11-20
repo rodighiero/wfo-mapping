@@ -483,7 +483,7 @@ if (!gl) {
   document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
   throw new Error(message);
 }
-const points = createPoints(gl, ux, uy, uz, { colorsOf: () => colors, dotsShown: () => showDots.checked, lit: () => lit() });
+const points = createPoints(gl, ux, uy, uz, { colorsOf: () => colors, dotsShown: () => showDots.checked, lit: () => null });
 points.places();
 const view = { lon: 0, lat: 0, zoom: 1 };
 // (zoomed in up to MAX_ZOOM times: the densest clusters' species then
@@ -803,14 +803,14 @@ let cutView = "", cutting = false, cutId = 0;
 // (cuts asked for before this one were made of another layout: dropped)
 let cutFrom = 0;
 const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePerspective.checked, farOn(),
-  innerWidth, innerHeight, labelRank(), speciesBy(), spaceLabels.checked, labelType.gap, labelType.small, labelType.large, selected?.x, groupsVersion].join();
+  innerWidth, innerHeight, labelRank(), speciesBy(), spaceLabels.checked, labelType.gap, labelType.small, labelType.large, groupsVersion].join();
 function recut(force = false) {
   const key = viewKey();
   if (!names || cutting || (key === cutView && !force)) return;
   cutView = key;
   cutting = true;
   cutter.postMessage({ type: "cut", id: ++cutId, view: frame(), projection: projName(),
-    zoom: view.zoom, rank: labelRank(), speciesBy: speciesBy(), spaceLabels: spaceLabels.checked, within: selected && [selected.lo, selected.hi] });
+    zoom: view.zoom, rank: labelRank(), speciesBy: speciesBy(), spaceLabels: spaceLabels.checked });
 }
 cutter.onmessage = ({ data }) => {
   cutting = false;
@@ -1097,9 +1097,9 @@ function taxonOf(x) {
   while (level[s] > SPECIES) s = parent[s];
   return { x, lo: speciesFrom(s), hi: speciesFrom(cladeEnd[s]) };
 }
-// Highlight the selected taxon and label its species.
+// What is selected: shown in its panel (see showSelected) and flown to,
+// the rest of the view left as it is: nothing dimmed, every label kept.
 let selected = null;
-const lit = () => selected?.hi > selected?.lo ? selected : null;
 // (the labels drawn on the near side, [box, row] each, for clicking them)
 let labelHits = [];
 const labelAt = (x, y) => labelHits.find(([b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[1] ?? -1;
