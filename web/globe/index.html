@@ -136,10 +136,17 @@
           <div class="control list" id="groups"><span class="choices" id="group-boxes"></span></div>
       </section>
     </div>
-    <!-- which rank to label -->
+    <!-- Label rank and typography -->
     <div class="panel" data-title="Naming">
       <section id="naming">
           <div class="control list"><label>label rank</label><span class="choices" role="group" aria-label="Label rank"><label><input type="radio" name="labelRank" value="species" checked>species</label><label><input type="radio" name="labelRank" value="genus">genus</label></span></div>
+          <div class="control list"><label>font</label><span class="choices"><label><input type="radio" name="font" value="sans" checked>IBM Plex Sans</label><label><input type="radio" name="font" value="serif">IBM Plex Serif</label><label><input type="radio" name="font" value="mono">IBM Plex Mono</label></span></div>
+          <div class="control slider"><label for="type-weight">weight</label><input type="range" id="type-weight" name="weight" min="300" max="700" step="100" value="600"><output></output></div>
+          <div class="control slider"><label for="type-small">smallest</label><input type="range" id="type-small" name="small" min="6" max="24" step="1" value="10"><output></output></div>
+          <div class="control slider"><label for="type-large">largest</label><input type="range" id="type-large" name="large" min="6" max="40" step="1" value="16"><output></output></div>
+          <div class="control slider"><label for="type-halo">halo</label><input type="range" id="type-halo" name="halo" min="0" max="8" step="0.5" value="3"><output></output></div>
+          <div class="control check"><input type="checkbox" id="space-labels" checked><label for="space-labels">space labels apart</label></div>
+          <div class="control slider"><label for="type-gap">spacing</label><input type="range" id="type-gap" name="gap" min="0" max="40" step="1" value="8"><output></output></div>
       </section>
     </div>
     <!-- the elevation lines (main.js: lines, makeDem, makeLevels,
@@ -156,18 +163,6 @@
           <div class="control slider"><label for="lines-faint">faintest</label><input type="range" id="lines-faint" name="faint" min="0" max="1" step="0.05" value="0.15"><output></output></div>
           <div class="control slider"><label for="lines-strong">strongest</label><input type="range" id="lines-strong" name="strong" min="0" max="1" step="0.05" value="0.75"><output></output></div>
           <div class="control slider"><label for="lines-opacity">opacity</label><input type="range" id="lines-opacity" name="opacity" min="0" max="1" step="0.05" value="1"><output></output></div>
-      </section>
-    </div>
-    <!-- the labels' type (main.js: labelType), applied as it is changed -->
-    <div class="panel" data-title="Type" data-folded>
-      <section id="type">
-          <div class="control list"><label>font</label><span class="choices"><label><input type="radio" name="font" value="sans" checked>IBM Plex Sans</label><label><input type="radio" name="font" value="serif">IBM Plex Serif</label><label><input type="radio" name="font" value="mono">IBM Plex Mono</label></span></div>
-          <div class="control slider"><label for="type-weight">weight</label><input type="range" id="type-weight" name="weight" min="300" max="700" step="100" value="600"><output></output></div>
-          <div class="control slider"><label for="type-small">smallest</label><input type="range" id="type-small" name="small" min="6" max="24" step="1" value="10"><output></output></div>
-          <div class="control slider"><label for="type-large">largest</label><input type="range" id="type-large" name="large" min="6" max="40" step="1" value="16"><output></output></div>
-          <div class="control slider"><label for="type-halo">halo</label><input type="range" id="type-halo" name="halo" min="0" max="8" step="0.5" value="3"><output></output></div>
-          <div class="control slider"><label for="type-gap">spacing</label><input type="range" id="type-gap" name="gap" min="0" max="40" step="1" value="8"><output></output></div>
-          <div class="control check"><input type="checkbox" id="type-italic" name="italic"><label for="type-italic">genera in italic</label></div>
       </section>
     </div>
   </div>

@@ -5,11 +5,10 @@
   "type": {
     "font": "mono",
     "weight": 600,
-    "small": 6,
-    "large": 24,
+    "small": 7,
+    "large": 21,
     "halo": 3,
-    "gap": 27,
-    "italic": true
+    "gap": 7
   },
   "lines": {
     "smoothing": 4,
@@ -37,6 +36,7 @@
   "curved": true,
   "foreshortened": true,
   "lineDepth": true,
+  "spaceLabels": true,
   "shading": true,
   "rim": true,
   "shadow": true
