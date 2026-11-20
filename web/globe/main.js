@@ -26,7 +26,7 @@ import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownC
 import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
 import { TURN, num } from "../shared/util.js";
 import { NONE, inspectorCells, traitLines } from "../shared/inspector.js";
-import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
+import { field, keepTaxon, prepareSearch, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
 import { defaultsSaver, readDefaults } from "../shared/defaults.js";
 
 // The settings' panels (index.html), each folding to its title, as the
@@ -1358,6 +1358,7 @@ nameGroups();
 draw();
 // (then the taxon the URL names, if any, selected and flown to)
 loadNames().then(() => {
+  prepareSearch();
   updateLabelFootprints();
   document.getElementById("search-input").disabled = false;
   const x = rowOfId(taxonInUrl());

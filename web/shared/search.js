@@ -24,7 +24,27 @@ export function field(x, i) {
 // whole WFO ID, its taxon. None for less than two letters, or before the
 // names have loaded.
 export const SEARCH_LIMIT = 12;
-let lowerNames = null;   // every row's name in lower case, for matching (made at the first search)
+// Every row's name in lower case, for matching: made in the background once
+// the names have loaded (see prepareSearch), a slice at a time while the
+// browser is idle, so that the first search does not wait for it; finished
+// at once if a search comes first.
+let lowerNames = null, lowered = 0;
+const lowerUpTo = (end) => {
+  lowerNames ??= new Array(names.length);
+  for (; lowered < end; lowered++) lowerNames[lowered] = names[lowered].split("\t", 1)[0].toLowerCase();
+};
+// (where the browser has no idle callbacks, slices of 8 ms between tasks)
+const idle = globalThis.requestIdleCallback ?? ((f) => setTimeout(() => {
+  const end = performance.now() + 8;
+  f({ timeRemaining: () => Math.max(0, end - performance.now()) });
+}, 0));
+export function prepareSearch() {
+  if (!names) return;
+  idle(function slice(deadline) {
+    while (lowered < names.length && deadline.timeRemaining() > 1) lowerUpTo(Math.min(names.length, lowered + 5000));
+    if (lowered < names.length) idle(slice);
+  });
+}
 export function findTaxa(query, out = () => 0) {
   const q = query.trim().toLowerCase();
   if (!names || q.length < 2) return [];
@@ -32,7 +52,7 @@ export function findTaxa(query, out = () => 0) {
     const x = names.findIndex((line) => line.split("\t", 2)[1] === q);
     return x >= 0 ? [x] : [];
   }
-  lowerNames ??= names.map((line) => line.split("\t", 1)[0].toLowerCase());
+  lowerUpTo(names.length);
   const { level, n_species } = data;
   // how well a name matches (lower is better; -1: not at all)
   const score = (name) => (name === q ? 0 : name.startsWith(q) ? 1 : name.includes(" " + q) ? 2 : name.includes(q) ? 3 : -1);

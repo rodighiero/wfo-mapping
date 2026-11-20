@@ -1,6 +1,6 @@
 {
   "projection": "globe",
-  "colors": "none",
+  "colors": "continents",
   "labelRank": "species",
   "type": {
     "speciesBy": "children",
@@ -25,8 +25,8 @@
   },
   "hiddenGroups": [],
   "view": {
-    "lon": -0.074,
-    "lat": 9.5213,
+    "lon": -2.3904,
+    "lat": 9.7849,
     "zoom": 1
   },
   "dots": true,

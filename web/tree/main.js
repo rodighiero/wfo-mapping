@@ -46,7 +46,7 @@ import { innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle
 import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
 import { buildControls } from "./panels.js";
 import { NONE, inspectorCells, traitLines } from "../shared/inspector.js";
-import { field, keepTaxon, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
+import { field, keepTaxon, prepareSearch, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
 const MARGIN = 24;          // px round the circle, at its narrowest
@@ -312,6 +312,7 @@ await Promise.all([loadSettings(), loadData()]);
 // (then the taxon the URL names, if in the tree, selected and flown to, once
 // the tree is drawn and flows as it is drawn: see the crosshair's)
 loadNames().then(() => {
+  prepareSearch();
   shown = null;
   document.getElementById("search-input").disabled = false;
   const x = rowOfId(taxonInUrl());
