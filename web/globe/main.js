@@ -486,6 +486,9 @@ if (!gl) {
 const points = createPoints(gl, ux, uy, uz, { colorsOf: () => colors, dotsShown: () => showDots.checked, lit: () => lit() });
 points.places();
 const view = { lon: 0, lat: 0, zoom: 1 };
+// (zoomed in up to MAX_ZOOM times: the densest clusters' species then
+// stand apart, and float32 places still land within a hundredth of a pixel)
+const MAX_ZOOM = 256;
 // the projection chosen among the radio buttons, as `projection.value`
 const projectionField = document.getElementById("projection");
 // (read once per change, not at every call, as it is asked for per label
@@ -834,7 +837,7 @@ function inside(x, y) {
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   stopFlight();
-  const zoom = Math.min(64, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.002)));
+  const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.002)));
   if (zoom === view.zoom) return;
   const on = inside(e.clientX, e.clientY) && underPointer(e.clientX, e.clientY), grip = [0, 0, 0];
   if (on) unturn(view, on[0], on[1], on[2], grip);
@@ -995,7 +998,7 @@ try {
     if (hiddenGroups.size >= inf.groups.length) hiddenGroups.clear();
   }
   const { lon, lat, zoom } = kept.view ?? {};
-  if ([lon, lat, zoom].every(Number.isFinite)) Object.assign(view, { lon, lat, zoom: Math.min(64, Math.max(1, zoom)) });
+  if ([lon, lat, zoom].every(Number.isFinite)) Object.assign(view, { lon, lat, zoom: Math.min(MAX_ZOOM, Math.max(1, zoom)) });
 } catch { /* nothing kept, or no storage */ }
 const saveDefaults = defaultsSaver("/settings/globe");
 const keepSettings = () => {
@@ -1139,7 +1142,7 @@ canvas.addEventListener("click", (e) => {
 // by their angle from it, fill FLY_FIT of the window's smaller side (no
 // further than FLY_ZOOM); the zoom going out and back in on the way when the
 // way is long. Dragging, the wheel or a double-click stops it.
-const FLY_TIME = 900, FLY_FIT = 0.6, FLY_ZOOM = 32;
+const FLY_TIME = 900, FLY_FIT = 0.6, FLY_ZOOM = 128;
 let flight = 0;
 function stopFlight() { cancelAnimationFrame(flight); flight = 0; }
 function flyTo({ lo, hi }) {
