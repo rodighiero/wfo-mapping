@@ -219,8 +219,8 @@ const labelName = (key) => {
 };
 // The labels' type, as set in its panel (see index.html), applied as it is
 // changed: the font's family, its weight, the smallest and the largest size
-// (CSS pixels), the halo's width, the spacing kept between labels, the grain
-// of the cut (see cut.worker.js), and whether genera and the ranks below are in
+// (CSS pixels), the halo's width, the spacing kept between labels, and
+// whether genera and the ranks below are in
 // italic, as botanists write them.
 const FONTS = {
   sans: '"IBM Plex Sans", system-ui, sans-serif',
@@ -229,8 +229,10 @@ const FONTS = {
 };
 const GENUS = inf.ranks.indexOf("genus");
 // (its panel's, and what the size shows, in the naming's)
-const typeField = document.getElementById("type"), sizeField = document.getElementById("naming");
-const typeInputs = [...document.querySelectorAll("#type [name], #naming [name=sizing]")];
+const typeField = document.getElementById("type");
+const labelRankInputs = [...document.querySelectorAll("#naming [name=labelRank]")];
+const labelRank = () => labelRankInputs.find((input) => input.checked).value;
+const typeInputs = [...typeField.querySelectorAll("[name]")];
 const labelType = {};
 const readType = () => readInputs(typeInputs, labelType);
 // a name's face: its family, weight and style (see glyphs.js)
@@ -243,15 +245,11 @@ function loadType() {
   Promise.all(sample.map((font) => document.fonts.load(font))).catch(() => {})
     .then(() => { glyphs.reset(); widths.clear(); typeVersion++; redraw(); });
 }
-// The labels set, steadily: each name, once shown, keeps its point on the
-// sphere and its size, and is set before the others, so that it stays as
-// long as it fits; the others, larger taxa first and in larger type (by the
-// log of their species in view, the largest's the largest), fill the room
-// left, each left out where it would come within the spacing of one already
-// set (`placed`, boxes in CSS pixels, to which it adds its own), or of the
-// panel or the menu, or would not fit inside the frame. A name comes and
-// goes by fading, over FADE ms, still drawn as it fades out (taking no
-// room), as do names the cut no longer holds. On the near side (side 1)
+// Place the current view's labels in taxonomic size order, using the row
+// to break ties. Previous frames affect only the
+// fade, so returning to a view gives the same placement. Labels avoid
+// the boxes in `placed` and the edge of the frame. A fading label that
+// no longer fits reserves no space. On the near side (side 1)
 // upright, or lettered on the globe (see curvedLabel); behind it (side −1),
 // mirrored, as lettering on the far side of a glass ball reads, at
 // BACK_NAME. Their letters go into `batch`, for glyphs.js to draw. Returns
@@ -276,25 +274,17 @@ function lettersOf(face, size, text) {
   }
   return w;
 }
-// What a name's size shows (labelType.sizing, "size by" in its panel): its
-// species in view ("view"; when naming species, its synonyms); its rank,
-// larger the higher, from species up to phylum ("rank"); its own subtaxa
-// ("children"); all the species under it ("species"); or how many names
-// were given to it and later sunk ("synonyms", how often it was renamed).
-const PHYLUM = inf.ranks.indexOf("phylum");
+// Use each rank's full dataset to keep label sizes stable while navigating.
 const children = new Uint32Array(inf.count);
 for (let i = 1; i < inf.count; i++) children[parent[i]]++;
-function weightOf(st) {
-  switch (labelType.sizing) {
-    case "children": return children[st.key] + 1;
-    case "species": return data.n_species[st.key] + 1;
-    case "synonyms": return data.n_synonyms[st.key] + 1;
-    default: return st.count;
-  }
+const labelWeights = { species: children, genus: data.n_species };
+const largestWeight = { species: 1, genus: 1 };
+for (let i = 0; i < inf.count; i++) {
+  if (level[i] === GENUS) largestWeight.genus = Math.max(largestWeight.genus, labelWeights.genus[i]);
+  if (level[i] === SPECIES) largestWeight.species = Math.max(largestWeight.species, children[i]);
 }
-const rankShare = (key) => Math.max(0, Math.min(1, (SPECIES - level[key]) / (SPECIES - PHYLUM)));
-let typeVersion = 0;   // bumped by any change of type, so that shown names take their new size
-// per side, each name: { key, x, y, z (its point), count, size, alpha, listed }
+let typeVersion = 0;   // invalidates cached letter metrics after a type change
+// per side, each name: { key, x, y, z (its point), weight, size, alpha, listed }
 const shown = { 1: new Map(), [-1]: new Map() };
 let fadedAt = 0;
 function drawLabels(f, list, side, placed, batch, dt) {
@@ -309,36 +299,28 @@ function drawLabels(f, list, side, placed, batch, dt) {
   const clear = (box) => !placed.some((b) => box[0] < b[2] + g && box[2] + g > b[0] && box[1] < b[3] + g && box[3] + g > b[1]);
   const curved = curvedOn();
   const small = Math.min(labelType.small, labelType.large), large = Math.max(labelType.small, labelType.large);
-  // the cut's names into the state: a name not shown takes its new point;
-  // one shown keeps it
   for (const st of state.values()) st.listed = false;
-  for (const l of list ?? []) {
-    let st = state.get(l.key);
-    if (!st) state.set(l.key, (st = { key: l.key, alpha: 0 }));
-    st.listed = true;
-    st.count = l.count;
-    if (st.alpha === 0) { st.x = l.x; st.y = l.y; st.z = l.z; }
+  for (const label of list ?? []) {
+    let st = state.get(label.key);
+    if (!st) state.set(label.key, (st = { alpha: 0 }));
+    Object.assign(st, label, { listed: true });
+    const rank = level[label.key] === GENUS ? "genus" : "species";
+    st.weight = labelWeights[rank][label.key];
+    const t = Math.log1p(st.weight) / Math.log1p(largestWeight[rank]);
+    st.size = Math.round(small + (large - small) * t);
   }
-  // each name's size (see sizeBy), on a log scale up to the largest listed's
-  // weight, or by its rank; kept while it is shown, unless the type changed
-  let most = 2;
-  for (const st of state.values()) if (st.listed) most = Math.max(most, weightOf(st));
-  most = Math.log(most);
-  for (const st of state.values()) {
-    if (st.size !== undefined && st.alpha > 0 && st.sizedAs === typeVersion) continue;
-    const t = labelType.sizing === "rank" ? rankShare(st.key) : Math.log(Math.max(1, weightOf(st))) / most;
-    st.size = Math.round(small + (large - small) * Math.min(1, t));
-    st.sizedAs = typeVersion;
-  }
-  // the names shown first, then the rest, each larger first
-  const order = [...state.values()].sort((a, b) => (b.alpha > 0) - (a.alpha > 0) || b.size - a.size || b.count - a.count);
+  const order = [...state.values()].sort((a, b) =>
+    b.listed - a.listed || b.weight - a.weight || a.key - b.key);
   let fading = false;
   for (const st of order) {
     const text = labelName(st.key);
     const face = labelFace(labelType.italic && level[st.key] >= GENUS);
-    // (its letters' advances, kept on it until its size or the type changes)
-    const lettersAs = `${st.size}|${typeVersion}`;
-    if (st.lettersAs !== lettersAs) [st.letters, st.lettersAs] = [text ? lettersOf(face, st.size, text) : { advances: [], total: 0 }, lettersAs];
+    if (st.measuredSize !== st.size || st.measuredVersion !== typeVersion || st.measuredText !== text) {
+      st.letters = text ? lettersOf(face, st.size, text) : { advances: [], total: 0 };
+      st.measuredSize = st.size;
+      st.measuredVersion = typeVersion;
+      st.measuredText = text;
+    }
     const { advances, total } = st.letters;
     const w = total + 4, h = st.size * 1.3;
     // where it would be set, and whether it fits there
@@ -677,7 +659,6 @@ function draw() {
   farCtx.clearRect(0, 0, W, H);
   if (far) drawFarSide(f, W, H, size, shaped, d);
   points.draw(W, H, size, 1, shaped, d, projName());
-  pointsAs = [W, H, size, 1, shaped, d, projName()];
   placeLight(f);
   drawOutline(f, W, H, dpr);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -800,19 +781,19 @@ function drawRim(c, f, ink) {
 // labels are points of the sphere, so a cut a frame or two old still sits
 // right.
 const cutter = new Worker(new URL("./cut.worker.js", import.meta.url), { type: "module" });
-cutter.postMessage({ type: "tree", count: inf.count, parent, level, SPECIES, umapRows, ux, uy, uz, synonyms: data.n_synonyms });
+cutter.postMessage({ type: "tree", parent, level, GENUS, umapRows, ux, uy, uz, children });
 let cutView = "", cutting = false, cutId = 0;
 // (cuts asked for before this one were made of another layout: dropped)
 let cutFrom = 0;
 const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePerspective.checked, farOn(),
-  innerWidth, innerHeight, labelType.grain, labelKind.value, selected?.x, groupsVersion].join();
+  innerWidth, innerHeight, labelRank(), selected?.x, groupsVersion].join();
 function recut(force = false) {
   const key = viewKey();
   if (cutting || (key === cutView && !force)) return;
   cutView = key;
   cutting = true;
   cutter.postMessage({ type: "cut", id: ++cutId, view: frame(), projection: projName(), far: farOn(),
-    grain: labelType.grain, zoom: view.zoom, kind: labelKind.value, within: selected && [selected.lo, selected.hi] });
+    zoom: view.zoom, rank: labelRank(), within: selected && [selected.lo, selected.hi] });
 }
 cutter.onmessage = ({ data }) => {
   cutting = false;
@@ -828,21 +809,6 @@ function recutNow() {
 }
 let pending = false;
 const redraw = () => { if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; draw(); }); } };
-// The near side's species alone drawn again, as the last drawing had them
-// (`pointsAs`), for what stands out among them (see lit), once a frame at
-// most: nothing else changes with it, unless the far side shows, its
-// species on a layer with its lines and names; then all of it, and none
-// while a drawing of all of it is on its way.
-let pointsAs = null, pointsPending = false;
-function redrawPoints() {
-  if (farOn() || !pointsAs) return redraw();
-  if (pointsPending) return;
-  pointsPending = true;
-  requestAnimationFrame(() => {
-    pointsPending = false;
-    if (!pending) points.draw(...pointsAs);
-  });
-}
 
 // (whether a point of the window is inside the frame)
 function inside(x, y) {
@@ -917,7 +883,6 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
-  hoverAt(drag || e.buttons ? null : [e.clientX, e.clientY]);
   if (!drag) return;
   const t = underPointer(e.clientX, e.clientY);
   if (!t) return;
@@ -958,10 +923,6 @@ projectionField.addEventListener("change", redraw);
 const showDots = document.getElementById("show-dots"), showLabels = document.getElementById("show-labels");
 const showElevation = document.getElementById("show-elevation");
 document.getElementById("show").addEventListener("change", redraw);
-// what the labels name: the taxa of the cut, of any rank, or species alone
-const kindField = document.getElementById("label-kind");
-const labelKind = { get value() { return kindField.querySelector("input:checked").value; } };
-kindField.addEventListener("change", () => recutNow());
 // the globe's: in perspective, its far side shown, its names lettered on it;
 // greyed out on the map
 const globeField = document.getElementById("globe-options");
@@ -1012,9 +973,8 @@ try {
   readProjection();
   const scheme = coloringField.querySelector(`input[value="${kept.colors}"]`);
   if (scheme) scheme.checked = true;
-  const kind = kindField.querySelector(`input[value="${kept.kind}"]`);
-  if (kind) kind.checked = true;
   for (const [key, box] of Object.entries(boxes)) if (typeof kept[key] === "boolean") box.checked = kept[key];
+  if (["species", "genus"].includes(kept.labelRank)) restoreInputs(labelRankInputs, kept);
   restoreInputs(typeInputs, kept.type);
   restoreInputs(linesInputs, kept.lines);
   if (Array.isArray(kept.hiddenGroups)) {
@@ -1026,7 +986,7 @@ try {
 } catch { /* nothing kept, or no storage */ }
 const saveDefaults = defaultsSaver("/settings/globe");
 const keepSettings = () => {
-  const kept = { projection: projection.value, colors: coloring.value, kind: labelKind.value, type: { ...labelType }, lines: { ...lines },
+  const kept = { projection: projection.value, colors: coloring.value, labelRank: labelRank(), type: { ...labelType }, lines: { ...lines },
     hiddenGroups: [...hiddenGroups].map((g) => inf.groups[g]),
     view: { lon: +view.lon.toFixed(4), lat: +view.lat.toFixed(4), zoom: +view.zoom.toFixed(3) } };
   for (const [key, box] of Object.entries(boxes)) kept[key] = box.checked;
@@ -1037,7 +997,6 @@ const keepSettings = () => {
 projectionField.addEventListener("change", keepSettings);
 // a change of colors: the species colored again, the legend with them
 coloringField.addEventListener("change", () => { colors = speciesColors(); showLegend(); nameGroups(); redraw(); keepSettings(); });
-kindField.addEventListener("change", keepSettings);
 document.getElementById("show").addEventListener("change", keepSettings);
 globeField.addEventListener("change", keepSettings);
 lightField.addEventListener("change", keepSettings);
@@ -1058,21 +1017,16 @@ linesField.addEventListener("input", () => {
 loadType();
 // (what this browser has, written to settings.json at once)
 keepSettings();
-// a change of type drawn at once; of the font, once it is fetched; of the
-// grain, the cut made again (once a frame at most)
-let regrain = 0;
+// Draw type changes immediately and again once a new font has loaded.
 const onType = (e) => {
   readType();
   typeVersion++;
   keepSettings();
   if (e.target.name === "font" || e.target.name === "weight" || e.target.name === "italic") loadType();
-  if (e.target.name === "grain") {
-    cancelAnimationFrame(regrain);
-    regrain = requestAnimationFrame(() => recut(true));
-  } else redraw();
+  redraw();
 };
 typeField.addEventListener("input", onType);
-sizeField.addEventListener("input", (e) => { if (e.target.name === "sizing") onType(e); });
+for (const input of labelRankInputs) input.addEventListener("change", () => { keepSettings(); recutNow(); });
 // Search and selection, as the tree's (../shared/search.js, ../shared/inspector.js).
 // The search, the panel on the right, lists as one types the taxa whose
 // names match, or the one of a whole WFO ID (see findTaxa; those with no
@@ -1104,39 +1058,9 @@ function taxonOf(x) {
   while (level[s] > SPECIES) s = parent[s];
   return { x, lo: speciesFrom(s), hi: speciesFrom(cladeEnd[s]) };
 }
-// What is selected, and what is pointed at (null: nothing): the one pointed
-// at by its label standing out in the selection's place (see lit; a
-// species pointed at, one point among many, does not, as the rest would
-// fade and come back at every species the pointer crosses), its name in
-// the field while empty, greyed (see searchField). The labels name what the
-// selection holds, the cut made of its species alone (see recut).
-let selected = null, hovered = null;
-const lit = () => {
-  const t = hovered?.label ? hovered : selected;
-  return t?.hi > t?.lo ? t : null;
-};
-// Pointing: what is under the pointer (a label, its taxon; else the species
-// nearest, see speciesAt), looked for once a frame at most; none while
-// dragging (`at` null) or off the canvas.
-let hoverPoint = null, hoverFrame = 0;
-function hoverAt(at) {
-  hoverPoint = at;
-  if (!hoverFrame) hoverFrame = requestAnimationFrame(hoverNow);
-}
-function hoverNow() {
-  hoverFrame = 0;
-  const at = hoverPoint;
-  let x = at ? labelAt(at[0], at[1]) : -1;
-  const label = x >= 0;
-  if (at && x < 0) x = speciesAt(at[0], at[1]);
-  canvas.style.cursor = drag ? "grabbing" : x >= 0 ? "pointer" : at && inside(at[0], at[1]) ? "grab" : "default";
-  if ((hovered?.x ?? -1) === x && (hovered?.label ?? false) === label) return;
-  const was = lit();
-  hovered = x >= 0 ? { ...taxonOf(x), label } : null;
-  search.show();
-  if (lit() !== was) redrawPoints();
-}
-canvas.addEventListener("pointerleave", () => hoverAt(null));
+// Highlight the selected taxon and label its species.
+let selected = null;
+const lit = () => selected?.hi > selected?.lo ? selected : null;
 // (the labels drawn on the near side, [box, row] each, for clicking them)
 let labelHits = [];
 const labelAt = (x, y) => labelHits.find(([b]) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])?.[1] ?? -1;
@@ -1254,7 +1178,7 @@ const outOf = (x) => (level[x] < SPECIES && !data.n_species[x] ? 1 : hiddenGroup
 // (picked, selected and flown to)
 const search = searchField({
   outOf, outWhy: (x) => (hiddenGroups.has(data.group[x]) ? "its major group is hidden" : "no species of it on the sphere"),
-  held: () => (selected ? field(selected.x, 0) : ""), hint: () => (hovered ? field(hovered.x, 0) : ""),
+  held: () => (selected ? field(selected.x, 0) : ""), hint: () => "",
   hasSelected: () => Boolean(selected), onPick: (x) => select(x, true), unselect: () => select(null),
 });
 search.list.addEventListener("click", (e) => {

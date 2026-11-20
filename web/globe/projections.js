@@ -190,12 +190,9 @@ export function unturn({ lon, lat }, x, y, z, out) {
 export const onScreen = (p, view, dx, dy, pad = 0) =>
   Math.abs(dx) <= view.hw - pad && Math.abs(dy) <= view.hh - pad && p.within(dx, dy, view.frame - pad);
 // The species (unit vectors ux, uy, uz) as projection `p` draws them, in
-// `view` (lon, lat, and r, cx, cy, frame, hw, hh in its units), into `front`
-// those on the near side that show (see onScreen), 1 each, and where (`sx`,
-// `sy`), and with `back` (else null) those behind the globe likewise; the
-// others 0.
-export function projectAll(p, view, ux, uy, uz, front, back, sx, sy) {
-  const out = [0, 0, 0], { r, cx, cy } = view, n = ux.length;
+// `view`. Mark visible species in `front` and, when requested, `back`.
+export function projectAll(p, view, ux, uy, uz, front, back) {
+  const out = [0, 0, 0], { r } = view, n = ux.length;
   const cl = Math.cos(view.lon), sl = Math.sin(view.lon), cp = Math.cos(view.lat), sp = Math.sin(view.lat);
   front.fill(0);
   back?.fill(0);
@@ -206,6 +203,5 @@ export function projectAll(p, view, ux, uy, uz, front, back, sx, sy) {
     const dx = r * out[0], dy = r * out[1];
     if (!onScreen(p, view, dx, dy)) continue;
     (side > 0 ? front : back)[k] = 1;
-    sx[k] = cx + dx; sy[k] = cy + dy;
   }
 }

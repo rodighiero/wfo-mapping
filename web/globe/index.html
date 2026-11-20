@@ -136,12 +136,10 @@
           <div class="control list" id="groups"><span class="choices" id="group-boxes"></span></div>
       </section>
     </div>
-    <!-- what the labels name (main.js: labelKind; cut.worker.js), and what
-         their size shows (labelType.sizing) -->
+    <!-- which rank to label -->
     <div class="panel" data-title="Naming">
       <section id="naming">
-          <div class="control list" id="label-kind"><span class="choices"><label><input type="radio" name="label-kind" value="taxa" checked>taxa</label><label><input type="radio" name="label-kind" value="species">species</label></span></div>
-          <div class="control list"><label>size by</label><span class="choices"><label><input type="radio" name="sizing" value="view">in view</label><label><input type="radio" name="sizing" value="rank">rank</label><label><input type="radio" name="sizing" value="children" checked>children</label><label><input type="radio" name="sizing" value="species">species</label><label><input type="radio" name="sizing" value="synonyms">synonyms</label></span></div>
+          <div class="control list"><label>label rank</label><span class="choices" role="group" aria-label="Label rank"><label><input type="radio" name="labelRank" value="species" checked>species</label><label><input type="radio" name="labelRank" value="genus">genus</label></span></div>
       </section>
     </div>
     <!-- the elevation lines (main.js: lines, makeDem, makeLevels,
@@ -169,7 +167,6 @@
           <div class="control slider"><label for="type-large">largest</label><input type="range" id="type-large" name="large" min="6" max="40" step="1" value="16"><output></output></div>
           <div class="control slider"><label for="type-halo">halo</label><input type="range" id="type-halo" name="halo" min="0" max="8" step="0.5" value="3"><output></output></div>
           <div class="control slider"><label for="type-gap">spacing</label><input type="range" id="type-gap" name="gap" min="0" max="40" step="1" value="8"><output></output></div>
-          <div class="control slider"><label for="type-grain">grain</label><input type="range" id="type-grain" name="grain" min="20" max="240" step="5" value="80"><output></output></div>
           <div class="control check"><input type="checkbox" id="type-italic" name="italic"><label for="type-italic">genera in italic</label></div>
       </section>
     </div>
