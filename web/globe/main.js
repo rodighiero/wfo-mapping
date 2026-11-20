@@ -245,8 +245,10 @@ function loadType() {
   document.fonts.load(`${face.weight} 16px ${face.family}`).catch(() => {})
     .then(() => { glyphs.reset(); widths.clear(); typeVersion++; updateLabelFootprints(); redraw(); });
 }
-// On the globe, spacing is decided on the sphere once per scale. Projected
-// maps also check screen-space collisions across their distorted regions.
+// Spacing is decided on the sphere once per scale (see cut.worker.js), then
+// checked on the screen too, where the projection squeezes the sphere: on
+// the maps' distorted regions, and towards the globe's edge, where names
+// spaced on the sphere come closer as it turns away.
 const FADE = 300;
 // (what the names keep clear of: the panels shown, the menu, the count;
 // their boxes measured again only when one changes size, or the window)
@@ -319,7 +321,7 @@ function drawLabels(f, list, batch, dt) {
   const p = proj(), g = spaceLabels.checked ? labelType.gap : 0, step = dt / FADE;
   overlayBoxes ??= overlays.map((el) => el.getBoundingClientRect()).filter((b) => b.width);
   const placed = overlayBoxes.map(b => [b.left, b.top, b.right, b.bottom]);
-  const map = spaceLabels.checked && projection.value !== "globe";
+  const spaced = spaceLabels.checked;
   // (whether a label w × h centred at (x, y) shows whole)
   const fits = (x, y, w, h) => [-1, 1].every((sxn) => [-1, 1].every((syn) =>
     onScreen(p, f, x + sxn * w / 2 - f.cx, y + syn * h / 2 - f.cy)));
@@ -364,7 +366,7 @@ function drawLabels(f, list, batch, dt) {
             letters = lettered.letters;
             ok = guess && !lettered.cut && clear(lettered.box);
             if (ok) {
-              if (map) placed.push(lettered.box);
+              if (spaced) placed.push(lettered.box);
               labelHits.push([lettered.box, st.key]);
             }
           }
@@ -376,7 +378,7 @@ function drawLabels(f, list, batch, dt) {
         const [x, y] = at, box = [x - w / 2, y - h / 2, x + w / 2, y + h / 2];
         ok = st.listed && fits(x, y, w, h) && clear(box);
         if (ok) {
-          if (map) placed.push(box);
+          if (spaced) placed.push(box);
           labelHits.push([box, st.key]);
         }
         // Place each letter from left to right.
