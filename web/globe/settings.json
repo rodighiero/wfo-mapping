@@ -1,8 +1,9 @@
 {
   "projection": "globe",
   "colors": "none",
-  "labelRank": "genus",
+  "labelRank": "species",
   "type": {
+    "speciesBy": "children",
     "font": "mono",
     "weight": 600,
     "small": 7,
@@ -24,8 +25,8 @@
   },
   "hiddenGroups": [],
   "view": {
-    "lon": -20.6136,
-    "lat": 0.9069,
+    "lon": 1.1047,
+    "lat": 8.6705,
     "zoom": 1
   },
   "dots": true,

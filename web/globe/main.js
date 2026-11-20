@@ -226,7 +226,7 @@ const FONTS = {
   mono: '"IBM Plex Mono", ui-monospace, monospace',
 };
 const GENUS = inf.ranks.indexOf("genus");
-// (its panel's, and what the size shows, in the naming's)
+// (the Naming panel: the label rank apart, its inputs are the type's)
 const namingField = document.getElementById("naming");
 const spaceLabels = document.getElementById("space-labels");
 const gapSlider = document.getElementById("type-gap");
@@ -267,18 +267,23 @@ function lettersOf(face, size, text) {
   }
   return w;
 }
-// Use each rank's full dataset to keep label sizes stable while navigating.
+// Use each rank's full dataset to keep label sizes stable while navigating:
+// a genus by its species; a species, as "species by" has it, by its
+// children (subspecies, varieties) or its synonyms (how often it was
+// renamed), the other breaking ties.
 const children = new Uint32Array(inf.count);
 for (let i = 1; i < inf.count; i++) children[parent[i]]++;
-const labelWeights = { species: children, genus: data.n_species };
-const largestWeight = { species: 1, genus: 1 };
+const SPECIES_BY = { children, synonyms: data.n_synonyms };
+const speciesBy = () => (labelType.speciesBy in SPECIES_BY ? labelType.speciesBy : "children");
+const speciesThen = () => SPECIES_BY[speciesBy() === "children" ? "synonyms" : "children"];
+const largestWeight = { genus: 1, children: 1, synonyms: 1 };
 for (let i = 0; i < inf.count; i++) {
-  if (level[i] === GENUS) largestWeight.genus = Math.max(largestWeight.genus, labelWeights.genus[i]);
-  if (level[i] === SPECIES) largestWeight.species = Math.max(largestWeight.species, children[i]);
+  if (level[i] === GENUS) largestWeight.genus = Math.max(largestWeight.genus, data.n_species[i]);
+  if (level[i] === SPECIES) for (const by in SPECIES_BY) largestWeight[by] = Math.max(largestWeight[by], SPECIES_BY[by][i]);
 }
+const labelWeight = (key) => (level[key] === GENUS ? data.n_species : SPECIES_BY[speciesBy()])[key];
 function labelSize(key) {
-  const rank = level[key] === GENUS ? "genus" : "species";
-  const fraction = Math.log1p(labelWeights[rank][key]) / Math.log1p(largestWeight[rank]);
+  const fraction = Math.log1p(labelWeight(key)) / Math.log1p(largestWeight[level[key] === GENUS ? "genus" : speciesBy()]);
   const small = Math.min(labelType.small, labelType.large);
   return Math.round(small + Math.abs(labelType.large - labelType.small) * fraction);
 }
@@ -305,7 +310,7 @@ function updateLabelFootprints() {
   cutView = "";
 }
 let typeVersion = 0;   // invalidates cached letter metrics after a type change
-// per side, each name: { key, x, y, z (its point), weight, size, alpha, listed }
+// each name: { key, x, y, z (its point), tier, weight, size, alpha, listed }
 const shown = new Map();
 let fadedAt = 0;
 function drawLabels(f, list, batch, dt) {
@@ -325,12 +330,12 @@ function drawLabels(f, list, batch, dt) {
     let st = state.get(label.key);
     if (!st) state.set(label.key, (st = { alpha: 0 }));
     Object.assign(st, label, { listed: true });
-    const rank = level[label.key] === GENUS ? "genus" : "species";
-    st.weight = labelWeights[rank][label.key];
+    st.weight = labelWeight(label.key);
     st.size = labelSize(label.key);
   }
+  const then = speciesThen();
   const order = [...state.values()].sort((a, b) =>
-    b.listed - a.listed || a.tier - b.tier || b.weight - a.weight || a.key - b.key);
+    b.listed - a.listed || a.tier - b.tier || b.weight - a.weight || then[b.key] - then[a.key] || a.key - b.key);
   let fading = false;
   const face = labelFace();
   for (const st of order) {
@@ -788,19 +793,19 @@ function drawRim(c, f, ink) {
 // labels are points of the sphere, so a cut a frame or two old still sits
 // right.
 const cutter = new Worker(new URL("./cut.worker.js", import.meta.url), { type: "module" });
-cutter.postMessage({ type: "tree", parent, level, GENUS, umapRows, ux, uy, uz, children, speciesCounts: data.n_species });
+cutter.postMessage({ type: "tree", parent, level, GENUS, umapRows, ux, uy, uz, children, synonyms: data.n_synonyms, speciesCounts: data.n_species });
 let cutView = "", cutting = false, cutId = 0;
 // (cuts asked for before this one were made of another layout: dropped)
 let cutFrom = 0;
 const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePerspective.checked, farOn(),
-  innerWidth, innerHeight, labelRank(), spaceLabels.checked, labelType.gap, labelType.small, labelType.large, selected?.x, groupsVersion].join();
+  innerWidth, innerHeight, labelRank(), speciesBy(), spaceLabels.checked, labelType.gap, labelType.small, labelType.large, selected?.x, groupsVersion].join();
 function recut(force = false) {
   const key = viewKey();
   if (!names || cutting || (key === cutView && !force)) return;
   cutView = key;
   cutting = true;
   cutter.postMessage({ type: "cut", id: ++cutId, view: frame(), projection: projName(),
-    zoom: view.zoom, rank: labelRank(), spaceLabels: spaceLabels.checked, within: selected && [selected.lo, selected.hi] });
+    zoom: view.zoom, rank: labelRank(), speciesBy: speciesBy(), spaceLabels: spaceLabels.checked, within: selected && [selected.lo, selected.hi] });
 }
 cutter.onmessage = ({ data }) => {
   cutting = false;
@@ -1007,6 +1012,14 @@ document.getElementById("show").addEventListener("change", keepSettings);
 globeField.addEventListener("change", keepSettings);
 lightField.addEventListener("change", keepSettings);
 greyGlobe();
+// ("species by" greyed while the labels name genera)
+const speciesByInputs = typeInputs.filter((input) => input.name === "speciesBy");
+const greySpeciesBy = () => {
+  const off = labelRank() !== "species";
+  for (const input of speciesByInputs) input.disabled = off;
+  speciesByInputs[0].closest(".control").classList.toggle("off", off);
+};
+greySpeciesBy();
 gapSlider.disabled = !spaceLabels.checked;
 spaceLabels.addEventListener("change", () => {
   gapSlider.disabled = !spaceLabels.checked;
@@ -1037,6 +1050,7 @@ const onType = (e) => {
   typeVersion++;
   keepSettings();
   if (e.target.name === "font" || e.target.name === "weight") loadType();
+  if (e.target.name === "speciesBy") updateLabelFootprints();
   redraw();
 };
 for (const input of typeInputs) {
@@ -1046,7 +1060,7 @@ for (const input of typeInputs) {
     redraw();
   });
 }
-for (const input of labelRankInputs) input.addEventListener("change", () => { keepSettings(); recutNow(); });
+for (const input of labelRankInputs) input.addEventListener("change", () => { greySpeciesBy(); keepSettings(); recutNow(); });
 // Search and selection, as the tree's (../shared/search.js, ../shared/inspector.js).
 // The search, the panel on the right, lists as one types the taxa whose
 // names match, or the one of a whole WFO ID (see findTaxa; those with no

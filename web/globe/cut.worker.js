@@ -1,13 +1,14 @@
-// The labels' cut, off the page's thread, so that it can be made again
-// while the globe turns without holding up its drawing: main.js sends the
-// tree and the species' places on the sphere once ("tree"), then, as the
-// view moves, the view and its projection ("cut"), from which this finds
-// which species are in view on each side and where on the screen (see
-// projections.js), and gets back each side's labels.
+// The labels, chosen off the page's thread, so that they can be chosen
+// again while the globe turns without holding up its drawing: main.js sends
+// the tree and the species' places on the sphere once ("tree"), each name's
+// footprint ("footprints"), the species shown ("shown"), then, as the view
+// moves, the view and its projection ("cut"). Names are spaced on the sphere,
+// for each scale once (see refine), and those on the near side in view are
+// sent back.
 
 import { PROJECTIONS, projectAll } from "./projections.js";
 
-let umapRows, genusOf, ux, uy, uz, n, children, speciesCounts;
+let umapRows, genusOf, ux, uy, uz, n, children, synonyms, speciesCounts;
 
 // Average all member directions once per layout, then project the mean
 // back onto the sphere. Rotation and clipping only affect visibility.
@@ -43,7 +44,7 @@ let visible = null, atlas = null, diameters;
 
 // Choose labels on the whole sphere before projecting either side. Higher
 // priority anchors reserve space even when they rotate out of the viewport.
-function makeCandidates(rank, within) {
+function makeCandidates(rank, within, by) {
   const [lo, hi] = within;
   const indices = [];
   const genera = new Set();
@@ -54,11 +55,14 @@ function makeCandidates(rank, within) {
   }
   let candidates;
   if (rank === "genus") {
-    candidates = Array.from(genera, key => centers.get(key));
+    candidates = Array.from(genera, key => ({ ...centers.get(key), until: 0 }));
     candidates.sort((a, b) => speciesCounts[b.key] - speciesCounts[a.key] || a.key - b.key);
   } else {
-    indices.sort((a, b) => children[umapRows[b]] - children[umapRows[a]] || a - b);
-    candidates = indices.map(i => ({ key: umapRows[i], x: ux[i], y: uy[i], z: uz[i] }));
+    // (a species by its children, or its synonyms, the other breaking ties)
+    const [first, then] = by === "synonyms" ? [synonyms, children] : [children, synonyms];
+    indices.sort((a, b) => first[umapRows[b]] - first[umapRows[a]]
+      || then[umapRows[b]] - then[umapRows[a]] || a - b);
+    candidates = indices.map(i => ({ key: umapRows[i], x: ux[i], y: uy[i], z: uz[i], until: 0 }));
   }
 
   return candidates;
@@ -67,6 +71,9 @@ function makeCandidates(rank, within) {
 // Each refinement keeps the preceding level as a prefix. New names fit
 // around those landmarks, in taxonomic priority order. Remember prefix
 // lengths so zooming out, or jumping directly to a scale, gives the same set.
+// A name left out records the scale at which it would clear the names that
+// blocked it (`until`, of the first found): it stays, so the name is not
+// tried again before then.
 function refine(atlas) {
   const tier = atlas.ends.length;
   const scale = atlas.baseScale * 2 ** (tier / 2);
@@ -74,31 +81,42 @@ function refine(atlas) {
   const buckets = new Map();
   const stride = Math.ceil(2 / distance) + 3;
   const bucketKey = (x, y, z) => (x * stride + y) * stride + z;
-  function tryPlace(label, existing) {
-    const x = Math.floor((label.x + 1) / distance);
-    const y = Math.floor((label.y + 1) / distance);
-    const z = Math.floor((label.z + 1) / distance);
-    if (!existing) {
-      for (let i = x - 1; i <= x + 1; i++) {
-        for (let j = y - 1; j <= y + 1; j++) {
-          for (let k = z - 1; k <= z + 1; k++) {
-            const neighbors = buckets.get(bucketKey(i, j, k));
-            if (neighbors?.some(p => {
-              const clearance = (diameters[label.key] + diameters[p.key]) / (2 * scale);
-              return (p.x - label.x) ** 2 + (p.y - label.y) ** 2 + (p.z - label.z) ** 2 < clearance ** 2;
-            })) return false;
-          }
+  const cell = (label) => [
+    Math.floor((label.x + 1) / distance), Math.floor((label.y + 1) / distance), Math.floor((label.z + 1) / distance),
+  ];
+  function add(label, [x, y, z]) {
+    const key = bucketKey(x, y, z);
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(label);
+    else buckets.set(key, [label]);
+  }
+  // (whether `label` clears every name placed; if not, the scale at which it
+  // would clear the first found in its way)
+  function tryPlace(label) {
+    const at = cell(label), [x, y, z] = at, d = diameters[label.key];
+    const blocked = (neighbors) => {
+      if (neighbors) for (const p of neighbors) {
+        const need = (d + diameters[p.key]) / 2;
+        const d2 = (p.x - label.x) ** 2 + (p.y - label.y) ** 2 + (p.z - label.z) ** 2;
+        if (d2 * scale * scale < need * need) { label.until = need / Math.sqrt(d2); return true; }
+      }
+      return false;
+    };
+    // (its own cell first: what is in its way is most often there)
+    if (blocked(buckets.get(bucketKey(x, y, z)))) return false;
+    for (let i = x - 1; i <= x + 1; i++) {
+      for (let j = y - 1; j <= y + 1; j++) {
+        for (let k = z - 1; k <= z + 1; k++) {
+          if ((i !== x || j !== y || k !== z) && blocked(buckets.get(bucketKey(i, j, k)))) return false;
         }
       }
     }
-    const key = bucketKey(x, y, z);
-    if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(label);
+    add(label, at);
     return true;
   }
-  for (const label of atlas.labels) tryPlace(label, true);
+  for (const label of atlas.labels) add(label, cell(label));
   atlas.remaining = atlas.remaining.filter(label => {
-    if (!tryPlace(label, false)) return true;
+    if (label.until > scale || !tryPlace(label)) return true;
     atlas.labels.push({ ...label, tier });
     return false;
   });
@@ -114,7 +132,7 @@ function projectedSet(labels) {
 onmessage = ({ data: m }) => {
   if (m.type === "tree") {
     const { parent, level, GENUS } = m;
-    ({ umapRows, children, speciesCounts } = m);
+    ({ umapRows, children, synonyms, speciesCounts } = m);
     n = umapRows.length;
     // Parents precede their children, including any ranks between genus and species.
     genusOf = new Int32Array(parent.length).fill(-1);
@@ -122,12 +140,14 @@ onmessage = ({ data: m }) => {
       genusOf[i] = level[i] === GENUS ? i : genusOf[parent[i]];
     }
   }
-  // the species shown (1 each, null: all), as the groups' panel has them
+  // each name's footprint, in CSS pixels at scale 1 (see main.js:
+  // updateLabelFootprints)
   if (m.type === "footprints") {
     diameters = m.diameters;
     atlas = null;
     return;
   }
+  // the species shown (1 each, null: all), as the groups' panel has them
   if (m.type === "shown") {
     visible = m.visible;
     atlas = null;
@@ -146,9 +166,9 @@ onmessage = ({ data: m }) => {
   // Start the priority pass at the actual overview. Building from a tiny
   // imaginary globe lets short, low-ranked names claim space too early.
   const baseScale = Math.max(1, Math.round(scale / m.zoom));
-  const key = [m.rank, ...within, spaced, baseScale].join();
+  const key = [m.rank, m.speciesBy, ...within, spaced, baseScale].join();
   if (atlas?.key !== key) {
-    const remaining = makeCandidates(m.rank, within);
+    const remaining = makeCandidates(m.rank, within, m.speciesBy);
     const maxDiameter = spaced ? remaining.reduce((max, l) => Math.max(max, diameters[l.key]), 1) : 0;
     atlas = { key, labels: [], ends: [], remaining, maxDiameter, baseScale };
   }
