@@ -189,19 +189,15 @@ export function unturn({ lon, lat }, x, y, z, out) {
 // `hw` and `hh` from it; both by `pad` less)
 export const onScreen = (p, view, dx, dy, pad = 0) =>
   Math.abs(dx) <= view.hw - pad && Math.abs(dy) <= view.hh - pad && p.within(dx, dy, view.frame - pad);
-// The species (unit vectors ux, uy, uz) as projection `p` draws them, in
-// `view`. Mark visible species in `front` and, when requested, `back`.
-export function projectAll(p, view, ux, uy, uz, front, back) {
-  const out = [0, 0, 0], { r } = view, n = ux.length;
+// Project the active prefix of the ranked labels, retaining its order.
+export function visibleLabels(p, view, labels, count) {
+  const visible = [], out = [0, 0, 0], { r } = view;
   const cl = Math.cos(view.lon), sl = Math.sin(view.lon), cp = Math.cos(view.lat), sp = Math.sin(view.lat);
-  front.fill(0);
-  back?.fill(0);
-  for (let k = 0; k < n; k++) {
-    const x = ux[k], y = uy[k], z = uz[k], a = x * cl + y * sl;
-    const side = p.place(a * cp + z * sp, -x * sl + y * cl, -a * sp + z * cp, out);
-    if (side === 0 || (side < 0 && !back)) continue;
-    const dx = r * out[0], dy = r * out[1];
-    if (!onScreen(p, view, dx, dy)) continue;
-    (side > 0 ? front : back)[k] = 1;
+  for (let i = 0; i < count; i++) {
+    const label = labels[i], { x, y, z } = label;
+    const a = x * cl + y * sl;
+    if (p.place(a * cp + z * sp, -x * sl + y * cl, -a * sp + z * cp, out) !== 1) continue;
+    if (onScreen(p, view, r * out[0], r * out[1])) visible.push(label);
   }
+  return visible;
 }

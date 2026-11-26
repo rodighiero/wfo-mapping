@@ -251,13 +251,18 @@ function loadType() {
 // spaced on the sphere come closer as it turns away.
 const FADE = 300;
 // (what the names keep clear of: the panels shown, the menu, the count;
-// their boxes measured again only when one changes size, or the window)
+// their boxes measured again when panels resize or scroll, or the window resizes)
 const overlays = [...document.querySelectorAll("#settings > .panel, #lookup > .panel, nav.views, #count")];
 let overlayBoxes = null;
-const remeasure = () => { overlayBoxes = null; };
+const remeasure = () => {
+  if (overlayBoxes === null) return;
+  overlayBoxes = null;
+  redraw();
+};
 const overlaysWatch = new ResizeObserver(remeasure);
 for (const el of overlays) overlaysWatch.observe(el);
 addEventListener("resize", remeasure);
+document.getElementById("settings").addEventListener("scroll", remeasure);
 const widths = new Map();   // each name's letters' advances, and their sum, at each face and size
 function lettersOf(face, size, text) {
   const id = `${face.style}|${face.weight}|${face.family}|${size}|${text}`;

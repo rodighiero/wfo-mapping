@@ -6,7 +6,7 @@
 // for each scale once (see refine), and those on the near side in view are
 // sent back.
 
-import { PROJECTIONS, projectAll } from "./projections.js";
+import { PROJECTIONS, visibleLabels } from "./projections.js";
 
 let umapRows, genusOf, ux, uy, uz, n, children, synonyms, speciesCounts;
 
@@ -55,14 +55,14 @@ function makeCandidates(rank, within, by) {
   }
   let candidates;
   if (rank === "genus") {
-    candidates = Array.from(genera, key => ({ ...centers.get(key), until: 0 }));
+    candidates = Array.from(genera, key => ({ ...centers.get(key), until: 0, tier: 0 }));
     candidates.sort((a, b) => speciesCounts[b.key] - speciesCounts[a.key] || a.key - b.key);
   } else {
     // (a species by its children, or its synonyms, the other breaking ties)
     const [first, then] = by === "synonyms" ? [synonyms, children] : [children, synonyms];
     indices.sort((a, b) => first[umapRows[b]] - first[umapRows[a]]
       || then[umapRows[b]] - then[umapRows[a]] || a - b);
-    candidates = indices.map(i => ({ key: umapRows[i], x: ux[i], y: uy[i], z: uz[i], until: 0 }));
+    candidates = indices.map(i => ({ key: umapRows[i], x: ux[i], y: uy[i], z: uz[i], until: 0, tier: 0 }));
   }
 
   return candidates;
@@ -117,18 +117,13 @@ function refine(atlas) {
   for (const label of atlas.labels) add(label, cell(label));
   atlas.remaining = atlas.remaining.filter(label => {
     if (label.until > scale || !tryPlace(label)) return true;
-    atlas.labels.push({ ...label, tier });
+    label.tier = tier;
+    atlas.labels.push(label);
     return false;
   });
   atlas.ends.push(atlas.labels.length);
 }
 
-function projectedSet(labels) {
-  return {
-    labels, x: labels.map(l => l.x), y: labels.map(l => l.y), z: labels.map(l => l.z),
-    front: new Uint8Array(labels.length),
-  };
-}
 onmessage = ({ data: m }) => {
   if (m.type === "tree") {
     const { parent, level, GENUS } = m;
@@ -172,22 +167,17 @@ onmessage = ({ data: m }) => {
     const maxDiameter = spaced ? remaining.reduce((max, l) => Math.max(max, diameters[l.key]), 1) : 0;
     atlas = { key, labels: [], ends: [], remaining, maxDiameter, baseScale };
   }
-  // Each half-octave roughly doubles the available surface area in pixels.
-  const tier = Math.max(0, Math.floor(2 * Math.log2(m.zoom)));
-  if (atlas.tier !== tier) {
-    if (spaced) {
-      while (atlas.ends.length <= tier) refine(atlas);
-      atlas.projected = projectedSet(atlas.labels.slice(0, atlas.ends[tier]));
-    } else {
-      // Grow a prefix of the taxonomic priority list with the surface area.
-      // Even coincident anchors can appear together.
-      const count = 4 * 2 ** Math.max(0, Math.floor(2 * Math.log2(scale / 32)));
-      const labels = atlas.remaining.slice(0, count).map(label => ({ ...label, tier: 0 }));
-      atlas.projected = projectedSet(labels);
-    }
-    atlas.tier = tier;
+  // Spaced tiers preserve their earlier labels. Without spacing, the
+  // visible prefix grows with projected surface area at the current scale.
+  let labels, count;
+  if (spaced) {
+    const tier = Math.max(0, Math.floor(2 * Math.log2(m.zoom)));
+    while (atlas.ends.length <= tier) refine(atlas);
+    labels = atlas.labels;
+    count = atlas.ends[tier];
+  } else {
+    labels = atlas.remaining;
+    count = Math.min(labels.length, 4 * 2 ** Math.max(0, Math.floor(2 * Math.log2(scale / 32))));
   }
-  const set = atlas.projected;
-  projectAll(PROJECTIONS[m.projection], m.view, set.x, set.y, set.z, set.front, null);
-  postMessage({ id: m.id, labels: set.labels.filter((_, i) => set.front[i]) });
+  postMessage({ id: m.id, labels: visibleLabels(PROJECTIONS[m.projection], m.view, labels, count) });
 };

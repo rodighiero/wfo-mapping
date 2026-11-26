@@ -45,6 +45,8 @@ styles in web/shared/. Data pipeline in data/ (some names still say
 
 ### Globe
 
+- 2026-11-26: With label spacing off, the number of eligible labels follows
+  the current projection scale, including zoom changes within a spaced tier.
 - 2026-11-26: Hiding a group clears its selected taxon and stale labels.
   Turning labels off suspends new label requests to the worker.
 - Layout: UMAP in 3D on the sphere (since 2026-11-16): umap-learn with a
