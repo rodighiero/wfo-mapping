@@ -71,6 +71,9 @@ styles in web/shared/. Data pipeline in data/ (some names still say
 
 ### Open / decided
 
+- 2026-11-26 browser audit: names-file errors break search, hidden Globe dots
+  remain clickable, a variety placed directly under a genus flies to that
+  genus, and locating an empty Tree rank resets the zoom.
 - Open: species labels take about 1 s the first time at deep zoom
   (could be limited to the region in view). Optional.
 - Decided not to do: more visible colored points (fine as they are);
