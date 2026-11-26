@@ -352,7 +352,13 @@ const update = () => {
       if (fly) settleLater();
       [structure, structureOf, focus, fly, plan] = [treeStructure(data, ranks, settings.hiddenGroups, depth), key, null, null, null];
       if (zoomedAt?.x >= 0) zoomedAt = { x: -1 };
-      if (selected?.x !== undefined) selected = structure.ring[selected.node] >= 0 ? taxon(selected.node, selected.clade) : null;
+      if (selected?.x !== undefined) {
+        if (structure.ring[selected.node] >= 0) selected = taxon(selected.node, selected.clade);
+        else {
+          selected = null;
+          keepTaxon(null);
+        }
+      }
     }
     const radii = ringRadii(allRanks, structure.rings);
     draw(canvas, allRanks, radii, structure);
@@ -489,24 +495,34 @@ canvas.addEventListener("gesturechange", (e) => {
 });
 canvas.addEventListener("gestureend", (e) => { e.preventDefault(); gesture = null; });
 let dragged = false;   // the last press panned, so it is no click
+let pan = null;
 canvas.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary || e.button !== 0 || pan) return;
   dragged = false;
   // (a flight cut short: the tree flows for the zoom it stopped at)
   if (fly) settleLater();
   fly = plan = null;
   if (view.k === 1) return;
   canvas.setPointerCapture(e.pointerId);
-  let moved = 0;
-  const move = (m) => {
-    view.x += m.movementX;
-    view.y += m.movementY;
-    moved += Math.abs(m.movementX) + Math.abs(m.movementY);
-    dragged = moved > 3;
-    update();
-  };
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerup", () => canvas.removeEventListener("pointermove", move), { once: true });
+  pan = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 };
 });
+canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== pan?.id) return;
+  const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+  view.x += dx;
+  view.y += dy;
+  pan.x = e.clientX;
+  pan.y = e.clientY;
+  pan.moved += Math.abs(dx) + Math.abs(dy);
+  dragged = pan.moved > 3;
+  update();
+});
+const endPan = (e) => {
+  if (e.pointerId === pan?.id) pan = null;
+};
+canvas.addEventListener("pointerup", endPan);
+canvas.addEventListener("pointercancel", endPan);
+canvas.addEventListener("lostpointercapture", endPan);
 // (the canvas starts at the window's top-left corner)
 canvas.addEventListener("click", (e) => {
   if (!dragged) selectAt(e.clientX, e.clientY);
@@ -1110,8 +1126,8 @@ function rankLines(rank) {
 }
 
 canvas.addEventListener("dblclick", () => {
-  selected = fly = plan = null;
+  fly = plan = null;
   clearTimeout(flowTimer);
   [view.k, view.x, view.y, view.rot, flowZoom, anchor, upright] = [1, 0, 0, 0, 1, null, false];
-  update();
+  select(null);
 });

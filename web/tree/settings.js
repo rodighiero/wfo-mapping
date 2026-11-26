@@ -109,7 +109,7 @@ export async function loadSettings() {
     }
     if (typeof value !== typeof current || (typeof value === "number" && !Number.isFinite(value))) continue;
     if (control?.options && !control.options.some(([option]) => option === value)) continue;
-    if (control?.min !== undefined) value = Math.min(control.max, Math.max(control.min, value));
+    if (control?.min !== undefined && !(control.zero && value === 0)) value = Math.min(control.max, Math.max(control.min, value));
     settings[key] = value;
   }
 }

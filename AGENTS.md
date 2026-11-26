@@ -33,6 +33,12 @@ styles in web/shared/. Data pipeline in data/ (some names still say
   `data/tree_build.py`. Row zero is the root and each later row must
   resolve to an earlier parent.
 
+### Tree
+
+- 2026-11-26: A pan ends when its pointer lifts, cancels, or loses capture.
+  Resetting the view or filtering out the selection clears its taxon link.
+  Saved line spacing can be zero.
+
 ### Globe
 
 - Layout: UMAP in 3D on the sphere (since 2026-11-16): umap-learn with a
