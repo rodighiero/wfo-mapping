@@ -24,6 +24,10 @@
 .column > * { pointer-events: auto; }
 /* (the settings scroll when taller than the window) */
 #settings { left: 14px; width: 150px; overflow-y: auto; }
+#lookup { right: 14px; width: min(var(--lookup-width), calc(100% - 184px)); bottom: 216px; }
+@media (max-width: 480px) {
+  #lookup { bottom: 130px; }
+}
 /* a panel: its title, then what it holds, on a white backing (fold.js
    adds the titles) */
 .panel {
@@ -237,3 +241,7 @@
 #inspector a.pick { text-decoration: none; }
 #inspector a.pick.pointed, #inspector .line.pointed a.pick { text-decoration: underline; text-underline-offset: 2px; }
 #inspector .line[data-x] { cursor: pointer; }
+
+@media (max-width: 480px) {
+  #inspector-lines { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+}

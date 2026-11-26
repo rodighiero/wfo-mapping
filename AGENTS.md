@@ -71,12 +71,8 @@ styles in web/shared/. Data pipeline in data/ (some names still say
 
 ### Open / decided
 
-- 2026-11-26 browser audit: a same-size Globe layout can misplace taxa,
-  immediate navigation drops Tree settings saves, search covers settings
-  on narrow screens, and filtered Tree deep links retain an unselected ID.
-- 2026-11-26 browser audit: names-file errors break search, hidden Globe dots
-  remain clickable, a variety placed directly under a genus flies to that
-  genus, and locating an empty Tree rank resets the zoom.
+- 2026-11-26: Fixed both browser audits. Globe layouts require matching
+  species-order and binary digests. Older sweep results need regeneration.
 - Open: species labels take about 1 s the first time at deep zoom
   (could be limited to the region in view). Optional.
 - Decided not to do: more visible colored points (fine as they are);

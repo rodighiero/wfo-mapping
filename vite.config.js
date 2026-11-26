@@ -100,7 +100,7 @@ async function listSweep(res) {
 async function serveData(req, res, next) {
   const name = new URL(req.url, "http://localhost").pathname.slice(1);
   if (name === "sweep/") return listSweep(res);
-  if (!/^(web_[\w.]+|sweep\/[\w.-]+\.bin)$/.test(name)) return next();
+  if (!/^(web_[\w.]+|sweep\/[\w.-]+\.(bin|json))$/.test(name)) return next();
   let info;
   try { info = await stat(DATA + name); } catch { return next(); }
   res.setHeader("Content-Type", name.endsWith(".json") ? "application/json" : "application/octet-stream");

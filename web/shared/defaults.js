@@ -21,12 +21,19 @@ export async function readDefaults(url) {
 // Without the dev server (a built page, on a static host), they are not
 // saved.
 export function defaultsSaver(path) {
-  let saving;
-  return (settings) => {
+  let saving, pending;
+  function flush(leaving = false) {
     clearTimeout(saving);
-    saving = setTimeout(() => {
-      const json = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
-      fetch(path, { method: "POST", body: json, headers: { "Content-Type": "application/json" } }).catch(() => {});
-    }, 500);
+    if (!pending) return;
+    const body = pending;
+    pending = undefined;
+    if (leaving && navigator.sendBeacon(path, new Blob([body], { type: "application/json" }))) return;
+    fetch(path, { method: "POST", body, keepalive: true, headers: { "Content-Type": "application/json" } }).catch(() => {});
+  }
+  addEventListener("pagehide", () => flush(true));
+  return (settings) => {
+    pending = JSON.stringify(settings, (key, value) => (value instanceof Set ? [...value] : value), 2);
+    clearTimeout(saving);
+    saving = setTimeout(flush, 500);
   };
 }

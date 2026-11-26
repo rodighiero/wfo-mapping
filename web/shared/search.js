@@ -119,12 +119,13 @@ export function searchField({ outOf, outWhy, held, hint, hasSelected, onPick, un
   const clear = document.getElementById("clear");
   let results = [], active = -1;   // the rows listed, and the one Enter picks (-1: none)
   let typing = false;              // the field holds what is typed in it, not the name held
+  let namesFailed = false;
   function show() {
     const name = held(), pointed = hint();
     if (!typing && input.value !== name) input.value = name;
     input.classList.toggle("held", !typing && name !== "");
     input.classList.toggle("pointing", pointed !== "");
-    const placeholder = pointed || (names ? "Search a name or WFO ID" : "loading names…");
+    const placeholder = namesFailed ? "Names unavailable" : pointed || (names ? "Search a name or WFO ID" : "loading names…");
     if (input.placeholder !== placeholder) input.placeholder = placeholder;
     clear.disabled = !input.value && !hasSelected();
   }
@@ -232,5 +233,10 @@ export function searchField({ outOf, outWhy, held, hint, hasSelected, onPick, un
     active = -1;
     list.hidden = true;
   }
-  return { show, pick, list, endTyping };
+  function namesUnavailable() {
+    namesFailed = true;
+    input.disabled = true;
+    show();
+  }
+  return { show, pick, list, endTyping, namesUnavailable };
 }

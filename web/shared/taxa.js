@@ -7,6 +7,13 @@
 // ring spacings), flush in the ranks' panel.
 export const MAIN_RANKS = ["kingdom", "phylum", "class", "order", "family", "genus", "species"];
 
+// The clade to locate on the globe, or the species containing an infraspecific taxon.
+export function globeAnchor({ parent, level, n_species }, x, speciesLevel) {
+  if (n_species[x] > 0) return x;
+  while (x >= 0 && level[x] > speciesLevel) x = parent[x];
+  return level[x] === speciesLevel ? x : -1;
+}
+
 // What the lines' colors can show of the species (see treeTraits), by
 // COLORINGS value: the column with each species' (an infraspecific taxon's,
 // its species'), and the list of the data that names them: one per species,

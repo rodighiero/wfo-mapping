@@ -55,6 +55,7 @@ Usage: uv run data/tree_build.py
 """
 
 from collections import defaultdict
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +91,11 @@ UNRANKED = len(RANK_ORDER)
 
 # WFO codes the flowering plants as "A"; every other majorGroup is a phylum name.
 GROUP_NAMES = {"A": "Angiosperms"}
+
+
+def species_order_digest(nodes: pd.DataFrame) -> str:
+    ids = nodes.loc[nodes["rank"] == "species", "taxonID"]
+    return sha256("\n".join(ids).encode("utf-8")).hexdigest()
 
 
 def load_accepted(path: Path) -> tuple[pd.DataFrame, dict[str, int]]:

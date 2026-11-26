@@ -23,7 +23,7 @@ import { demLevels, makeDem, smoothLine, sphereLines } from "./elevation.js";
 import { folding } from "../shared/fold.js";
 import { PROJECTIONS, PERSPECTIVE, turn, unturn, onScreen } from "./projections.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../shared/colors.js";
-import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
+import { DATES, MAIN_RANKS, globeAnchor, ladderOrder } from "../shared/taxa.js";
 import { TURN, num } from "../shared/util.js";
 import { NONE, citationLines, inspectorCells, taxonLinks, traitLines } from "../shared/inspector.js";
 import { field, keepTaxon, prepareSearch, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
@@ -47,16 +47,31 @@ const umapRows = Uint32Array.from(species);
 // (data/sweep/TAG.bin, served while developing; see scripts/umap_sweep.sh)
 // (only while developing: the sweep's layouts are not in the build)
 const LAYOUT = new URL("../../data/web_landscape.bin", import.meta.url), TITLE = document.title, DEV = import.meta.env.DEV;
+const LAYOUT_INFO = new URL("../../data/web_landscape.json", import.meta.url);
 const setTitle = (tag) => { document.title = tag ? `${tag} · ${TITLE}` : TITLE; };
-const fetchLayout = (tag) => fetch(tag ? `/data/sweep/${encodeURIComponent(tag)}.bin` : LAYOUT)
-  .then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
-  .then((buf) => (buf && buf.byteLength === umapRows.length * 8 ? new Float32Array(buf) : null));
+async function fetchLayout(tag) {
+  const path = tag ? `/data/sweep/${encodeURIComponent(tag)}` : null;
+  try {
+    const [binary, metadata] = await Promise.all([
+      fetch(path ? `${path}.bin` : LAYOUT),
+      readDefaults(path ? `${path}.json` : LAYOUT_INFO),
+    ]);
+    if (!binary.ok || !inf.species_order || metadata?.species_order !== inf.species_order) return null;
+    const buf = await binary.arrayBuffer();
+    if (buf.byteLength !== umapRows.length * 8 || !globalThis.crypto?.subtle) return null;
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+    const hex = [...digest].map((x) => x.toString(16).padStart(2, "0")).join("");
+    return hex === metadata.sha256 ? new Float32Array(buf) : null;
+  } catch {
+    return null;
+  }
+}
 let layoutTag = (DEV && new URLSearchParams(location.search).get("umap")) || "";
 const umapXY = await fetchLayout(layoutTag);
 setTitle(layoutTag);
 if (!umapXY) {
-  const message = layoutTag ? `data/sweep/${layoutTag}.bin is missing or from another export: run scripts/umap_sweep.sh --pull`
-    : "data/web_landscape.bin is missing or from another export: run data/landscape_umap.py";
+  const message = layoutTag ? `Sweep layout ${layoutTag} could not be verified. Recompute it from the current tree export.`
+    : "The Globe layout could not be verified. Reload or rebuild it from the current tree export.";
   document.body.prepend(Object.assign(document.createElement("p"), { textContent: message }));
   throw new Error(message);
 }
@@ -1108,8 +1123,8 @@ function speciesFrom(r) {
 // A taxon as selected or pointed at: { x, its row; lo, hi: its species'
 // places in umapRows, those of its species for a taxon below one }.
 function taxonOf(x) {
-  let s = x;
-  while (level[s] > SPECIES) s = parent[s];
+  const s = globeAnchor(data, x, SPECIES);
+  if (s < 0) return { x, lo: 0, hi: 0 };
   return { x, lo: speciesFrom(s), hi: speciesFrom(cladeEnd[s]) };
 }
 // What is selected: shown in its panel (see showSelected) and flown to,
@@ -1149,8 +1164,8 @@ canvas.addEventListener("click", (e) => {
   const distance = Math.hypot(e.clientX - press.x, e.clientY - press.y);
   press = null;
   if (distance > 4) return;
-  const x = labelAt(e.clientX, e.clientY);
-  select(x >= 0 ? x : speciesAt(e.clientX, e.clientY));
+  const x = showLabels.checked ? labelAt(e.clientX, e.clientY) : -1;
+  select(x >= 0 || !showDots.checked ? x : speciesAt(e.clientX, e.clientY));
 });
 // Flying to what is selected: over FLY_TIME, slow at both ends, the sphere
 // turned to face its species' mean direction (of the two views that do, the
@@ -1224,7 +1239,7 @@ function selectedLines(x) {
 const locate = document.getElementById("locate");
 const inspector = document.getElementById("inspector"), inspectorLines = document.getElementById("inspector-lines");
 // (a taxon with no species on the sphere, none under it: listed greyed)
-const outOf = (x) => (level[x] < SPECIES && !data.n_species[x] ? 1 : hiddenGroups.has(data.group[x]) ? 1 : 0);
+const outOf = (x) => (globeAnchor(data, x, SPECIES) < 0 || hiddenGroups.has(data.group[x]) ? 1 : 0);
 // (picked, selected and flown to)
 const search = searchField({
   outOf, outWhy: (x) => (hiddenGroups.has(data.group[x]) ? "its major group is hidden" : "no species of it on the sphere"),
@@ -1384,9 +1399,9 @@ loadNames().then(() => {
   prepareSearch();
   updateLabelFootprints();
   document.getElementById("search-input").disabled = false;
-  const x = rowOfId(taxonInUrl());
+  const id = taxonInUrl(), x = rowOfId(id);
   if (x >= 0 && !outOf(x)) select(x, true);
-  else if (x >= 0) keepTaxon(null);
+  else if (id !== null) keepTaxon(null);
   showSelected();
   redraw();
-});
+}, () => search.namesUnavailable());

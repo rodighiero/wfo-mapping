@@ -59,7 +59,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from tree_build import RANK_ORDER, parent_rows
+from tree_build import RANK_ORDER, parent_rows, species_order_digest
 
 DATA     = Path(__file__).parent
 DATASET  = DATA / "tree_dataset.parquet"
@@ -167,6 +167,7 @@ def main() -> None:
     manifest = {
         "count": len(nodes),
         "version": hashlib.sha256(binary).hexdigest()[:16],
+        "species_order": species_order_digest(nodes),
         "columns": layout,
         "ranks": RANK_ORDER,
         "groups": groups,

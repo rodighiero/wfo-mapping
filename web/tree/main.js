@@ -43,7 +43,7 @@ import { CONTROLS, dateShown, loadSettings, settings, traitShown } from "./setti
 import { data, loadData, loadNames } from "../shared/data.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, showTheme, theme } from "../shared/colors.js";
 import { innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, flowAtSteps, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
-import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
+import { DATES, MAIN_RANKS, globeAnchor, ladderOrder } from "../shared/taxa.js";
 import { buildControls } from "./panels.js";
 import { NONE, citationLines, inspectorCells, taxonLinks, traitLines } from "../shared/inspector.js";
 import { field, keepTaxon, prepareSearch, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
@@ -315,17 +315,18 @@ loadNames().then(() => {
   prepareSearch();
   shown = null;
   document.getElementById("search-input").disabled = false;
-  const x = rowOfId(taxonInUrl());
+  const id = taxonInUrl(), x = rowOfId(id);
   if (x >= 0) {
     (function go() {
       if (!structure || moveNext || kept.structure !== structure) return requestAnimationFrame(go);
-      if (structure.ring[x] < 0) return;
+      if (taxonInUrl() !== id) return;
+      if (structure.ring[x] < 0) { keepTaxon(null); return; }
       select(taxon(x));
       flyTo(selected);
     })();
-  }
+  } else if (id !== null) keepTaxon(null);
   pointAt();
-}, () => {});
+}, () => search.namesUnavailable());
 const canvas = document.getElementById("tree");
 // Saved settings may name ranks or groups this data lacks, or hide every
 // group: keep only the names it has, and at least one group shown.
@@ -643,7 +644,8 @@ function pointAt() {
   // (what is drawn for the taxon selected now, as the zoom opens bundles or
   // folds it into one)
   for (const thing of [selected, elsewhere]) if (thing?.x !== undefined) thing.hit = drawnHit(thing.x);
-  locate.disabled = selected === null;
+  const selectedRank = selected?.rank === undefined ? null : shownRank(selected.rank);
+  locate.disabled = selected === null || (selected.rank !== undefined && !structure.atRank[selectedRank?.index]?.length);
   // what is under the pointer, looked for once, which a click acts on
   const under = pointer ? treeAt(pointer.x, pointer.y) : null;
   // what is pointed at, in a list, else in the tree (none while it is what a
@@ -802,7 +804,7 @@ function* planFlight(thing) {
     boxAt = pathBox(layout, x, drawnAngleOf(x) + view.rot, radii, thing.clade);
   } else {
     const rank = shownRank(thing.rank);
-    if (!rank) return;
+    if (!rank || !t.atRank[rank.index].length) return;
     boxAt = rankBox(layout, rank.index, radii);
   }
   // the box at zoom k, as the tree flows for it (its flow worked out in
@@ -1032,7 +1034,7 @@ function taxonLines(h) {
   } else lines.push(["POWO", "", ""]);
   // (on the globe, a taxon with species there: one at or below a
   // species, or above one with some)
-  const onSphere = level[h] >= inf.ranks.indexOf("species") || data.n_species[h] > 0;
+  const onSphere = globeAnchor(data, h, inf.ranks.indexOf("species")) >= 0;
   lines.push(...taxonLinks(h, "globe", onSphere));
   lines.push(["added", data.created[h] ? dayText(data.created[h]) : "", ""]);
   lines.push(["changed", data.modified[h] ? dayText(data.modified[h]) : "", ""]);

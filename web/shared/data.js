@@ -56,12 +56,15 @@ export async function loadData() {
   data = await load();
 }
 // (gzipped, unless a server already unzipped it on the way)
-export function loadNames() {
-  return fetch(DATA.txt).then((r) => r.arrayBuffer())
-    .then((buf) => {
-      const bytes = new Uint8Array(buf), zipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
-      return zipped ? new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
-        : new TextDecoder().decode(bytes);
-    })
-    .then((text) => { names = text.split("\n"); });
+export async function loadNames() {
+  const response = await fetch(DATA.txt);
+  if (!response.ok) throw new Error(`Names request failed (${response.status})`);
+  const buf = await response.arrayBuffer(), bytes = new Uint8Array(buf);
+  const zipped = bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const text = zipped ? await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+    : new TextDecoder().decode(bytes);
+  const rows = text.split("\n");
+  if (rows.at(-1) === "") rows.pop();
+  if (rows.length !== data.inf.count) throw new Error("Names and taxonomy have different row counts");
+  names = rows;
 }

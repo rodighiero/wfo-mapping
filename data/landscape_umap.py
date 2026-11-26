@@ -33,6 +33,7 @@ Writes: data/web_landscape.bin      float32 longitude, latitude per species,
                                      in radians, in row order (the rows whose
                                      rank is species)
         data/web_landscape-haversine.bin   the same, with --haversine
+        Matching .json files identify the species order and binary.
 
 Usage: uv run data/landscape_umap.py [--haversine]     (~6 min)
 
@@ -43,6 +44,7 @@ runs a grid of them on Hábrók; the landscape page shows one with ?umap=NAME.
 """
 
 from pathlib import Path
+from hashlib import sha256
 import argparse
 import json
 import os
@@ -55,7 +57,7 @@ import umap
 import umap.layouts
 import umap.umap_
 
-from tree_build import RANK_MAP, parent_rows
+from tree_build import RANK_MAP, parent_rows, species_order_digest
 
 HERE = Path(__file__).parent
 DATASET = HERE / "tree_dataset.parquet"
@@ -315,16 +317,21 @@ def main() -> None:
         theta, phi = xy[:, 0].astype(np.float64), xy[:, 1].astype(np.float64)
         px, py, pz = np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)
     xy = np.stack([np.arctan2(py, px), np.arcsin(np.clip(pz, -1, 1))], axis=1)
+    binary = xy.astype("<f4").tobytes()
     tmp = out.with_name(out.name + ".tmp")
-    tmp.write_bytes(xy.astype("<f4").tobytes())
+    tmp.write_bytes(binary)
     os.replace(tmp, out)
     print(f"wrote {out}")
+    report = {"species_order": species_order_digest(nodes), "sha256": sha256(binary).hexdigest()}
     if args.tag:
-        report = {"tag": args.tag, "params": {k: v for k, v in vars(args).items() if k != "tag"},
+        report.update({"tag": args.tag, "params": {k: v for k, v in vars(args).items() if k != "tag"},
                   "quality": quality(np.stack([px, py, pz], axis=1), codes, rng),
-                  "seconds": round(time.perf_counter() - began), "job": os.environ.get("SLURM_JOB_ID", "local")}
-        out.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+                  "seconds": round(time.perf_counter() - began), "job": os.environ.get("SLURM_JOB_ID", "local")})
         print(json.dumps(report["quality"]))
+    metadata = out.with_suffix(".json")
+    tmp = metadata.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(report, indent=2) + "\n")
+    os.replace(tmp, metadata)
 
 
 if __name__ == "__main__":
