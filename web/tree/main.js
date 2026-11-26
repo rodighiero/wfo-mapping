@@ -38,7 +38,7 @@
 // draw), zooming and panning, pointing and selecting, the ranks' list, the
 // search, flights (see flyTo) and the inspector.
 
-import { TURN, dayText, ease, num, setText, turnFrom } from "../shared/util.js";
+import { TURN, below, dayText, ease, num, setText, turnFrom } from "../shared/util.js";
 import { CONTROLS, dateShown, loadSettings, settings, traitShown } from "./settings.js";
 import { data, loadData, loadNames } from "../shared/data.js";
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, showTheme, theme } from "../shared/colors.js";
@@ -1047,9 +1047,12 @@ function taxonLines(h) {
   const branch = [];
   for (let g = t.outer[h]; g >= 0; g = t.outer[g]) if (g < n && field(g, 0)) branch.push([inf.ranks[level[g]], field(g, 0), "", g]);
   branch.reverse().push([inf.ranks[level[h]], field(h, 0) || NONE, "self", null]);
-  const atLevel = new Uint32Array(inf.ranks.length + 1);
-  for (let x = h + 1; x < t.end[h]; x++) if (t.ring[x] >= 0) atLevel[level[x]]++;
-  atLevel.forEach((count, l) => count && branch.push([inf.ranks[l] ?? "unranked", num(count), "", null]));
+  // Each rank's shown rows are sorted, and each clade is one row interval.
+  for (const rows of t.atRank) {
+    const first = below(rows, h + 1);
+    const count = below(rows, t.end[h], first) - first;
+    if (count) branch.push([inf.ranks[level[rows[first]]] ?? "unranked", num(count), "", null]);
+  }
   // (indented as in the ranks' panel: the main ranks flush, the others in)
   lines.push(...branch.map((line) => [...line, MAIN_RANKS.includes(line[0])]));
   // (a run's children's, a node's own)
@@ -1071,6 +1074,11 @@ function taxonLines(h) {
 // Worked out once per rank and tree, but the taxa on screen.
 const RANK_LARGEST = 5;
 const rankStats = new WeakMap();   // tree → its ranks' (by place among its ranks)
+function medianOfSorted(values) {
+  const middle = Math.floor(values.length / 2);
+  return values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+}
+
 function rankLines(rank) {
   const t = structure, k = rank.index, taxa = t.atRank[k], { inf } = data;
   if (!rankStats.has(t)) rankStats.set(t, new Map());
@@ -1091,15 +1099,18 @@ function rankLines(rank) {
         largest = largest.slice(0, RANK_LARGEST);
       }
     });
-    // each kind's dates known, sorted
-    const dates = Object.fromEntries(Object.entries(DATES).map(([kind, { column }]) => {
-      const known = new Uint16Array(taxa.length);
+    const dates = {};
+    for (const kind of ["added", "changed"]) {
+      const column = data[DATES[kind].column];
+      const days = new Uint16Array(taxa.length);
       let count = 0;
-      for (const x of taxa) if (data[column][x]) known[count++] = data[column][x];
-      return [kind, known.subarray(0, count).sort()];
-    }));
+      for (const x of taxa) if (column[x]) days[count++] = column[x];
+      const known = days.subarray(0, count).sort();
+      if (known.length) dates[kind] = { first: known[0], last: known[known.length - 1], median: medianOfSorted(known) };
+    }
     const mostKids = most < 0 ? 0 : kids[most];
-    stats = { groups, median: kids.sort()[Math.floor(taxa.length / 2)] ?? 0, mostKids, mostOf: most < 0 ? -1 : taxa[most], largest, dates };
+    const median = kids.length ? medianOfSorted(kids.sort()) : null;
+    stats = { groups, median, mostKids, mostOf: most < 0 ? -1 : taxa[most], largest, dates };
     rankStats.get(t).set(k, stats);
   }
   const { groups, median, mostKids, mostOf, largest, dates } = stats;
@@ -1107,10 +1118,12 @@ function rankLines(rank) {
   lines.push(["in the tree", num(taxa.length), ""]);
   lines.push(["in WFO", num(rank.count), ""]);
   lines.push(["on screen", screenCounts ? num(screenCounts[k]) : "", "on-screen"]);
-  lines.push(["children", mostKids ? [`median ${num(median)}`, [`most ${num(mostKids)}, ${field(mostOf, 0)}`, mostOf]] : [], ""]);
+  const childSummary = median === null ? [] : [`median ${num(median)}`];
+  if (mostKids) childSummary.push([`most ${num(mostKids)}, ${field(mostOf, 0)}`, mostOf]);
+  lines.push(["children", childSummary, ""]);
   for (const kind of ["added", "changed"]) {
     const known = dates[kind];
-    lines.push([kind, known.length ? [`${dayText(known[0])} – ${dayText(known[known.length - 1])}`, `median ${dayText(known[known.length >> 1])}`] : [], ""]);
+    lines.push([kind, known ? [`${dayText(known.first)} – ${dayText(known.last)}`, `median ${dayText(known.median)}`] : [], ""]);
   }
   // (the groups as they color the tree, those under 1% folded into one note)
   lines.push("Groups");

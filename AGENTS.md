@@ -37,6 +37,8 @@ styles in web/shared/. Data pipeline in data/ (some names still say
 
 ### Tree
 
+- 2026-11-26: The branch inspector counts descendants from each rank's
+  sorted rows within the clade. Rank medians average the middle pair.
 - 2026-11-26: A pan ends when its pointer lifts, cancels, or loses capture.
   Resetting the view or filtering out the selection clears its taxon link.
   Saved line spacing can be zero.
