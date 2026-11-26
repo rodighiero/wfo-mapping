@@ -59,7 +59,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from tree_build import RANK_ORDER
+from tree_build import RANK_ORDER, parent_rows
 
 DATA     = Path(__file__).parent
 DATASET  = DATA / "tree_dataset.parquet"
@@ -129,14 +129,13 @@ def main() -> None:
     nodes = pd.read_parquet(DATASET)
     if "wfo_names" not in nodes.attrs:
         raise SystemExit(f"{DATASET} has no name counts per status: run data/tree_build.py again")
-    row = {tid: i for i, tid in enumerate(nodes["taxonID"])}
     groups = sorted(nodes["group"].dropna().unique())
     group_index = {g: i for i, g in enumerate(groups)}
 
     status, statuses = codes(nodes["status"].fillna(""), NO_SOURCE)
     source, sources = codes(nodes["source"].fillna(""), NO_SOURCE)
     columns = {
-        "parent":     nodes["parent"].map(row).fillna(-1).to_numpy("int32"),
+        "parent":     parent_rows(nodes).astype("int32"),
         "level":      nodes["level"].to_numpy("uint8"),
         "group":      nodes["group"].map(group_index).fillna(NO_GROUP).to_numpy("uint8"),
         "n_leaves":   nodes["n_leaves"].to_numpy("uint32"),
@@ -150,7 +149,6 @@ def main() -> None:
         "biome":      nodes["biome"].map({b: i for i, b in enumerate(BIOMES)}).fillna(NO_BIOME).to_numpy("uint8"),
         "continent":  continent_bits(nodes["continents"].fillna("")),
     }
-    assert (columns["parent"] < np.arange(len(nodes))).all(), "rows must be in tree order"
 
     # Lay the columns out widest first, so every column starts at an offset
     # aligned to its own size (JavaScript typed arrays require it).

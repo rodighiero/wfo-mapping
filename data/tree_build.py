@@ -57,6 +57,7 @@ Usage: uv run data/tree_build.py
 from collections import defaultdict
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 DATA       = Path(__file__).parent
@@ -99,10 +100,11 @@ def load_accepted(path: Path) -> tuple[pd.DataFrame, dict[str, int]]:
         encoding="utf-8", engine="c", on_bad_lines="skip", quoting=3,
     )
     print(f"  {len(df):,} rows total")
-    names = {status.lower(): int(n) for status, n in df["taxonomicStatus"].str.strip().value_counts().items()}
+    df["taxonomicStatus"] = df["taxonomicStatus"].str.strip().str.lower()
+    names = {status: int(n) for status, n in df["taxonomicStatus"].value_counts().items()}
     print("  " + ", ".join(f"{n:,} {status}" for status, n in names.items()))
     # synonyms are counted against the accepted name they point to, then dropped
-    syn = df.loc[df["taxonomicStatus"] == "Synonym", "acceptedNameUsageID"].str.strip()
+    syn = df.loc[df["taxonomicStatus"] == "synonym", "acceptedNameUsageID"].str.strip()
     n_syn = syn.value_counts()
     df["taxonID"]           = df["taxonID"].str.strip()
     # Read with QUOTE_NONE (to survive HTML-laden fields like taxonRemarks),
@@ -113,7 +115,7 @@ def load_accepted(path: Path) -> tuple[pd.DataFrame, dict[str, int]]:
     full_name = (df["scientificName"] + " " + df["scientificNameAuthorship"]).str.strip()
     full_name = pd.Series(full_name.values, index=df["taxonID"].values)
     full_name = full_name[~full_name.index.duplicated()]
-    df = df[df["taxonomicStatus"] == "Accepted"].copy()
+    df = df[df["taxonomicStatus"] == "accepted"].copy()
     df["basionym"]          = df["originalNameUsageID"].map(full_name).fillna("")
     df["taxonRank"]         = df["taxonRank"].str.strip().str.lower().fillna("unranked")
     df["parentNameUsageID"] = df["parentNameUsageID"].str.strip()
@@ -122,6 +124,20 @@ def load_accepted(path: Path) -> tuple[pd.DataFrame, dict[str, int]]:
     df["n_synonyms"]        = df["taxonID"].map(n_syn).fillna(0).astype("int32")
     print(f"  {len(df):,} accepted taxa, {int(df['n_synonyms'].sum()):,} of {len(syn):,} synonyms attached")
     return df, names
+
+
+def parent_rows(nodes: pd.DataFrame) -> np.ndarray:
+    """Resolve parent IDs to row positions in a parent-first, single-root tree."""
+    ids = pd.Index(nodes["taxonID"])
+    if ids.empty or ids.hasnans or not ids.is_unique:
+        raise ValueError("Expected a nonempty tree with distinct, nonmissing taxon IDs")
+    parents = nodes["parent"]
+    rows = ids.get_indexer(parents)
+    if pd.notna(parents.iloc[0]) or np.any(rows[1:] < 0):
+        raise ValueError("Only the first taxon can have a missing parent")
+    if np.any(rows[1:] >= np.arange(1, len(nodes))):
+        raise ValueError("Each parent must precede its children")
+    return rows
 
 
 def sort_key(name: str) -> str:

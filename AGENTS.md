@@ -29,6 +29,10 @@ Globe (web/globe/, one point per species on a sphere). Shared modules and
 styles in web/shared/. Data pipeline in data/ (some names still say
 "landscape": landscape_umap.py → data/web_landscape.bin).
 
+- 2026-11-26: Tree export and Globe layout share `parent_rows` in
+  `data/tree_build.py`. Row zero is the root and each later row must
+  resolve to an earlier parent.
+
 ### Globe
 
 - Layout: UMAP in 3D on the sphere (since 2026-11-16): umap-learn with a

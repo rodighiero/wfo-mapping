@@ -55,6 +55,8 @@ import umap
 import umap.layouts
 import umap.umap_
 
+from tree_build import RANK_MAP, parent_rows
+
 HERE = Path(__file__).parent
 DATASET = HERE / "tree_dataset.parquet"
 
@@ -74,29 +76,24 @@ EPOCHS = 600
 SEED = 0
 
 
-def ancestors_at(nodes: pd.DataFrame, rank: str) -> np.ndarray:
+def ancestors_at(level: np.ndarray, parent: np.ndarray, rank: str) -> np.ndarray:
     """Each row's nearest ancestor (itself included) at `rank` or above, as a row."""
-    level = nodes["level"].to_numpy()
-    target = level[nodes.index[nodes["rank"] == rank]].min()
-    row = {tid: i for i, tid in enumerate(nodes["taxonID"])}
-    parent = nodes["parent"].map(row).fillna(-1).to_numpy("int64")
-    out = np.arange(len(nodes))
+    target = RANK_MAP[rank]
+    out = np.arange(len(parent))
     # rows are in tree order, parents first: one pass suffices
-    for i in range(len(nodes)):
+    for i in range(len(parent)):
         if level[i] > target and parent[i] >= 0:
-            out[i] = out[parent[i]] if level[parent[i]] > target else parent[i]
+            out[i] = out[parent[i]]
     return out
 
 
-def hilbert_start(nodes: pd.DataFrame, species: np.ndarray, order: int = 10) -> np.ndarray:
+def hilbert_start(nodes: pd.DataFrame, parent: np.ndarray, species: np.ndarray, order: int = 10) -> np.ndarray:
     """The species' places along a Hilbert curve filling a square of 2^order
     a side, in the tree's order (depth-first, each node's children largest
     first by n_leaves, equal ones in row order), spread evenly along it, the square
     wrapped round the sphere: x as the longitude, y as the polar angle, clear
     of the poles; as UMAP's haversine output takes them (polar angle,
     longitude), in radians."""
-    row = {tid: i for i, tid in enumerate(nodes["taxonID"])}
-    parent = nodes["parent"].map(row).fillna(-1).to_numpy("int64")
     n_leaves = nodes["n_leaves"].to_numpy()
     kids = [[] for _ in range(len(nodes))]
     for i in range(1, len(nodes)):
@@ -234,7 +231,9 @@ def main() -> None:
     species = np.flatnonzero(nodes["rank"].to_numpy() == "species")
     n = len(species)
     # codes[k, r]: species k's taxon at RANKS[r]
-    codes = np.stack([ancestors_at(nodes, r)[species] for r in RANKS], axis=1)
+    parent = parent_rows(nodes)
+    level = nodes["level"].to_numpy()
+    codes = np.stack([ancestors_at(level, parent, r)[species] for r in RANKS], axis=1)
     rng = np.random.default_rng(args.seed)
 
     # For each scale s (0 the genus, len(RANKS) anywhere): the species sorted by
@@ -292,7 +291,7 @@ def main() -> None:
     print(f"{again.mean():.1%} of the neighbours drawn twice, left out", flush=True)
 
     print(f"{n:,} species, {k} neighbours each; running UMAP{' in 3D' if three_d else ''} …", flush=True)
-    start = hilbert_start(nodes, species)
+    start = hilbert_start(nodes, parent, species)
     epochs = args.epochs
     tuning = dict(spread=args.spread, repulsion_strength=args.repulsion, negative_sample_rate=args.negative_sample_rate,
                   learning_rate=args.learning_rate, set_op_mix_ratio=args.mix,
