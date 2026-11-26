@@ -25,7 +25,7 @@ import { PROJECTIONS, PERSPECTIVE, turn, unturn, onScreen } from "./projections.
 import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, shown as shownColor } from "../shared/colors.js";
 import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
 import { TURN, num } from "../shared/util.js";
-import { NONE, inspectorCells, traitLines } from "../shared/inspector.js";
+import { NONE, citationLines, inspectorCells, taxonLinks, traitLines } from "../shared/inspector.js";
 import { field, keepTaxon, prepareSearch, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
 import { defaultsSaver, readDefaults } from "../shared/defaults.js";
 
@@ -1208,15 +1208,10 @@ function flyTo({ lo, hi }) {
 // to select it and fly there, then it; then where its species live, their
 // biomes and their continents, each a bar of its share (see traitLines).
 function selectedLines(x) {
-  const id = field(x, 1), ipni = field(x, 5), lines = [];
+  const lines = [];
   lines.push(["rank", inf.ranks[level[x]], ""]);
   if (level[x] < SPECIES) lines.push(["species", num(selected.hi - selected.lo), ""]);
-  lines.push(["synonyms", data.n_synonyms[x] ? num(data.n_synonyms[x]) : "", ""]);
-  lines.push(["authorship", field(x, 2), ""]);
-  lines.push(["IPNI", ipni, "", `https://www.ipni.org/n/${ipni}`]);
-  lines.push(["published", field(x, 3), "published"]);
-  lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
-  lines.push(["open in", "tree", "", `../tree/?taxon=${encodeURIComponent(id)}`]);
+  lines.push(...citationLines(x), ...taxonLinks(x, "tree"));
   lines.push("Branch");
   const branch = [];
   for (let g = parent[x]; g >= 0; g = g > 0 ? parent[g] : -1) if (field(g, 0)) branch.push([inf.ranks[level[g]], field(g, 0), "", g]);

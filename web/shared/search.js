@@ -49,7 +49,7 @@ export function findTaxa(query, out = () => 0) {
   const q = query.trim().toLowerCase();
   if (!names || q.length < 2) return [];
   if (/^wfo-\d{10}$/.test(q)) {
-    const x = names.findIndex((line) => line.split("\t", 2)[1] === q);
+    const x = rowOfId(q);
     return x >= 0 ? [x] : [];
   }
   lowerUpTo(names.length);
@@ -79,7 +79,14 @@ export function findTaxa(query, out = () => 0) {
 // pages (nav.views), so that going to one shows it there too.
 export const taxonInUrl = () => new URLSearchParams(location.search).get("taxon");
 // (the row of a WFO ID; -1: none, or before the names have loaded)
-export const rowOfId = (id) => (names && id ? names.findIndex((line) => line.split("\t", 2)[1] === id) : -1);
+export function rowOfId(id) {
+  const key = id?.trim().toLowerCase();
+  if (!names || !key) return -1;
+  return names.findIndex((line) => {
+    const start = line.indexOf("\t") + 1, end = start + key.length;
+    return start > 0 && line.startsWith(key, start) && (end === line.length || line[end] === "\t");
+  });
+}
 export function keepTaxon(id) {
   const url = new URL(location.href);
   if (id) url.searchParams.set("taxon", id);
@@ -154,6 +161,7 @@ export function searchField({ outOf, outWhy, held, hint, hasSelected, onPick, un
     showResults();
   }
   function pick(x) {
+    if (!typing || list.hidden || !results.includes(x) || outOf(x)) return;
     list.hidden = true;
     input.blur();
     onPick(x);
@@ -184,7 +192,9 @@ export function searchField({ outOf, outWhy, held, hint, hasSelected, onPick, un
     }
   });
   input.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!typing || !results.length) return;
       e.preventDefault();
       // (the list goes down from the field, the best nearest it)
       const step = e.key === "ArrowDown" ? 1 : -1;
@@ -216,5 +226,11 @@ export function searchField({ outOf, outWhy, held, hint, hasSelected, onPick, un
       input.focus();
     }
   });
-  return { show, pick, list, endTyping: () => { typing = false; } };
+  function endTyping() {
+    typing = false;
+    results = [];
+    active = -1;
+    list.hidden = true;
+  }
+  return { show, pick, list, endTyping };
 }

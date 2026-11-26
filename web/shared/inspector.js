@@ -3,11 +3,31 @@
 // inspector's grid (panels.css: #inspector).
 
 import { data } from "./data.js";
-import { setText } from "./util.js";
+import { field } from "./search.js";
+import { num, setText } from "./util.js";
 import { OTHER_GREY, TRAIT_COLORS, shown as shownColor } from "./colors.js";
 import { TRAITS, speciesTallies } from "./taxa.js";
 
 export const NONE = "–";   // the inspector's text where there is nothing to say
+// Both views show the same citation and carry the WFO ID to the other view.
+export function citationLines(x) {
+  const ipni = field(x, 5);
+  return [
+    ["synonyms", data.n_synonyms[x] ? num(data.n_synonyms[x]) : "", ""],
+    ["authorship", field(x, 2), ""],
+    ["IPNI", ipni, "", `https://www.ipni.org/n/${ipni}`],
+    ["published", field(x, 3), "published"],
+  ];
+}
+
+export function taxonLinks(x, otherView, available = true) {
+  const id = field(x, 1);
+  return [
+    ["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`],
+    ["open in", id && available ? otherView : "", "", `../${otherView}/?taxon=${encodeURIComponent(id)}`],
+  ];
+}
+
 // The inspector's cells, from what it says (the tree's taxonLines and
 // rankLines, the globe's selectedLines):
 // a section's title, across the panel, over a hairline; and each line a

@@ -34,6 +34,8 @@ styles in web/shared/. Data pipeline in data/ (some names still say
   resolve to an earlier parent.
 - 2026-11-26: Biome and native range use the same nearest species' IPNI
   identifier, computed in tree order before joining the WCVP tables.
+- 2026-11-26: Both views use `web/shared/inspector.js` for taxon citations
+  and cross-view links, and `web/shared/search.js` for WFO ID lookup.
 
 ### Tree
 

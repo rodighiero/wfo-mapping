@@ -45,7 +45,7 @@ import { OTHER_GREY, TRAIT_COLORS, assignGroupColors, dateScale, showTheme, them
 import { innerRing, insideOf, lineagePath, addArc, bundled, drawTree, drawnAngle, dropLazy, flowAt, flowAtSteps, moving, newFlow, newMove, onScreen, openCount, parentNode, pointRing, presentRanks, rankRings, ringRadii, ringsOf, screenRoom, shownRank, treeBranches, treeDates, treeFlow, treeFlowSteps, treeOrder, treeRoom, treeStructure, treeTraits, switched, view, viewWindow, workLazy } from "./tree.js";
 import { DATES, MAIN_RANKS, ladderOrder } from "../shared/taxa.js";
 import { buildControls } from "./panels.js";
-import { NONE, inspectorCells, traitLines } from "../shared/inspector.js";
+import { NONE, citationLines, inspectorCells, taxonLinks, traitLines } from "../shared/inspector.js";
 import { field, keepTaxon, prepareSearch, rowOfId, searchField, taxonInUrl } from "../shared/search.js";
 
 const HOVER_REACH = 3;      // px, the least distance from a line that still points at it
@@ -1014,15 +1014,12 @@ function treeAt(x, y) {
 // line always, its text empty where there is nothing to say (see NONE);
 // without the names yet (see `names`), only what the binary has.
 function taxonLines(h) {
-  const t = structure, n = t.ring.length, { inf, level, n_synonyms, status, source } = data;
+  const t = structure, n = t.ring.length, { inf, level, status, source } = data;
   const lines = [];
-  const id = field(h, 1), ipni = field(h, 5), page = field(h, 6);
+  const ipni = field(h, 5), page = field(h, 6);
   lines.push(["rank", inf.ranks[level[h]], ""]);
   lines.push(["status", inf.statuses[status[h]] ?? "", ""]);
-  lines.push(["synonyms", n_synonyms[h] ? num(n_synonyms[h]) : "", ""]);
-  lines.push(["authorship", field(h, 2), ""]);
-  lines.push(["IPNI", ipni, "", `https://www.ipni.org/n/${ipni}`]);
-  lines.push(["published", field(h, 3), "published"]);
+  lines.push(...citationLines(h));
   lines.push("Record");
   lines.push(["curator", inf.sources[source[h]] ?? "", ""]);
   // (its page by site, the ID or address it goes by: POWO's by the IPNI ID,
@@ -1033,11 +1030,10 @@ function taxonLines(h) {
     if (site === "powo.science.kew.org") lines.push(["POWO", pathname.split(":").pop(), "", page]);
     else lines.push(["page", `${site}${pathname}${search}`, "", page]);
   } else lines.push(["POWO", "", ""]);
-  lines.push(["WFO", id, "", `https://www.worldfloraonline.org/taxon/${id}`]);
   // (on the globe, a taxon with species there: one at or below a
   // species, or above one with some)
   const onSphere = level[h] >= inf.ranks.indexOf("species") || data.n_species[h] > 0;
-  lines.push(["open in", onSphere ? "globe" : "", "", `../globe/?taxon=${encodeURIComponent(id)}`]);
+  lines.push(...taxonLinks(h, "globe", onSphere));
   lines.push(["added", data.created[h] ? dayText(data.created[h]) : "", ""]);
   lines.push(["changed", data.modified[h] ? dayText(data.modified[h]) : "", ""]);
   lines.push("Branch");
