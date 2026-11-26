@@ -806,7 +806,7 @@ const viewKey = () => [view.lon, view.lat, view.zoom, projection.value, globePer
   innerWidth, innerHeight, labelRank(), speciesBy(), spaceLabels.checked, labelType.gap, labelType.small, labelType.large, groupsVersion].join();
 function recut(force = false) {
   const key = viewKey();
-  if (!names || cutting || (key === cutView && !force)) return;
+  if (!showLabels.checked || !names || cutting || (key === cutView && !force)) return;
   cutView = key;
   cutting = true;
   cutter.postMessage({ type: "cut", id: ++cutId, view: frame(), projection: projName(),
@@ -886,20 +886,23 @@ function viewBringing(g, t) {
 // view's speed over the drag's last SWIPE_WINDOW ms, fading by e every
 // GLIDE_TAU ms, until it is too slow to see; a new drag or a reset stops it.
 const SWIPE_WINDOW = 80, GLIDE_TAU = 400, GLIDE_MIN = 1e-5;   // radians per ms
-let drag = null, glide = 0;
+let drag = null, press = null, glide = 0;
 const stopGlide = () => { cancelAnimationFrame(glide); glide = 0; stopFlight(); };
 canvas.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary || e.button !== 0 || drag) return;
+  press = { id: e.pointerId, x: e.clientX, y: e.clientY };
   stopGlide();
   if (!inside(e.clientX, e.clientY)) return;
   const t = underPointer(e.clientX, e.clientY);
   if (!t) return;
   const grip = [0, 0, 0];
   unturn(view, t[0], t[1], t[2], grip);
-  drag = { grip, trail: [{ t: e.timeStamp, lon: view.lon, lat: view.lat }] };
+  drag = { id: e.pointerId, grip, trail: [{ t: e.timeStamp, lon: view.lon, lat: view.lat }] };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
-  if (!drag) return;
+  if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) press = null;
+  if (drag?.id !== e.pointerId) return;
   const t = underPointer(e.clientX, e.clientY);
   if (!t) return;
   const next = viewBringing(drag.grip, t);
@@ -910,7 +913,7 @@ canvas.addEventListener("pointermove", (e) => {
   redraw();
 });
 canvas.addEventListener("pointerup", (e) => {
-  if (!drag) return;
+  if (drag?.id !== e.pointerId) return;
   const trail = drag.trail, first = trail[0], last = trail[trail.length - 1];
   drag = null;
   const dt = last.t - first.t;
@@ -929,7 +932,15 @@ canvas.addEventListener("pointerup", (e) => {
   };
   glide = requestAnimationFrame(step);
 });
-canvas.addEventListener("pointercancel", () => { drag = null; });
+function cancelPress(e) {
+  if (drag?.id === e.pointerId) drag = null;
+  if (press?.id === e.pointerId) press = null;
+}
+canvas.addEventListener("pointercancel", cancelPress);
+canvas.addEventListener("lostpointercapture", (e) => {
+  // Normal release has already ended the drag. Its click still follows.
+  if (drag?.id === e.pointerId) cancelPress(e);
+});
 canvas.addEventListener("dblclick", () => { stopGlide(); Object.assign(view, { lon: 0, lat: 0, zoom: 1 }); redraw(); keepSettings(); });
 addEventListener("resize", redraw);
 projectionField.addEventListener("change", redraw);
@@ -1072,8 +1083,7 @@ for (const input of labelRankInputs) input.addEventListener("change", () => { gr
 // species on the sphere greyed, not to be picked); the arrow keys move
 // between them, Enter or a click picks one. A taxon picked, or clicked on the
 // sphere (a label, its taxon; else the species nearest the pointer, within
-// PICK px), is selected: its species stand out, the others faded to DIM (see
-// points.js), its name held in the field, all of it told under it (see
+// PICK px), is selected: its name is held in the field and its details appear below (see
 // selectedLines). Picked in the search, or with the crosshair, the view
 // flies to it (see flyTo). The cross, Escape, or a click on nothing,
 // unselects; "/" goes to the field.
@@ -1129,10 +1139,11 @@ function select(x, fly = false) {
 }
 // A click, not a drag, selects what is under the pointer (a double-click,
 // which turns the view back, selects it too)
-let pressAt = null;
-canvas.addEventListener("pointerdown", (e) => { pressAt = [e.clientX, e.clientY]; });
 canvas.addEventListener("click", (e) => {
-  if (!pressAt || Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 4) return;
+  if (!press || (e.pointerId !== undefined && e.pointerId !== press.id)) return;
+  const distance = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+  press = null;
+  if (distance > 4) return;
   const x = labelAt(e.clientX, e.clientY);
   select(x >= 0 ? x : speciesAt(e.clientX, e.clientY));
 });
@@ -1349,6 +1360,15 @@ function nameGroups() {
 }
 function showGroups() {
   applyGroups();
+  // Discard labels from the previous filter, including an outstanding worker reply.
+  cutFrom = cutId + 1;
+  labels = null;
+  shown.clear();
+  labelHits = [];
+  if (selected && outOf(selected.x)) {
+    stopFlight();
+    select(null);
+  }
   colors = speciesColors();
   nameGroups();
   remake(true);
@@ -1365,7 +1385,8 @@ loadNames().then(() => {
   updateLabelFootprints();
   document.getElementById("search-input").disabled = false;
   const x = rowOfId(taxonInUrl());
-  if (x >= 0) select(x, true);
+  if (x >= 0 && !outOf(x)) select(x, true);
+  else if (x >= 0) keepTaxon(null);
   showSelected();
   redraw();
 });

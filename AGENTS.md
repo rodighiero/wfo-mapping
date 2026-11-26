@@ -41,6 +41,8 @@ styles in web/shared/. Data pipeline in data/ (some names still say
 
 ### Globe
 
+- 2026-11-26: Hiding a group clears its selected taxon and stale labels.
+  Turning labels off suspends new label requests to the worker.
 - Layout: UMAP in 3D on the sphere (since 2026-11-16): umap-learn with a
   custom output metric `sphere_angle` and patches in `on_the_sphere` that
   renormalise onto the sphere after each epoch; `--haversine` is the old
