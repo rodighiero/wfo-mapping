@@ -94,7 +94,13 @@ def codes(values: pd.Series, none: int) -> tuple[np.ndarray, list[str]]:
 def continent_bits(values: pd.Series) -> np.ndarray:
     """;-separated continent codes (1 …) as bits (code c: bit c - 1; 0 for none)."""
     bits = {c: 1 << (c - 1) for c in range(1, len(CONTINENTS) + 1)}
-    return values.map(lambda v: sum(bits[int(c)] for c in v.split(";")) if v else 0).to_numpy("uint16")
+    masks = {"": 0}
+    for value in values[values != ""].unique():
+        mask = 0
+        for code in value.split(";"):
+            mask |= bits[int(code)]
+        masks[value] = mask
+    return values.map(masks).to_numpy("uint16")
 
 
 def days(values: pd.Series) -> np.ndarray:

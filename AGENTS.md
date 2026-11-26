@@ -32,6 +32,8 @@ styles in web/shared/. Data pipeline in data/ (some names still say
 - 2026-11-26: Tree export and Globe layout share `parent_rows` in
   `data/tree_build.py`. Row zero is the root and each later row must
   resolve to an earlier parent.
+- 2026-11-26: Biome and native range use the same nearest species' IPNI
+  identifier, computed in tree order before joining the WCVP tables.
 
 ### Tree
 

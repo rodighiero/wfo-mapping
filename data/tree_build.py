@@ -195,35 +195,34 @@ def build(df: pd.DataFrame):
         n_desc[node] = 1 + sum(n_desc[k] for k in kids)
         n_leaf[node] = 1 if not kids else sum(n_leaf[k] for k in kids)
         n_sp[node]   = int(is_species[node]) + sum(n_sp[k] for k in kids)
-    return root, walk, depth, n_desc, n_leaf, n_sp, children
+    return root, walk, depth, n_desc, n_leaf, n_sp
 
 
-def per_species(walk, children, ipni, rank, path: Path, column: str) -> dict[str, str]:
-    """Each species' `column` in WCVP's `path` (see data/wcvp_download.py), by
-    its IPNI identifier, and every infraspecific taxon under it its species'."""
+def species_ipni(nodes: pd.DataFrame) -> pd.Series:
+    """Each row's nearest species' IPNI ID, including the species itself."""
+    parents = parent_rows(nodes)
+    species = nodes["rank"].eq("species")
+    ipni = nodes["ipni"].str.removeprefix("urn:lsid:ipni.org:names:")
+    ids = ipni.where(species).to_numpy(dtype=object, copy=True)
+    # Parents come first. A species with no IPNI ID starts its own empty branch.
+    for row in np.flatnonzero(~species.to_numpy()):
+        if parents[row] >= 0:
+            ids[row] = ids[parents[row]]
+    return pd.Series(ids, index=nodes.index)
+
+
+def wcvp_values(ipni: pd.Series, path: Path, column: str) -> pd.Series:
     if not path.exists():
         raise SystemExit(f"{path} is missing: run data/wcvp_download.py first")
-    by_ipni = pd.read_csv(path, dtype=str).set_index("ipni_id")[column].to_dict()
-    values = {}
-    # (parents come first in the walk: a species before what is under it)
-    for node in walk:
-        if rank[node] != "species":
-            continue
-        v = by_ipni.get(ipni[node].removeprefix("urn:lsid:ipni.org:names:"))
-        if not v:
-            continue
-        stack = [node]
-        while stack:
-            x = stack.pop()
-            values[x] = v
-            stack.extend(children.get(x, ()))
-    return values
+    records = pd.read_csv(path, usecols=["ipni_id", column], dtype=str).dropna(subset=["ipni_id"])
+    by_ipni = records.drop_duplicates("ipni_id", keep="last").set_index("ipni_id")[column]
+    return ipni.map(by_ipni).fillna("")
 
 
 def main() -> None:
     df, names = load_accepted(SRC)
     print("Building tree …")
-    root, walk, depth, n_desc, n_leaf, n_sp, children = build(df)
+    root, walk, depth, n_desc, n_leaf, n_sp = build(df)
     print(f"  root: {df.set_index('taxonID').loc[root, 'scientificName']}  "
           f"[{df.set_index('taxonID').loc[root, 'taxonRank']}]")
     print(f"  max depth: {max(depth.values())}")
@@ -260,13 +259,14 @@ def main() -> None:
     nodes["n_descendants"] = nodes["taxonID"].map(n_desc).astype("int32")
     nodes["n_leaves"]      = nodes["taxonID"].map(n_leaf).astype("int32")
     nodes["n_species"]     = nodes["taxonID"].map(n_sp).astype("int32")
-    ipni, rank = dict(zip(nodes["taxonID"], nodes["ipni"])), dict(zip(nodes["taxonID"], nodes["rank"]))
-    nodes["biome"]         = nodes["taxonID"].map(per_species(walk, children, ipni, rank, CLIMATE, "climate")).fillna("")
-    nodes["continents"]    = nodes["taxonID"].map(per_species(walk, children, ipni, rank, CONTINENTS, "continents")).fillna("")
+    nodes = nodes.set_index("taxonID").loc[walk].reset_index()
+    ipni = species_ipni(nodes)
+    nodes["biome"] = wcvp_values(ipni, CLIMATE, "climate")
+    nodes["continents"] = wcvp_values(ipni, CONTINENTS, "continents")
     species = nodes["rank"] == "species"
     print(f"  {(species & (nodes['biome'] != '')).sum():,} of {species.sum():,} species with a biome in WCVP")
     print(f"  {(species & (nodes['continents'] != '')).sum():,} of {species.sum():,} species with a native range in WCVP")
-    nodes = nodes.set_index("taxonID").loc[walk].reset_index()[[
+    nodes = nodes[[
         "taxonID", "label", "author", "published", "rank", "level", "group",
         "parent", "depth", "n_descendants", "n_leaves", "n_species", "n_synonyms",
         "status", "source", "created", "modified", "references", "ipni", "basionym", "biome",
