@@ -1,9 +1,11 @@
-# WFO Visualization
+# WFO Mapping
 
 Part of **Prompting Flora Archives**, a project between art and science on the recurring
 problem of *comprehending* plant taxonomy. Its sister project,
 [`physica-sacra`](https://github.com/rodighiero/physica-sacra), reads the historical
 images that first tried to.
+
+Live: <https://rodighiero.github.io/wfo-mapping/> (the tree at `/tree/`, the globe at `/globe/`).
 
 This repository holds an essay ([`CONCEPT.md`](CONCEPT.md)) and a **web globe of the
 World Flora Online taxonomy**: the species alone, laid out on a sphere by UMAP from their
