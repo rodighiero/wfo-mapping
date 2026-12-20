@@ -10,7 +10,7 @@
 // development the server below serves the web_ files from data/ at /data/, and
 // the build copies them into dist/assets/ with a hash in their names, so a
 // browser never pairs a cached file with another export's. The base is
-// relative, so dist/ works at any path, such as GitHub Pages' /wfo-visualization/.
+// relative, so dist/ works at any path, such as GitHub Pages' /wfo-mapping/.
 //
 // While developing, /data/sweep/TAG.bin serves a layout of the UMAP sweep
 // (data/sweep/, from scripts/umap_sweep.sh), which the globe shows with

@@ -684,7 +684,7 @@ wheels = [
 ]
 
 [[package]]
-name = "wfo-visualization"
+name = "wfo-mapping"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
